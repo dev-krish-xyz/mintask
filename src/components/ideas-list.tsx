@@ -4,6 +4,8 @@ import { useState } from "react"
 import { Trash2 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { IdeaLabelPicker } from "@/components/idea-label-picker"
+import { IDEA_LABEL_CLASS, type IdeaLabel } from "@/lib/idea-labels"
 import type { Idea } from "@/lib/tasks"
 import { surfaceClass } from "@/lib/surface"
 import { cn } from "@/lib/utils"
@@ -11,6 +13,7 @@ import { cn } from "@/lib/utils"
 type IdeasListProps = {
   ideas: Idea[]
   onUpdate: (id: string, text: string) => void
+  onUpdateLabel: (id: string, label: IdeaLabel | null) => void
   onDelete: (id: string) => void
   onCapture: () => void
   className?: string
@@ -20,6 +23,7 @@ type IdeasListProps = {
 export function IdeasList({
   ideas,
   onUpdate,
+  onUpdateLabel,
   onDelete,
   onCapture,
   className,
@@ -67,6 +71,7 @@ export function IdeasList({
               key={idea.id}
               idea={idea}
               onUpdate={onUpdate}
+              onUpdateLabel={onUpdateLabel}
               onDelete={onDelete}
             />
           ))}
@@ -79,50 +84,82 @@ export function IdeasList({
 function IdeaItem({
   idea,
   onUpdate,
+  onUpdateLabel,
   onDelete,
 }: {
   idea: Idea
   onUpdate: (id: string, text: string) => void
+  onUpdateLabel: (id: string, label: IdeaLabel | null) => void
   onDelete: (id: string) => void
 }) {
   const [editing, setEditing] = useState(false)
+  const [label, setLabel] = useState<IdeaLabel | null>(idea.label ?? null)
+
+  function startEditing() {
+    setLabel(idea.label ?? null)
+    setEditing(true)
+  }
+
+  function commit(value: string) {
+    onUpdate(idea.id, value)
+    if (value.trim() && label !== (idea.label ?? null)) {
+      onUpdateLabel(idea.id, label)
+    }
+    setEditing(false)
+  }
 
   return (
     <li className="group/idea flex items-start gap-2 px-5 py-3">
       {editing ? (
-        <textarea
-          autoFocus
-          defaultValue={idea.text}
-          rows={3}
-          className="min-h-[64px] w-full resize-none bg-transparent text-[14px] leading-relaxed tracking-[-0.015em] text-foreground outline-none"
-          onFocus={(event) => event.currentTarget.select()}
-          onBlur={(event) => {
-            onUpdate(idea.id, event.currentTarget.value)
-            setEditing(false)
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey) {
-              event.preventDefault()
-              event.currentTarget.blur()
-            }
-            if (event.key === "Escape") {
-              event.preventDefault()
-              setEditing(false)
-            }
-          }}
-        />
+        <div className="min-w-0 flex-1">
+          <textarea
+            autoFocus
+            defaultValue={idea.text}
+            rows={3}
+            className="min-h-[64px] w-full resize-none bg-transparent text-[14px] leading-relaxed tracking-[-0.015em] text-foreground outline-none"
+            onFocus={(event) => event.currentTarget.select()}
+            onBlur={(event) => commit(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault()
+                event.currentTarget.blur()
+              }
+              if (event.key === "Escape") {
+                event.preventDefault()
+                setEditing(false)
+              }
+            }}
+          />
+          <IdeaLabelPicker
+            value={label}
+            onChange={setLabel}
+            className="mt-2"
+          />
+        </div>
       ) : (
         <button
           type="button"
-          onClick={() => setEditing(true)}
+          onClick={startEditing}
           className="min-w-0 flex-1 text-left"
         >
           <p className="whitespace-pre-wrap text-[14px] leading-relaxed tracking-[-0.015em] text-foreground">
             {idea.text}
           </p>
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            {formatTime(idea.createdAt)}
-          </p>
+          <div className="mt-1 flex items-center gap-2">
+            {idea.label ? (
+              <span
+                className={cn(
+                  "rounded-full px-1.5 py-0.5 text-[10.5px] font-medium capitalize",
+                  IDEA_LABEL_CLASS[idea.label]
+                )}
+              >
+                {idea.label}
+              </span>
+            ) : null}
+            <p className="text-[11px] text-muted-foreground">
+              {formatTime(idea.createdAt)}
+            </p>
+          </div>
         </button>
       )}
 

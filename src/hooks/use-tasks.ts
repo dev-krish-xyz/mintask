@@ -19,10 +19,12 @@ import {
   toggleSubtaskAction,
   toggleTaskAction,
   updateIdeaAction,
+  updateIdeaLabelAction,
   updateSubtaskTitleAction,
   updateTaskTitleAction,
 } from "@/actions/store"
 import { todayKey } from "@/lib/dates"
+import type { IdeaLabel } from "@/lib/idea-labels"
 import {
   createIdea,
   createSubtask,
@@ -348,12 +350,12 @@ export function useTasks() {
   )
 
   const addIdea = useCallback(
-    async (text: string) => {
+    async (text: string, label: IdeaLabel | null = null) => {
       const trimmed = text.trim()
       if (!trimmed) return
-      const idea = createIdea(trimmed)
+      const idea = createIdea(trimmed, label ?? undefined)
       setIdeas((prev) => [idea, ...prev])
-      persist(() => addIdeaAction(trimmed, idea.id), resync)
+      persist(() => addIdeaAction(trimmed, idea.id, label), resync)
     },
     [resync]
   )
@@ -377,6 +379,18 @@ export function useTasks() {
     async (id: string) => {
       setIdeas((prev) => prev.filter((idea) => idea.id !== id))
       persist(() => deleteIdeaAction(id), resync)
+    },
+    [resync]
+  )
+
+  const updateIdeaLabel = useCallback(
+    async (id: string, label: IdeaLabel | null) => {
+      setIdeas((prev) =>
+        prev.map((idea) =>
+          idea.id === id ? { ...idea, label: label ?? undefined } : idea
+        )
+      )
+      persist(() => updateIdeaLabelAction(id, label), resync)
     },
     [resync]
   )
@@ -487,6 +501,7 @@ export function useTasks() {
     reorderSubtasks,
     addIdea,
     updateIdea,
+    updateIdeaLabel,
     deleteIdea,
     syncUnfinished,
   }

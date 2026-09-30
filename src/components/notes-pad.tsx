@@ -1,6 +1,6 @@
 "use client"
 
-import { useRef } from "react"
+import { useRef, useState } from "react"
 
 import {
   Dialog,
@@ -8,28 +8,43 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { IdeaLabelPicker } from "@/components/idea-label-picker"
+import type { IdeaLabel } from "@/lib/idea-labels"
 
 type NotesPadProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
-  onSave: (text: string) => void
+  onSave: (text: string, label: IdeaLabel | null) => void
 }
 
 export function NotesPad({ open, onOpenChange, onSave }: NotesPadProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const [label, setLabel] = useState<IdeaLabel | null>(null)
+
+  function reset() {
+    setLabel(null)
+    if (textareaRef.current) textareaRef.current.value = ""
+  }
 
   function save() {
     const text = textareaRef.current?.value ?? ""
     if (!text.trim()) {
+      reset()
       onOpenChange(false)
       return
     }
-    onSave(text)
+    onSave(text, label)
+    reset()
     onOpenChange(false)
   }
 
+  function handleOpenChange(next: boolean) {
+    if (!next) reset()
+    onOpenChange(next)
+  }
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
         showCloseButton={false}
         className="w-[min(100%-2rem,540px)] gap-3 rounded-2xl p-5 sm:max-w-[540px] sm:p-6"
@@ -56,6 +71,7 @@ export function NotesPad({ open, onOpenChange, onSave }: NotesPadProps) {
             }
           }}
         />
+        <IdeaLabelPicker value={label} onChange={setLabel} />
         <p className="text-[11px] text-muted-foreground">
           Return to save · Shift+Return for a new line
         </p>

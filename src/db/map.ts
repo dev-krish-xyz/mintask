@@ -1,4 +1,5 @@
 import type { Idea, Subtask, Task, Workspace } from "@/lib/tasks"
+import { isIdeaLabel } from "@/lib/idea-labels"
 
 type WorkspaceRow = {
   id: string
@@ -27,6 +28,7 @@ type SubtaskRow = {
 type IdeaRow = {
   id: string
   text: string
+  label: string | null
   createdAt: Date
 }
 
@@ -89,5 +91,6 @@ export function assembleIdeas(ideaRows: IdeaRow[]): Idea[] {
       id: row.id,
       text: row.text,
       createdAt: row.createdAt.getTime(),
+      ...(isIdeaLabel(row.label) ? { label: row.label } : {}),
     }))
 }

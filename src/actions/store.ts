@@ -419,7 +419,11 @@ export async function syncUnfinishedTasksAction(
   }
 }
 
-export async function addIdeaAction(text: string, id: string) {
+export async function addIdeaAction(
+  text: string,
+  id: string,
+  label: string | null
+) {
   const userId = await requireUserId()
   const trimmed = text.trim()
   if (!trimmed) return
@@ -428,6 +432,7 @@ export async function addIdeaAction(text: string, id: string) {
     id,
     userId,
     text: trimmed,
+    label,
   })
 }
 
@@ -441,6 +446,15 @@ export async function updateIdeaAction(ideaId: string, text: string) {
     return
   }
   await db.update(ideas).set({ text: trimmed }).where(eq(ideas.id, ideaId))
+}
+
+export async function updateIdeaLabelAction(
+  ideaId: string,
+  label: string | null
+) {
+  const userId = await requireUserId()
+  await ownedIdea(userId, ideaId)
+  await getDb().update(ideas).set({ label }).where(eq(ideas.id, ideaId))
 }
 
 export async function deleteIdeaAction(ideaId: string) {

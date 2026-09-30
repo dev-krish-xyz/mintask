@@ -82,6 +82,31 @@ export function startOfWeekKey(key: string): string {
   return toDateKey(date)
 }
 
+export function getWeekKeys(key: string): string[] {
+  const start = startOfWeekKey(key)
+  return Array.from({ length: 7 }, (_, index) => addDaysToKey(start, index))
+}
+
+export function getScrollableDayKeys(selected: string, today = todayKey()): string[] {
+  let start = addDaysToKey(today, -60)
+  let end = addDaysToKey(today, 45)
+  if (selected < start) start = selected
+  if (selected > end) end = selected
+
+  const days: string[] = []
+  for (let key = start; key <= end; key = addDaysToKey(key, 1)) {
+    days.push(key)
+  }
+  return days
+}
+
+export function formatWeekdayShort(key: string): string {
+  return parseDateKey(key)
+    .toLocaleDateString(undefined, { weekday: "short" })
+    .slice(0, 3)
+    .toUpperCase()
+}
+
 export function getHeatmapWeeks(endKey: string, weekCount = 5): string[][] {
   const start = addDaysToKey(startOfWeekKey(endKey), -(weekCount - 1) * 7)
   const weeks: string[][] = []

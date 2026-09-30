@@ -1,4 +1,5 @@
 import { addDaysToKey, formatWeekday } from "@/lib/dates"
+import { isIdeaLabel, type IdeaLabel } from "@/lib/idea-labels"
 
 export type Subtask = {
   id: string
@@ -26,6 +27,7 @@ export type Idea = {
   id: string
   text: string
   createdAt: number
+  label?: IdeaLabel
 }
 
 export type Workspace = {
@@ -86,11 +88,12 @@ export function createWorkspace(
   }
 }
 
-export function createIdea(text: string): Idea {
+export function createIdea(text: string, label?: IdeaLabel): Idea {
   return {
     id: crypto.randomUUID(),
     text,
     createdAt: Date.now(),
+    ...(label ? { label } : {}),
   }
 }
 
@@ -221,7 +224,8 @@ function isIdea(value: unknown): value is Idea {
   return (
     typeof idea.id === "string" &&
     typeof idea.text === "string" &&
-    typeof idea.createdAt === "number"
+    typeof idea.createdAt === "number" &&
+    (idea.label == null || isIdeaLabel(idea.label))
   )
 }
 

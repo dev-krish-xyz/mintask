@@ -6,10 +6,11 @@ import { CalendarDays, Import, Lightbulb, PenLine, Plus, Trash2 } from "lucide-r
 import { DayProgressCard } from "@/components/day-progress"
 import { EditableTitle } from "@/components/editable-title"
 import { IdeasList } from "@/components/ideas-list"
+import { MobileApp } from "@/components/mobile-app"
 import { MonthHeatmap } from "@/components/month-heatmap"
 import { NotesPad } from "@/components/notes-pad"
 import { SyncUnfinished } from "@/components/sync-unfinished"
-import { TaskItem } from "@/components/task-item"
+import { TaskBoard } from "@/components/task-board"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { WorkspaceSidebar } from "@/components/workspace-sidebar"
 import {
@@ -34,6 +35,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { useMobileLayout } from "@/hooks/use-mobile-layout"
 import { useTasks } from "@/hooks/use-tasks"
 import { formatLongDate, todayKey } from "@/lib/dates"
 import { surfaceClass, surfaceScrollClass } from "@/lib/surface"
@@ -63,6 +65,7 @@ export function TaskApp() {
     reorderSubtasks,
     addIdea,
     updateIdea,
+    updateIdeaLabel,
     deleteIdea,
     syncUnfinished,
   } = useTasks()
@@ -73,6 +76,7 @@ export function TaskApp() {
   const [notesOpen, setNotesOpen] = useState(false)
   const [ideasOpen, setIdeasOpen] = useState(false)
   const [syncOpen, setSyncOpen] = useState(false)
+  const isMobileLayout = useMobileLayout()
 
   const createTask = useCallback(async () => {
     if (!workspace) return
@@ -145,6 +149,37 @@ export function TaskApp() {
       </Sheet>
 
       <div className="@container/main flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        {isMobileLayout ? (
+          <MobileApp
+            ready={ready}
+            workspaces={workspaces}
+            activeDate={activeDate}
+            isToday={isToday}
+            workspace={workspace}
+            tasks={tasks}
+            ideas={ideas}
+            editingId={editingId}
+            onEditingIdChange={setEditingId}
+            onSelectDate={selectDate}
+            onRenameWorkspace={renameWorkspace}
+            onDeleteWorkspace={() => setConfirmDelete(true)}
+            onNewTask={createTask}
+            onNewWorkspace={createWorkspace}
+            onOpenSync={() => setSyncOpen(true)}
+            onOpenNotes={() => setNotesOpen(true)}
+            onRenameTask={updateTaskTitle}
+            onToggleTask={toggleTask}
+            onDeleteTask={deleteTask}
+            onAddSubtask={addSubtask}
+            onRenameSubtask={updateSubtaskTitle}
+            onToggleSubtask={toggleSubtask}
+            onDeleteSubtask={deleteSubtask}
+            onReorderSubtasks={reorderSubtasks}
+            onUpdateIdea={updateIdea}
+            onUpdateIdeaLabel={updateIdeaLabel}
+            onDeleteIdea={deleteIdea}
+          />
+        ) : (
         <div className="flex min-h-0 w-full flex-1 flex-col px-4 pt-4 pb-2 sm:px-6 @min-[860px]/main:pb-4">
           {ready && workspace ? (
             <div className="flex min-h-0 flex-1 flex-col">
@@ -176,41 +211,20 @@ export function TaskApp() {
 
                   {tasks.length > 0 ? (
                     <div className={surfaceScrollClass}>
-                      <ul
-                        aria-label="Tasks"
-                        className="divide-y divide-border/80"
-                      >
-                        {tasks.map((task) => (
-                          <li
-                            key={task.id}
-                            className="px-3 py-2.5 transition-colors hover:bg-foreground/[0.02] sm:px-4 sm:py-3 dark:hover:bg-foreground/[0.03]"
-                          >
-                            <TaskItem
-                              task={task}
-                              editingId={editingId}
-                              onEditingIdChange={setEditingId}
-                              onRename={(title) =>
-                                updateTaskTitle(task.id, title)
-                              }
-                              onToggle={() => toggleTask(task.id)}
-                              onDelete={() => deleteTask(task.id)}
-                              onAddSubtask={() => addSubtask(task.id)}
-                              onRenameSubtask={(subtaskId, title) =>
-                                updateSubtaskTitle(task.id, subtaskId, title)
-                              }
-                              onToggleSubtask={(subtaskId) =>
-                                toggleSubtask(task.id, subtaskId)
-                              }
-                              onDeleteSubtask={(subtaskId) =>
-                                deleteSubtask(task.id, subtaskId)
-                              }
-                              onReorderSubtasks={(activeId, overId) =>
-                                reorderSubtasks(task.id, activeId, overId)
-                              }
-                            />
-                          </li>
-                        ))}
-                      </ul>
+                      <TaskBoard
+                        tasks={tasks}
+                        variant="list"
+                        editingId={editingId}
+                        onEditingIdChange={setEditingId}
+                        onRename={updateTaskTitle}
+                        onToggle={toggleTask}
+                        onDelete={deleteTask}
+                        onAddSubtask={addSubtask}
+                        onRenameSubtask={updateSubtaskTitle}
+                        onToggleSubtask={toggleSubtask}
+                        onDeleteSubtask={deleteSubtask}
+                        onReorderSubtasks={reorderSubtasks}
+                      />
                     </div>
                   ) : (
                     <EmptyTasks onCreate={createTask} />
@@ -221,6 +235,7 @@ export function TaskApp() {
                   <IdeasList
                     ideas={ideas}
                     onUpdate={updateIdea}
+                    onUpdateLabel={updateIdeaLabel}
                     onDelete={deleteIdea}
                     onCapture={() => setNotesOpen(true)}
                     className="min-h-0 flex-1"
@@ -263,6 +278,7 @@ export function TaskApp() {
                     <IdeasList
                       ideas={ideas}
                       onUpdate={updateIdea}
+                      onUpdateLabel={updateIdeaLabel}
                       onDelete={deleteIdea}
                       onCapture={() => setNotesOpen(true)}
                       className="min-h-0 flex-1"
@@ -275,6 +291,7 @@ export function TaskApp() {
             </div>
           )}
         </div>
+        )}
       </div>
 
       <Sheet open={ideasOpen} onOpenChange={setIdeasOpen}>
@@ -288,6 +305,7 @@ export function TaskApp() {
           <IdeasList
             ideas={ideas}
             onUpdate={updateIdea}
+            onUpdateLabel={updateIdeaLabel}
             onDelete={deleteIdea}
             onCapture={() => {
               setIdeasOpen(false)
