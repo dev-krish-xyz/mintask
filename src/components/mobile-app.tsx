@@ -1,6 +1,7 @@
 "use client"
 
 import { useMemo, useState } from "react"
+import Link from "next/link"
 import { UserButton } from "@clerk/nextjs"
 import {
   Ellipsis,
@@ -9,6 +10,7 @@ import {
   PenLine,
   Plus,
   Search,
+  SquareKanban,
   Trash2,
 } from "lucide-react"
 
@@ -154,6 +156,16 @@ export function MobileApp({
         <p className="min-w-0 flex-1 text-[17px] font-semibold tracking-[-0.03em] text-foreground">
           mintask
         </p>
+        <Button
+          asChild
+          variant="ghost"
+          size="icon"
+          className="rounded-full text-muted-foreground hover:text-foreground"
+        >
+          <Link href="/tickets" aria-label="Tickets">
+            <SquareKanban />
+          </Link>
+        </Button>
         <Button
           type="button"
           variant="ghost"

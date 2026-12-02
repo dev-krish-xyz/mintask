@@ -92,6 +92,52 @@ function applyMove(
   })
 }
 
+function shiftProgress(
+  tickets: TicketDTO[],
+  parentId: string,
+  doneDelta: number,
+  totalDelta: number
+) {
+  return tickets.map((item) => {
+    if (item.id !== parentId) return item
+    const base =
+      item.progress ?? (item.kind === "milestone" ? { done: 0, total: 0 } : null)
+    if (!base) return item
+    return {
+      ...item,
+      progress: {
+        done: Math.max(0, base.done + doneDelta),
+        total: Math.max(0, base.total + totalDelta),
+      },
+    }
+  })
+}
+
+/**
+ * Applies a child's change (`before` to `after`, either may be null for a
+ * create or delete) to its parent milestones' `done/total` progress.
+ */
+export function adjustParentProgress(
+  tickets: TicketDTO[],
+  before: TicketDTO | null,
+  after: TicketDTO | null
+) {
+  const wasDone = before?.status === "done" ? 1 : 0
+  const isDone = after?.status === "done" ? 1 : 0
+  const oldParent = before?.parent_id ?? null
+  const newParent = after?.parent_id ?? null
+
+  if (oldParent === newParent) {
+    return oldParent && wasDone !== isDone
+      ? shiftProgress(tickets, oldParent, isDone - wasDone, 0)
+      : tickets
+  }
+  let next = tickets
+  if (oldParent) next = shiftProgress(next, oldParent, -wasDone, -1)
+  if (newParent) next = shiftProgress(next, newParent, isDone, 1)
+  return next
+}
+
 /** The signed-in user's projects. */
 export function useTicketProjects() {
   const [attempt, setAttempt] = useState(0)
@@ -266,32 +312,39 @@ export function useProjectTickets(projectKey: string | null) {
     [projectKey, updateTickets]
   )
 
-  /** Seam for P2: insert or replace a ticket after create or edit. */
+  /**
+   * Inserts or replaces a ticket after create or edit, and keeps the
+   * progress of its old and new parent milestones in step.
+   */
   const applyTicket = useCallback(
     (ticket: TicketDTO) => {
       if (!projectKey) return
-      updateTickets(projectKey, (current) =>
-        current.some((item) => item.id === ticket.id)
+      updateTickets(projectKey, (current) => {
+        const before = current.find((item) => item.id === ticket.id)
+        const next = before
           ? current.map((item) => (item.id === ticket.id ? ticket : item))
           : [...current, ticket]
-      )
+        return adjustParentProgress(next, before ?? null, ticket)
+      })
     },
     [projectKey, updateTickets]
   )
 
-  /** Seam for P2: drop a deleted ticket; its children lose their parent. */
+  /** Drops a deleted ticket; its children lose their parent. */
   const removeTicket = useCallback(
     (ticketId: string) => {
       if (!projectKey) return
-      updateTickets(projectKey, (current) =>
-        current
+      updateTickets(projectKey, (current) => {
+        const removed = current.find((item) => item.id === ticketId) ?? null
+        const next = current
           .filter((item) => item.id !== ticketId)
           .map((item) =>
             item.parent_id === ticketId
               ? { ...item, parent_id: null, parent: null }
               : item
           )
-      )
+        return adjustParentProgress(next, removed, null)
+      })
     },
     [projectKey, updateTickets]
   )

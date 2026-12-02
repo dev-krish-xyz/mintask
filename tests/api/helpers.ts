@@ -4,6 +4,14 @@ import { eq, inArray } from "drizzle-orm"
 
 import { getDb } from "@/db"
 import { apiKeys, projects, ticketNotes, tickets } from "@/db/schema"
+import type {
+  ApiErrorBody,
+  ImportResultDTO,
+  ProjectDTO,
+  TicketDetailDTO,
+  TicketDTO,
+  TicketNoteDTO,
+} from "@/lib/tickets/types"
 
 /*
  * Shared helpers for API integration tests. Every test file creates its own
@@ -76,11 +84,24 @@ export function request(
 
 export const ctx = (id: string) => ({ params: Promise.resolve({ id }) })
 
+/**
+ * Union of every success body the API returns, plus the error body. Tests
+ * read only the fields that the endpoint under test documents.
+ */
+export type ApiBody = TicketDetailDTO &
+  ImportResultDTO &
+  ApiErrorBody & {
+    tickets: TicketDTO[]
+    projects: ProjectDTO[]
+    project: ProjectDTO
+    note: TicketNoteDTO
+  }
+
 export async function readJson(res: Response) {
   // Read as text first so a non-JSON body produces a readable failure.
   const text = await res.text()
   try {
-    return JSON.parse(text) as any
+    return JSON.parse(text) as ApiBody
   } catch {
     throw new Error(`Response was not JSON (status ${res.status}): ${text.slice(0, 200)}`)
   }
@@ -88,14 +109,15 @@ export async function readJson(res: Response) {
 
 export function expectError(
   res: Response,
-  json: any,
+  json: unknown,
   status: number,
   code: string
 ) {
   if (res.status !== status) {
     throw new Error(`Expected ${status} ${code}, got ${res.status}: ${JSON.stringify(json)}`)
   }
-  if (json?.error?.code !== code || typeof json?.error?.message !== "string") {
+  const error = (json as Partial<ApiErrorBody> | null)?.error
+  if (error?.code !== code || typeof error?.message !== "string") {
     throw new Error(`Bad error shape: ${JSON.stringify(json)}`)
   }
 }

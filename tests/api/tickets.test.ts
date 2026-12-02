@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it as baseIt } from "vitest"
 
 import { POST as notesPOST } from "@/app/api/v1/tickets/[id]/notes/route"
 import { PATCH as ticketPATCH } from "@/app/api/v1/tickets/[id]/route"
@@ -16,24 +16,37 @@ import {
   expectError,
   readJson,
   request,
+  type ApiBody,
   type TestUser,
 } from "./helpers"
 
-describe("tickets API", () => {
-  let user: TestUser
-  let api: Client
+/*
+ * Each group below has its own user and projects. Tests inside a group share
+ * state, so they stay sequential (`it`). The groups run concurrently with each
+ * other, because every round trip to the database is slow and they never touch
+ * the same rows.
+ */
+const it = baseIt.sequential
 
-  beforeAll(async () => {
-    user = await createTestUser("claude-agent")
-    api = client(user.key)
-    for (const key of ["TK", "OT", "LS", "DL", "PR", "NT"]) {
-      const r = await api.createProject({ key, name: `Project ${key}` })
-      expect(r.status).toBe(201)
-    }
-  })
+async function setupGroup(keys: string[]) {
+  const user = await createTestUser("claude-agent")
+  const api = client(user.key)
+  const created = await Promise.all(
+    keys.map((key) => api.createProject({ key, name: `Project ${key}` }))
+  )
+  for (const r of created) expect(r.status).toBe(201)
+  return { user, api }
+}
+
+describe.concurrent("tickets API", () => {
   afterAll(cleanupUsers)
 
   describe("create", () => {
+    let user: TestUser
+    let api: Client
+    beforeAll(async () => {
+      ;({ user, api } = await setupGroup(["TK", "OT", "PR", "NT"]))
+    })
     it("creates with defaults and the documented shape", async () => {
       const { status, json } = await api.createTicket({ project: "tk", title: "First" })
       expect(status).toBe(201)
@@ -180,6 +193,11 @@ describe("tickets API", () => {
   })
 
   describe("detail", () => {
+    let api: Client
+    beforeAll(async () => {
+      ;({ api } = await setupGroup(["TK"]))
+    })
+
     it("addresses by number and by ref, case-insensitively", async () => {
       const created = await api.createTicket({ project: "TK", title: "Addr", ref: "ADDR" })
       const key: string = created.json.ticket.key
@@ -204,13 +222,13 @@ describe("tickets API", () => {
       await api.addNote(c1.json.ticket.key, { text: "third" })
 
       const asChild = await api.getTicket(c1.json.ticket.key)
-      expect(asChild.json.parent.key).toBe(parent.json.ticket.key)
+      expect(asChild.json.parent?.key).toBe(parent.json.ticket.key)
       expect(asChild.json.ticket.parent).toBe(parent.json.ticket.key)
-      expect(asChild.json.notes.map((n: any) => n.text)).toEqual(["first", "second", "third"])
+      expect(asChild.json.notes.map((n) => n.text)).toEqual(["first", "second", "third"])
       expect(Object.keys(asChild.json.notes[0]).sort()).toEqual(["author", "created_at", "id", "text"])
 
       const asParent = await api.getTicket(parent.json.ticket.key)
-      expect(asParent.json.children.map((c: any) => c.title)).toEqual(["c1", "c2"])
+      expect(asParent.json.children.map((c) => c.title)).toEqual(["c1", "c2"])
     })
 
     it("404 for a missing number or ref, 400 for an unparseable id", async () => {
@@ -228,6 +246,11 @@ describe("tickets API", () => {
   })
 
   describe("list", () => {
+    let api: Client
+    beforeAll(async () => {
+      ;({ api } = await setupGroup(["LS"]))
+    })
+
     let seeded = false
     async function seed() {
       if (seeded) return
@@ -245,13 +268,13 @@ describe("tickets API", () => {
         expect(r.status).toBe(201)
       }
     }
-    const titles = (json: any) => json.tickets.map((t: any) => t.title)
+    const titles = (json: ApiBody) => json.tickets.map((t) => t.title)
 
     it("orders by natural milestone, with no milestone last", async () => {
       await seed()
       const { status, json } = await api.listTickets("project=LS")
       expect(status).toBe(200)
-      expect(json.tickets.map((t: any) => t.milestone)).toEqual(["M0", "M1a", "M1b", "M2", "M10", null])
+      expect(json.tickets.map((t) => t.milestone)).toEqual(["M0", "M1a", "M1b", "M2", "M10", null])
     })
 
     it("orders by sort_order then number within a milestone", async () => {
@@ -297,7 +320,7 @@ describe("tickets API", () => {
     it("without a project spans all of the user's projects", async () => {
       await seed()
       const { json } = await api.listTickets()
-      const projects = new Set(json.tickets.map((t: any) => t.project))
+      const projects = new Set(json.tickets.map((t) => t.project))
       expect(projects.has("LS")).toBe(true)
       expect(projects.size).toBeGreaterThan(1)
     })
@@ -315,6 +338,12 @@ describe("tickets API", () => {
   })
 
   describe("update", () => {
+    let user: TestUser
+    let api: Client
+    beforeAll(async () => {
+      ;({ user, api } = await setupGroup(["TK", "OT"]))
+    })
+
     it("changes fields, bumps updated_at, leaves absent fields alone", async () => {
       const created = await api.createTicket({
         project: "TK", title: "Before", body: "keep me", milestone: "M3",
@@ -345,7 +374,7 @@ describe("tickets API", () => {
       const done = await api.patchTicket(key, { status: "done" })
       expect(done.json.ticket.status).toBe("done")
       expect(typeof done.json.ticket.done_at).toBe("string")
-      expect(Number.isNaN(Date.parse(done.json.ticket.done_at))).toBe(false)
+      expect(Number.isNaN(Date.parse(done.json.ticket.done_at ?? ""))).toBe(false)
       const back = await api.patchTicket(key, { status: "in-review" })
       expect(back.json.ticket.status).toBe("in_review")
       expect(back.json.ticket.done_at).toBeNull()
@@ -395,6 +424,11 @@ describe("tickets API", () => {
   })
 
   describe("milestone progress", () => {
+    let api: Client
+    beforeAll(async () => {
+      ;({ api } = await setupGroup(["TK"]))
+    })
+
     it("counts done children out of all children on milestone tickets only", async () => {
       const m = await api.createTicket({ project: "TK", title: "Milestone", kind: "milestone", ref: "PM" })
       const mk = m.json.ticket.key
@@ -408,8 +442,8 @@ describe("tickets API", () => {
       const detail = await api.getTicket(mk)
       expect(detail.json.ticket.progress).toEqual({ done: 2, total: 3 })
       const listed = await api.listTickets("project=TK&kind=milestone")
-      const found = listed.json.tickets.find((t: any) => t.key === mk)
-      expect(found.progress).toEqual({ done: 2, total: 3 })
+      const found = listed.json.tickets.find((t) => t.key === mk)
+      expect(found?.progress).toEqual({ done: 2, total: 3 })
       const kid = await api.getTicket(kids[0].json.ticket.key)
       expect(kid.json.ticket.progress).toBeNull()
 
@@ -419,6 +453,12 @@ describe("tickets API", () => {
   })
 
   describe("notes", () => {
+    let user: TestUser
+    let api: Client
+    beforeAll(async () => {
+      ;({ user, api } = await setupGroup(["TK"]))
+    })
+
     it("201 with the key name as author, stored in the database", async () => {
       const t = await api.createTicket({ project: "TK", title: "Noted" })
       const { status, json } = await api.addNote(t.json.ticket.key, { text: "Opened PR." })
@@ -452,6 +492,11 @@ describe("tickets API", () => {
   })
 
   describe("delete", () => {
+    let api: Client
+    beforeAll(async () => {
+      ;({ api } = await setupGroup(["DL"]))
+    })
+
     it("removes the ticket and its notes, orphans children, never reuses the number", async () => {
       const parent = await api.createTicket({ project: "DL", title: "Parent", ref: "DLP" })
       const child = await api.createTicket({ project: "DL", title: "Child", parent: "DLP" })

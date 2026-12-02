@@ -44,7 +44,7 @@ describe("projects", () => {
     await api.createProject({ key: "MM", name: "Mid" })
     const { status, json } = await api.listProjects()
     expect(status).toBe(200)
-    expect(json.projects.map((p: any) => p.key)).toEqual(["AA", "MM", "ZB"])
+    expect(json.projects.map((p) => p.key)).toEqual(["AA", "MM", "ZB"])
     expect(Object.keys(json.projects[0]).sort()).toEqual(["created_at", "id", "key", "name"])
   })
 

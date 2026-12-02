@@ -14,7 +14,9 @@ import {
   type TestUser,
 } from "./helpers"
 
-describe("import", () => {
+// Every test uses its own project, so the tests run concurrently: each
+// database round trip is slow and they never touch the same rows.
+describe.concurrent("import", () => {
   let user: TestUser
   let api: Client
   let counter = 0
@@ -107,7 +109,7 @@ describe("import", () => {
 
     const again = await api.importTickets(payload)
     expect(again.json).toMatchObject({ created: 0, updated: 0, unchanged: 3 })
-    expect(again.json.results.map((r: any) => r.action)).toEqual(["unchanged", "unchanged", "unchanged"])
+    expect(again.json.results.map((r) => r.action)).toEqual(["unchanged", "unchanged", "unchanged"])
     const afterAgain = await state(key)
     expect(afterAgain.seq).toBe(before.seq)
     expect(afterAgain.rows).toHaveLength(3)
@@ -122,7 +124,7 @@ describe("import", () => {
 
     const real = await api.importTickets(changed)
     expect(real.json).toMatchObject({ created: 0, updated: 1, unchanged: 2 })
-    expect(real.json.results.find((r: any) => r.ref === "B")).toEqual({
+    expect(real.json.results.find((r) => r.ref === "B")).toEqual({
       ref: "B", key: `${key}-2`, action: "updated",
     })
     expect((await api.getTicket(`${key}:B`)).json.ticket.title).toBe("beta renamed")
@@ -207,7 +209,7 @@ describe("import", () => {
     expect(json.created).toBe(1)
     const kid = (await api.getTicket(`${key}:NEW`)).json
     expect(kid.ticket.parent).toBe(`${key}-1`)
-    expect(kid.parent.ref).toBe("OLD")
+    expect(kid.parent?.ref).toBe("OLD")
   })
 
   it("an unknown parent ref gives 422 and writes nothing (all or none)", async () => {
@@ -280,16 +282,16 @@ describe("import", () => {
     expect(first.json).toMatchObject({ created: 7, updated: 0, unchanged: 0 })
 
     const list = await api.listTickets(`project=${key}`)
-    expect(list.json.tickets.map((t: any) => t.ref)).toEqual([
+    expect(list.json.tickets.map((t) => t.ref)).toEqual([
       "M0", "M0-1", "M0-2", "M1a", "M1a-1", "M1b", "M10",
     ])
-    const m0 = list.json.tickets.find((t: any) => t.ref === "M0")
-    expect(m0.progress).toEqual({ done: 0, total: 2 })
+    const m0 = list.json.tickets.find((t) => t.ref === "M0")
+    expect(m0?.progress).toEqual({ done: 0, total: 2 })
 
     await api.patchTicket(`${key}:M0-1`, { status: "done" })
     const m0After = (await api.getTicket(`${key}:M0`)).json
     expect(m0After.ticket.progress).toEqual({ done: 1, total: 2 })
-    expect(m0After.children.map((c: any) => c.ref)).toEqual(["M0-1", "M0-2"])
+    expect(m0After.children.map((c) => c.ref)).toEqual(["M0-1", "M0-2"])
 
     const second = await api.importTickets(payload)
     expect(second.json).toMatchObject({ created: 0, updated: 0, unchanged: 7 })

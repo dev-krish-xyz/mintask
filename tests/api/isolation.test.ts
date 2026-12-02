@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 
+import type { TicketDTO } from "@/lib/tickets/types"
+
 import { client, type Client } from "./client"
 import {
   cleanupUsers,
@@ -17,7 +19,7 @@ describe("ownership isolation", () => {
   let b: TestUser
   let apiA: Client
   let apiB: Client
-  let bTicket: any
+  let bTicket: TicketDTO
   let bProjectId: string
 
   beforeAll(async () => {
@@ -124,6 +126,6 @@ describe("ownership isolation", () => {
     expect(readA.json.ticket.id).not.toBe(readB.json.ticket.id)
 
     const listA = await apiA.listTickets("project=BX")
-    expect(listA.json.tickets.map((t: any) => t.title)).toEqual(["A ticket"])
+    expect(listA.json.tickets.map((t) => t.title)).toEqual(["A ticket"])
   })
 })

@@ -1,0 +1,734 @@
+"use client"
+
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react"
+import { Copy, Ellipsis, Link, RotateCw, Trash2 } from "lucide-react"
+
+import {
+  addNoteAction,
+  deleteTicketAction,
+  getTicketDetailAction,
+  updateTicketAction,
+  type TicketActionResult,
+} from "@/actions/tickets"
+import {
+  ChildrenSection,
+  CopyBriefButton,
+  DescriptionField,
+  isHttpUrl,
+  OpenPrButton,
+  PropertyMenu,
+  sectionLabelClass,
+  TextProperty,
+  TitleField,
+  type MenuOption,
+} from "@/components/tickets/ticket-detail-fields"
+import { NoteComposer, TicketNotes } from "@/components/tickets/ticket-detail-notes"
+import {
+  BOARD_STATUSES,
+  KIND_META,
+  KindIcon,
+  STATUS_META,
+  StatusDot,
+} from "@/components/tickets/ticket-meta"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
+import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { Separator } from "@/components/ui/separator"
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetTitle,
+} from "@/components/ui/sheet"
+import { compareBoardOrder } from "@/hooks/use-tickets"
+import {
+  TICKET_KINDS,
+  type TicketKind,
+  type TicketStatus,
+} from "@/lib/tickets/status"
+import type {
+  TicketDetailDTO,
+  TicketDTO,
+  TicketNoteDTO,
+} from "@/lib/tickets/types"
+import { cn } from "@/lib/utils"
+
+/*
+ * Ticket detail sheet (spec sections 11 and 12). Open state is the URL's
+ * `ticket` param, owned by the page. The sheet loads the detail itself and
+ * reports saved and deleted tickets back so the board stays in step.
+ */
+
+type Patch = Parameters<typeof updateTicketAction>[1]
+
+type DetailResult =
+  | { key: string; request: number; status: "ready"; detail: TicketDetailDTO }
+  | { key: string; request: number; status: "error" | "not_found" }
+
+type SaveState =
+  | { state: "idle" | "saving" | "saved" | "faded" }
+  | { state: "error"; label: string; retry: RetryAction }
+
+type RetryAction =
+  | { kind: "save"; patch: Patch; optimistic?: Partial<TicketDTO> }
+  | { kind: "delete" }
+
+const NO_PARENT = "__none"
+
+const skeletonClass =
+  "animate-pulse rounded-md bg-foreground/[0.06] motion-reduce:animate-none"
+
+export type TicketDetailSheetProps = {
+  /** The URL's `ticket` param; null closes the sheet. */
+  ticketKey: string | null
+  /** Active project key; a ticket from another project shows "not found". */
+  projectKey: string | null
+  isPhone: boolean
+  /** Every ticket on the board, for parent options, children and links. */
+  boardTickets: TicketDTO[]
+  /** Shows another ticket in this sheet (parent link, child rows). */
+  onNavigate: (key: string) => void
+  onClose: () => void
+  onTicketSaved: (ticket: TicketDTO) => void
+  onTicketDeleted: (ticket: TicketDTO) => void
+}
+
+export function TicketDetailSheet({
+  ticketKey,
+  projectKey,
+  isPhone,
+  boardTickets,
+  onNavigate,
+  onClose,
+  onTicketSaved,
+  onTicketDeleted,
+}: TicketDetailSheetProps) {
+  // Keep the last key while the sheet animates out, and refetch on every
+  // open or navigation so notes from agents are fresh.
+  const [shownKey, setShownKey] = useState(ticketKey)
+  const [previousKey, setPreviousKey] = useState(ticketKey)
+  const [request, setRequest] = useState(0)
+  if (ticketKey !== previousKey) {
+    setPreviousKey(ticketKey)
+    if (ticketKey !== null) {
+      setShownKey(ticketKey)
+      setRequest((value) => value + 1)
+    }
+  }
+
+  const [result, setResult] = useState<DetailResult | null>(null)
+  useEffect(() => {
+    if (!shownKey) return
+    let cancelled = false
+    const key = shownKey
+    getTicketDetailAction(key)
+      .then((response) => {
+        if (cancelled) return
+        setResult(
+          response.ok
+            ? { key, request, status: "ready", detail: response.data }
+            : {
+                key,
+                request,
+                status:
+                  response.error.code === "not_found" ||
+                  response.error.code === "validation_failed"
+                    ? "not_found"
+                    : "error",
+              }
+        )
+      })
+      .catch(() => {
+        if (!cancelled) setResult({ key, request, status: "error" })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [shownKey, request])
+
+  const phase =
+    !result || result.key !== shownKey || result.request !== request || !projectKey
+      ? "loading"
+      : result.status === "ready" && result.detail.ticket.project !== projectKey
+        ? "not_found"
+        : result.status
+
+  const updateDetail = useCallback(
+    (update: (detail: TicketDetailDTO) => TicketDetailDTO) => {
+      setResult((previous) =>
+        previous && previous.status === "ready"
+          ? { ...previous, detail: update(previous.detail) }
+          : previous
+      )
+    },
+    []
+  )
+
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const detail = phase === "ready" && result?.status === "ready" ? result.detail : null
+  const ticketId = detail?.ticket.id
+  const ticketAddress = detail?.ticket.key
+
+  const sendNote = useCallback(
+    async (text: string) => {
+      if (!ticketAddress) return false
+      const tempId = `pending-${Date.now()}`
+      const pending: TicketNoteDTO = {
+        id: tempId,
+        author: "me",
+        text,
+        created_at: new Date().toISOString(),
+      }
+      updateDetail((current) => ({
+        ...current,
+        notes: [...current.notes, pending],
+      }))
+      window.requestAnimationFrame(() => {
+        const element = scrollRef.current
+        element?.scrollTo({ top: element.scrollHeight })
+      })
+
+      let response: TicketActionResult<TicketNoteDTO> | null = null
+      try {
+        response = await addNoteAction(ticketAddress, { text })
+      } catch {
+        response = null
+      }
+      const saved = response?.ok ? response.data : null
+      updateDetail((current) => ({
+        ...current,
+        notes: saved
+          ? current.notes.map((note) => (note.id === tempId ? saved : note))
+          : current.notes.filter((note) => note.id !== tempId),
+      }))
+      return saved !== null
+    },
+    [ticketAddress, updateDetail]
+  )
+
+  const scrollClass = cn(
+    "no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain pt-5 pb-6 outline-none",
+    isPhone ? "px-4" : "px-6"
+  )
+
+  return (
+    <Sheet
+      open={ticketKey !== null}
+      onOpenChange={(open) => {
+        if (!open) onClose()
+      }}
+    >
+      <SheetContent
+        side={isPhone ? "bottom" : "right"}
+        className={
+          isPhone
+            ? "h-[92dvh] gap-0 rounded-t-2xl p-0 pb-[env(safe-area-inset-bottom)]"
+            : "gap-0 p-0 data-[side=right]:w-[min(560px,100%)] data-[side=right]:sm:max-w-[560px]"
+        }
+        onOpenAutoFocus={(event) => {
+          event.preventDefault()
+          scrollRef.current?.focus()
+        }}
+        onCloseAutoFocus={(event) => {
+          if (!shownKey) return
+          const card = document.querySelector<HTMLElement>(
+            `[data-ticket-id="${CSS.escape(shownKey)}"]`
+          )
+          if (!card) return
+          event.preventDefault()
+          card.focus()
+        }}
+        onEscapeKeyDown={(event) => {
+          // First Esc in an edited field reverts it (the field handles that).
+          const active = document.activeElement
+          if (active instanceof HTMLElement && active.dataset.dirty === "true") {
+            event.preventDefault()
+          }
+        }}
+      >
+        <SheetTitle className="sr-only">Ticket {shownKey}</SheetTitle>
+        <SheetDescription className="sr-only">
+          Edit details and add notes.
+        </SheetDescription>
+
+        <div
+          ref={scrollRef}
+          tabIndex={-1}
+          aria-busy={phase === "loading" ? true : undefined}
+          className={scrollClass}
+        >
+          {detail ? (
+            <TicketDetailBody
+              key={detail.ticket.id}
+              detail={detail}
+              isPhone={isPhone}
+              boardTickets={boardTickets}
+              updateDetail={updateDetail}
+              onNavigate={onNavigate}
+              onTicketSaved={onTicketSaved}
+              onTicketDeleted={onTicketDeleted}
+            />
+          ) : phase === "loading" ? (
+            <DetailSkeleton />
+          ) : phase === "not_found" ? (
+            <DetailMessage
+              text={`${shownKey} isn't in this project.`}
+              action="Close"
+              onAction={onClose}
+            />
+          ) : (
+            <DetailMessage
+              text={`Couldn't load ${shownKey}.`}
+              action="Try again"
+              retry
+              onAction={() => setRequest((value) => value + 1)}
+            />
+          )}
+        </div>
+
+        {ticketId ? (
+          <NoteComposer key={ticketId} isPhone={isPhone} onSend={sendNote} />
+        ) : null}
+      </SheetContent>
+    </Sheet>
+  )
+}
+
+function DetailSkeleton() {
+  return (
+    <div aria-hidden="true">
+      <div className={cn(skeletonClass, "h-3 w-16")} />
+      <div className={cn(skeletonClass, "mt-3 h-6 w-3/4")} />
+      <div className="mt-5 grid grid-cols-[88px_minmax(0,1fr)] gap-x-3 gap-y-1">
+        {Array.from({ length: 6 }, (_, index) => (
+          <div key={index} className="contents">
+            <div className={cn(skeletonClass, "my-2 h-3 w-14")} />
+            <div className={cn(skeletonClass, "h-7")} />
+          </div>
+        ))}
+      </div>
+      <div className={cn(skeletonClass, "mt-10 h-20")} />
+    </div>
+  )
+}
+
+function DetailMessage({
+  text,
+  action,
+  retry = false,
+  onAction,
+}: {
+  text: string
+  action: string
+  retry?: boolean
+  onAction: () => void
+}) {
+  return (
+    <div
+      role={retry ? "alert" : undefined}
+      className="flex h-full min-h-48 flex-col items-center justify-center text-center"
+    >
+      <p className="text-[13px] text-muted-foreground">{text}</p>
+      <Button
+        type="button"
+        variant="outline"
+        className="mt-4 h-8 rounded-full px-3.5"
+        onClick={onAction}
+      >
+        {retry ? <RotateCw /> : null}
+        {action}
+      </Button>
+    </div>
+  )
+}
+
+function SaveStatus({
+  save,
+  onRetry,
+}: {
+  save: SaveState
+  onRetry: () => void
+}) {
+  return (
+    <span aria-live="polite" className="flex items-center text-[11px]">
+      {save.state === "saving" ? (
+        <span className="text-muted-foreground">Saving…</span>
+      ) : save.state === "saved" || save.state === "faded" ? (
+        <span
+          className={cn(
+            "text-muted-foreground transition-opacity duration-300",
+            save.state === "faded" && "opacity-0"
+          )}
+        >
+          Saved
+        </span>
+      ) : save.state === "error" ? (
+        <span className="flex items-center gap-1.5 text-destructive">
+          {save.label}
+          <Button
+            type="button"
+            variant="link"
+            size="xs"
+            className="h-auto px-0 text-[11px]"
+            onClick={onRetry}
+          >
+            Retry
+          </Button>
+        </span>
+      ) : null}
+    </span>
+  )
+}
+
+const STATUS_OPTIONS: MenuOption<TicketStatus>[] = BOARD_STATUSES.map(
+  (status) => ({
+    value: status,
+    label: STATUS_META[status].label,
+    icon: <StatusDot status={status} />,
+  })
+)
+
+const KIND_OPTIONS: MenuOption<TicketKind>[] = TICKET_KINDS.map((kind) => ({
+  value: kind,
+  label: KIND_META[kind].label,
+  icon: <KindIcon kind={kind} />,
+}))
+
+function TicketDetailBody({
+  detail,
+  isPhone,
+  boardTickets,
+  updateDetail,
+  onNavigate,
+  onTicketSaved,
+  onTicketDeleted,
+}: {
+  detail: TicketDetailDTO
+  isPhone: boolean
+  boardTickets: TicketDTO[]
+  updateDetail: (update: (detail: TicketDetailDTO) => TicketDetailDTO) => void
+  onNavigate: (key: string) => void
+  onTicketSaved: (ticket: TicketDTO) => void
+  onTicketDeleted: (ticket: TicketDTO) => void
+}) {
+  const ticket = detail.ticket
+  const ids = useId()
+  const fieldId = (name: string) => `${ids}-${name}`
+
+  const [save, setSave] = useState<SaveState>({ state: "idle" })
+  const saveSeq = useRef(0)
+  useEffect(() => {
+    if (save.state !== "saved") return
+    const timer = window.setTimeout(() => setSave({ state: "faded" }), 1500)
+    return () => window.clearTimeout(timer)
+  }, [save])
+
+  const setTicket = useCallback(
+    (update: (ticket: TicketDTO) => TicketDTO) =>
+      updateDetail((current) => ({ ...current, ticket: update(current.ticket) })),
+    [updateDetail]
+  )
+
+  async function commit(patch: Patch, optimistic?: Partial<TicketDTO>) {
+    const seq = ++saveSeq.current
+    if (optimistic) setTicket((current) => ({ ...current, ...optimistic }))
+    setSave({ state: "saving" })
+    let response: TicketActionResult<TicketDTO> | null = null
+    try {
+      response = await updateTicketAction(ticket.key, patch)
+    } catch {
+      response = null
+    }
+    if (response?.ok) {
+      const saved = response.data
+      setTicket(() => saved)
+      onTicketSaved(saved)
+      if (seq === saveSeq.current) setSave({ state: "saved" })
+      return
+    }
+    if (seq === saveSeq.current) {
+      setSave({
+        state: "error",
+        label: "Not saved",
+        retry: { kind: "save", patch, optimistic },
+      })
+    }
+  }
+
+  // Board data is live; the detail payload is the fallback.
+  const onBoard = boardTickets.some((item) => item.id === ticket.id)
+  const parent =
+    boardTickets.find((item) => item.id === ticket.parent_id) ??
+    (detail.parent && detail.parent.id === ticket.parent_id ? detail.parent : null)
+  const children =
+    ticket.kind !== "milestone"
+      ? []
+      : onBoard
+        ? boardTickets
+            .filter((item) => item.parent_id === ticket.id)
+            .sort(compareBoardOrder)
+        : detail.children
+
+  const parentChoices = boardTickets
+    .filter((item) => item.kind === "milestone" && item.id !== ticket.id)
+    .sort((a, b) => a.number - b.number)
+  if (parent && !parentChoices.some((item) => item.id === parent.id)) {
+    parentChoices.unshift(parent)
+  }
+  const parentOptions: MenuOption<string>[] = [
+    { value: NO_PARENT, label: "No parent" },
+    ...parentChoices.map((item) => ({
+      value: item.id,
+      label: `${item.key} ${item.title}`,
+    })),
+  ]
+
+  // Overflow menu and delete.
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  async function runDelete() {
+    const seq = ++saveSeq.current
+    setSave({ state: "saving" })
+    let response: TicketActionResult<string> | null = null
+    try {
+      response = await deleteTicketAction(ticket.key)
+    } catch {
+      response = null
+    }
+    if (response?.ok) {
+      setSave({ state: "idle" })
+      onTicketDeleted(ticket)
+      return
+    }
+    if (seq === saveSeq.current) {
+      setSave({ state: "error", label: "Not deleted", retry: { kind: "delete" } })
+    }
+  }
+
+  function retry() {
+    if (save.state !== "error") return
+    const action = save.retry
+    if (action.kind === "delete") void runDelete()
+    else void commit(action.patch, action.optimistic)
+  }
+
+  function copy(text: string) {
+    void navigator.clipboard?.writeText(text).catch(() => {})
+  }
+
+  function ticketLink() {
+    const url = new URL("/tickets", window.location.origin)
+    url.searchParams.set("project", ticket.project)
+    url.searchParams.set("ticket", ticket.key)
+    return url.toString()
+  }
+
+  const labelClass = "text-[12.5px] text-muted-foreground"
+
+  return (
+    <>
+      <div
+        className={cn(
+          "flex min-h-7 items-center gap-1.5 text-[12px] text-muted-foreground",
+          isPhone ? "pr-8" : "pr-6"
+        )}
+      >
+        <KindIcon kind={ticket.kind} />
+        <span className="sr-only">{KIND_META[ticket.kind].label}</span>
+        <span className="font-mono tabular-nums">{ticket.key}</span>
+        {ticket.parent ? (
+          <>
+            <span aria-hidden="true">·</span>
+            <span>in</span>
+            <button
+              type="button"
+              onClick={() => onNavigate(ticket.parent ?? "")}
+              aria-label={`Open parent ${ticket.parent}`}
+              className="rounded-sm font-mono tabular-nums underline decoration-foreground/30 underline-offset-2 outline-none hover:text-foreground hover:decoration-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+            >
+              {ticket.parent}
+            </button>
+          </>
+        ) : null}
+        <span className="ml-auto flex items-center gap-1">
+          <SaveStatus save={save} onRetry={retry} />
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="rounded-full text-muted-foreground hover:text-foreground"
+                aria-label="More actions"
+              >
+                <Ellipsis />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-auto min-w-40">
+              <DropdownMenuItem onSelect={() => copy(ticket.key)}>
+                <Copy />
+                Copy ID
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => copy(ticketLink())}>
+                <Link />
+                Copy link
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                variant="destructive"
+                onSelect={() => setConfirmOpen(true)}
+              >
+                <Trash2 />
+                Delete ticket
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </span>
+      </div>
+
+      <TitleField
+        value={ticket.title}
+        onCommit={(title) => void commit({ title })}
+      />
+
+      <div className="mt-5 grid grid-cols-[88px_minmax(0,1fr)] items-center gap-x-3 gap-y-1">
+        <span id={fieldId("status")} className={labelClass}>
+          Status
+        </span>
+        <PropertyMenu
+          labelId={fieldId("status")}
+          value={ticket.status}
+          options={STATUS_OPTIONS}
+          onChange={(status) => void commit({ status }, { status })}
+        />
+
+        <span id={fieldId("kind")} className={labelClass}>
+          Kind
+        </span>
+        <PropertyMenu
+          labelId={fieldId("kind")}
+          value={ticket.kind}
+          options={KIND_OPTIONS}
+          onChange={(kind) => void commit({ kind }, { kind })}
+        />
+
+        <label htmlFor={fieldId("milestone")} className={labelClass}>
+          Milestone
+        </label>
+        <TextProperty
+          id={fieldId("milestone")}
+          value={ticket.milestone}
+          placeholder="None"
+          onCommit={(milestone) => void commit({ milestone })}
+        />
+
+        {ticket.kind !== "milestone" ? (
+          <>
+            <span id={fieldId("parent")} className={labelClass}>
+              Parent
+            </span>
+            <PropertyMenu
+              labelId={fieldId("parent")}
+              value={parent?.id ?? NO_PARENT}
+              options={parentOptions}
+              onChange={(value) => {
+                const next = parentChoices.find((item) => item.id === value)
+                void commit(
+                  { parent: next ? next.key : null },
+                  { parent_id: next?.id ?? null, parent: next?.key ?? null }
+                )
+              }}
+            />
+          </>
+        ) : null}
+
+        <label htmlFor={fieldId("brief")} className={labelClass}>
+          Brief
+        </label>
+        <TextProperty
+          id={fieldId("brief")}
+          value={ticket.brief_path}
+          placeholder="path/to/brief.md"
+          className="font-mono text-[12.5px] md:text-[12.5px]"
+          trailing={
+            ticket.brief_path ? <CopyBriefButton path={ticket.brief_path} /> : null
+          }
+          onCommit={(brief_path) => void commit({ brief_path })}
+        />
+
+        <label htmlFor={fieldId("pr")} className={labelClass}>
+          PR
+        </label>
+        <TextProperty
+          id={fieldId("pr")}
+          value={ticket.pr_url}
+          placeholder="Paste a pull request URL"
+          trailing={isHttpUrl(ticket.pr_url) ? <OpenPrButton url={ticket.pr_url} /> : null}
+          onCommit={(pr_url) => void commit({ pr_url })}
+        />
+      </div>
+
+      <Separator className="my-5" />
+      <h3 className={sectionLabelClass}>Description</h3>
+      <DescriptionField
+        value={ticket.body}
+        onCommit={(body) => void commit({ body })}
+      />
+
+      {ticket.kind === "milestone" ? (
+        <>
+          <Separator className="my-5" />
+          <ChildrenSection
+            items={children}
+            onOpen={(child) => onNavigate(child.key)}
+          />
+        </>
+      ) : null}
+
+      <Separator className="my-5" />
+      <h3 className={sectionLabelClass}>Notes</h3>
+      <TicketNotes notes={detail.notes} />
+
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete {ticket.key}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Its notes are deleted too. Child tickets stay and lose their
+              parent. This can&apos;t be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => void runDelete()}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  )
+}

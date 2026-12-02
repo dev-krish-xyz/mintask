@@ -1,7 +1,16 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import { CalendarDays, Import, Lightbulb, PenLine, Plus, Trash2 } from "lucide-react"
+import Link from "next/link"
+import {
+  CalendarDays,
+  Import,
+  Lightbulb,
+  PenLine,
+  Plus,
+  SquareKanban,
+  Trash2,
+} from "lucide-react"
 
 import { DayProgressCard } from "@/components/day-progress"
 import { EditableTitle } from "@/components/editable-title"
@@ -472,6 +481,21 @@ function WorkspaceHeader({
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
+                  asChild
+                  variant="ghost"
+                  className="h-8 rounded-full px-2.5 text-muted-foreground hover:text-foreground"
+                >
+                  <Link href="/tickets" aria-label="Tickets">
+                    <SquareKanban />
+                    <span className="hidden min-[420px]:inline">Tickets</span>
+                  </Link>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Tickets</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
                   type="button"
                   variant="ghost"
                   size="icon"
@@ -544,6 +568,21 @@ function WorkspaceHeader({
                 </Button>
               </TooltipTrigger>
               <TooltipContent>Ideas</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  asChild
+                  variant="ghost"
+                  className="rounded-full text-muted-foreground hover:text-foreground"
+                  size="icon"
+                >
+                  <Link href="/tickets" aria-label="Tickets">
+                    <SquareKanban />
+                  </Link>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Tickets</TooltipContent>
             </Tooltip>
             <Tooltip>
               <TooltipTrigger asChild>

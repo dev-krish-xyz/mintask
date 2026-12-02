@@ -8,9 +8,9 @@ import {
 } from "@/app/api/v1/tickets/[id]/route"
 import { GET as ticketsGET, POST as ticketsPOST } from "@/app/api/v1/tickets/route"
 
-import { ctx, readJson, request } from "./helpers"
+import { ctx, readJson, request, type ApiBody } from "./helpers"
 
-export type Result = { res: Response; status: number; json: any }
+export type Result = { res: Response; status: number; json: ApiBody }
 
 async function done(res: Response): Promise<Result> {
   return { res, status: res.status, json: await readJson(res) }

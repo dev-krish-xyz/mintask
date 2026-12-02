@@ -1,7 +1,13 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useRouter } from "next/navigation"
 
+import { ApiKeysDialog } from "@/components/tickets/api-keys-dialog"
+import { NewProjectDialog } from "@/components/tickets/new-project-dialog"
+import { NewTicketDialog } from "@/components/tickets/new-ticket-dialog"
+import { ProjectSwitcher } from "@/components/tickets/project-switcher"
+import { TicketDetailSheet } from "@/components/tickets/ticket-detail-sheet"
 import { TicketsDesktop } from "@/components/tickets/tickets-desktop"
 import { TicketsPhone } from "@/components/tickets/tickets-phone"
 import { BOARD_STATUSES } from "@/components/tickets/ticket-meta"
@@ -21,10 +27,14 @@ import {
   useTicketProjects,
 } from "@/hooks/use-tickets"
 import type { TicketKind, TicketStatus } from "@/lib/tickets/status"
-import type { TicketDTO } from "@/lib/tickets/types"
+import type { ProjectDTO, TicketDTO } from "@/lib/tickets/types"
 
 const LAST_PROJECT_KEY = "mintask:tickets:last-project"
 const SEARCH_DEBOUNCE_MS = 150
+/** New-card ring (spec section 6). */
+const HIGHLIGHT_MS = 1200
+/** Frames to wait for a new card to render (a phone tab switch is async). */
+const HIGHLIGHT_FIND_FRAMES = 30
 
 function readLastProject() {
   if (typeof window === "undefined") return null
@@ -85,10 +95,18 @@ export function TicketsApp() {
   }, [activeProject])
 
   const ticketsState = useProjectTickets(activeProject?.key ?? null)
-  const { tickets, move } = ticketsState
+  const { tickets, move, applyTicket, removeTicket } = ticketsState
 
   // Search: typed value filters at once; the URL catches up after 150ms.
   const [query, setQuery] = useState(params.q)
+  // Browser Back and Forward change `q` from outside; follow the URL then.
+  useEffect(() => {
+    function onPopState() {
+      setQuery(new URLSearchParams(window.location.search).get("q") ?? "")
+    }
+    window.addEventListener("popstate", onPopState)
+    return () => window.removeEventListener("popstate", onPopState)
+  }, [])
   useEffect(() => {
     if (query === params.q) return
     const timer = window.setTimeout(
@@ -191,13 +209,174 @@ export function TicketsApp() {
   const onRetry =
     projectsState.status === "error" ? projectsState.reload : ticketsState.reload
 
-  // P2 wires these: New ticket (also `n`), New project, API keys, the detail
-  // sheet, the lane "+" and the project switcher. Until then they are unset.
-  const p2: TicketsP2Callbacks = {}
+  // Pass 2: New ticket (also `n`), New project, API keys, the detail sheet,
+  // the lane "+" and the project switcher.
+  const router = useRouter()
+  // True when this page pushed the open ticket onto history, so closing can
+  // go back instead of leaving a duplicate board entry behind.
+  const pushedTicketRef = useRef(false)
+
+  const onOpenTicket = useCallback(
+    (ticket: TicketDTO) => {
+      pushedTicketRef.current = true
+      setParams({ ticket: ticket.key }, { push: true })
+    },
+    [setParams]
+  )
+
+  const onNavigateTicket = useCallback(
+    (key: string) => setParams({ ticket: key }),
+    [setParams]
+  )
+
+  const onCloseTicket = useCallback(() => {
+    if (pushedTicketRef.current) {
+      pushedTicketRef.current = false
+      router.back()
+    } else {
+      setParams({ ticket: null })
+    }
+  }, [router, setParams])
+
+  const onTicketDeleted = useCallback(
+    (ticket: TicketDTO) => {
+      removeTicket(ticket.id)
+      onCloseTicket()
+    },
+    [removeTicket, onCloseTicket]
+  )
+
+  // New ticket dialog. `session` remounts it so every open starts fresh.
+  const [newTicket, setNewTicket] = useState<{
+    open: boolean
+    session: number
+    status: TicketStatus
+  }>({ open: false, session: 0, status: "todo" })
+  const [highlight, setHighlight] = useState<{ id: string; key: string } | null>(
+    null
+  )
+
+  const projectKey = activeProject?.key ?? null
+  const onNewTicket = useCallback(
+    (status?: TicketStatus) => {
+      if (!projectKey) return
+      setNewTicket((previous) => ({
+        open: true,
+        session: previous.session + 1,
+        status: status ?? "todo",
+      }))
+    },
+    [projectKey]
+  )
+  const onNewTicketOpenChange = useCallback((open: boolean) => {
+    setNewTicket((previous) => ({ ...previous, open }))
+  }, [])
+
+  const phoneStatus = params.status
+  const onTicketCreated = useCallback(
+    (ticket: TicketDTO, openAfter: boolean) => {
+      applyTicket(ticket)
+      setNewTicket((previous) => ({ ...previous, open: false }))
+      const statusPatch =
+        isPhone && ticket.status !== phoneStatus ? { status: ticket.status } : {}
+      if (openAfter) {
+        pushedTicketRef.current = true
+        setParams({ ...statusPatch, ticket: ticket.key }, { push: true })
+        return
+      }
+      if (isPhone && ticket.status !== phoneStatus) setParams(statusPatch)
+      setHighlight({ id: ticket.id, key: ticket.key })
+    },
+    [applyTicket, isPhone, phoneStatus, setParams]
+  )
+
+  // Ring the new card for 1.2s, focus it and bring it into view.
+  useEffect(() => {
+    if (!highlight) return
+    let frame = 0
+    let tries = 0
+    const find = () => {
+      const card = document.querySelector<HTMLElement>(
+        `[data-ticket-id="${CSS.escape(highlight.key)}"]`
+      )
+      if (card) {
+        card.focus({ preventScroll: true })
+        card.scrollIntoView({ block: "nearest" })
+      } else if (tries++ < HIGHLIGHT_FIND_FRAMES) {
+        frame = window.requestAnimationFrame(find)
+      }
+    }
+    frame = window.requestAnimationFrame(find)
+    const timer = window.setTimeout(() => setHighlight(null), HIGHLIGHT_MS)
+    return () => {
+      window.cancelAnimationFrame(frame)
+      window.clearTimeout(timer)
+    }
+  }, [highlight])
+
+  const milestoneTickets = useMemo(
+    () =>
+      tickets
+        .filter((ticket) => ticket.kind === "milestone")
+        .sort((a, b) => a.number - b.number),
+    [tickets]
+  )
+
+  // Project switcher and New project.
+  const onSelectProject = useCallback(
+    (key: string) => {
+      setQuery("")
+      setParams({ project: key, milestone: null, kind: null, q: null, ticket: null })
+    },
+    [setParams]
+  )
+
+  const [newProject, setNewProject] = useState({ open: false, session: 0 })
+  const onNewProject = useCallback(() => {
+    setNewProject((previous) => ({ open: true, session: previous.session + 1 }))
+  }, [])
+  const onNewProjectOpenChange = useCallback((open: boolean) => {
+    setNewProject((previous) => ({ ...previous, open }))
+  }, [])
+  const { addProject } = projectsState
+  const onProjectCreated = useCallback(
+    (project: ProjectDTO) => {
+      addProject(project)
+      setNewProject((previous) => ({ ...previous, open: false }))
+      onSelectProject(project.key)
+    },
+    [addProject, onSelectProject]
+  )
+
+  const [apiKeysOpen, setApiKeysOpen] = useState(false)
+  const onOpenApiKeys = useCallback(() => setApiKeysOpen(true), [])
+
+  const { projects } = projectsState
+  const renderProjectTitle = useCallback(
+    (projectTitle: string) => (
+      <ProjectSwitcher
+        title={projectTitle}
+        projects={projects}
+        activeKey={projectKey}
+        isPhone={isPhone}
+        onSelect={onSelectProject}
+        onNewProject={onNewProject}
+      />
+    ),
+    [projects, projectKey, isPhone, onSelectProject, onNewProject]
+  )
+
+  const p2: TicketsP2Callbacks = {
+    onOpenTicket,
+    onNewTicket,
+    onNewTicketInStatus: onNewTicket,
+    onNewProject,
+    onOpenApiKeys,
+    renderProjectTitle,
+  }
 
   // Page keyboard (spec section 4). Scoped to this page, so it cannot reach
   // the day view, and guarded like the day view's listener.
-  const onNewTicket = p2.onNewTicket
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== "/" && event.key !== "n" && event.key !== "N") return
@@ -220,7 +399,7 @@ export function TicketsApp() {
         searchRef.current?.focus()
         return
       }
-      if (onNewTicket && phase === "ready") {
+      if (phase === "ready") {
         event.preventDefault()
         onNewTicket()
       }
@@ -248,27 +427,71 @@ export function TicketsApp() {
     onMilestoneChange,
     onToggleKind,
     onClearFilters,
-    highlightId: null,
+    highlightId: highlight?.id ?? null,
   }
+
+  const initialMilestone =
+    milestone && milestone !== NO_MILESTONE ? milestone : null
+
+  const sheet = (
+    <>
+      <TicketDetailSheet
+        ticketKey={params.ticket}
+        projectKey={activeProject?.key ?? null}
+        isPhone={isPhone}
+        boardTickets={tickets}
+        onNavigate={onNavigateTicket}
+        onClose={onCloseTicket}
+        onTicketSaved={applyTicket}
+        onTicketDeleted={onTicketDeleted}
+      />
+      {projectKey ? (
+        <NewTicketDialog
+          key={newTicket.session}
+          open={newTicket.open}
+          onOpenChange={onNewTicketOpenChange}
+          projectKey={projectKey}
+          initialStatus={newTicket.status}
+          initialMilestone={initialMilestone}
+          milestoneTickets={milestoneTickets}
+          isPhone={isPhone}
+          onCreated={onTicketCreated}
+        />
+      ) : null}
+      <NewProjectDialog
+        key={newProject.session}
+        open={newProject.open}
+        onOpenChange={onNewProjectOpenChange}
+        onCreated={onProjectCreated}
+      />
+      <ApiKeysDialog open={apiKeysOpen} onOpenChange={setApiKeysOpen} />
+    </>
+  )
 
   if (isPhone) {
     return (
-      <TicketsPhone
-        {...view}
-        status={params.status}
-        onStatusChange={(status) => setParams({ status })}
-        searchOpen={searchOpen}
-        onSearchOpenChange={setSearchOpen}
-      />
+      <>
+        <TicketsPhone
+          {...view}
+          status={params.status}
+          onStatusChange={(status) => setParams({ status })}
+          searchOpen={searchOpen}
+          onSearchOpenChange={setSearchOpen}
+        />
+        {sheet}
+      </>
     )
   }
 
   return (
-    <TicketsDesktop
-      {...view}
-      moveError={moveError}
-      onDismissMoveError={onDismissMoveError}
-      onMove={onMove}
-    />
+    <>
+      <TicketsDesktop
+        {...view}
+        moveError={moveError}
+        onDismissMoveError={onDismissMoveError}
+        onMove={onMove}
+      />
+      {sheet}
+    </>
   )
 }
