@@ -1,0 +1,58 @@
+import { GET as projectsGET, POST as projectsPOST } from "@/app/api/v1/projects/route"
+import { POST as importPOST } from "@/app/api/v1/tickets/import/route"
+import { POST as notesPOST } from "@/app/api/v1/tickets/[id]/notes/route"
+import {
+  DELETE as ticketDELETE,
+  GET as ticketGET,
+  PATCH as ticketPATCH,
+} from "@/app/api/v1/tickets/[id]/route"
+import { GET as ticketsGET, POST as ticketsPOST } from "@/app/api/v1/tickets/route"
+
+import { ctx, readJson, request } from "./helpers"
+
+export type Result = { res: Response; status: number; json: any }
+
+async function done(res: Response): Promise<Result> {
+  return { res, status: res.status, json: await readJson(res) }
+}
+
+/** A tiny typed-ish client that calls the route handlers directly. */
+export function client(key: string | null) {
+  return {
+    listProjects: async () => done(await projectsGET(request("GET", "/api/v1/projects", key))),
+    createProject: async (body: unknown) =>
+      done(await projectsPOST(request("POST", "/api/v1/projects", key, body))),
+    listTickets: async (query = "") =>
+      done(await ticketsGET(request("GET", `/api/v1/tickets${query ? `?${query}` : ""}`, key))),
+    createTicket: async (body: unknown) =>
+      done(await ticketsPOST(request("POST", "/api/v1/tickets", key, body))),
+    getTicket: async (id: string) =>
+      done(await ticketGET(request("GET", `/api/v1/tickets/${encodeURIComponent(id)}`, key), ctx(id))),
+    patchTicket: async (id: string, body: unknown) =>
+      done(
+        await ticketPATCH(
+          request("PATCH", `/api/v1/tickets/${encodeURIComponent(id)}`, key, body),
+          ctx(id)
+        )
+      ),
+    deleteTicket: async (id: string) =>
+      done(
+        await ticketDELETE(request("DELETE", `/api/v1/tickets/${encodeURIComponent(id)}`, key), ctx(id))
+      ),
+    addNote: async (id: string, body: unknown) =>
+      done(
+        await notesPOST(
+          request("POST", `/api/v1/tickets/${encodeURIComponent(id)}/notes`, key, body),
+          ctx(id)
+        )
+      ),
+    importTickets: async (body: unknown, dryRun = false) =>
+      done(
+        await importPOST(
+          request("POST", `/api/v1/tickets/import${dryRun ? "?dry_run=1" : ""}`, key, body)
+        )
+      ),
+  }
+}
+
+export type Client = ReturnType<typeof client>

@@ -2,6 +2,9 @@
   "name": "mintask",
   "version": "0.1.0",
   "private": true,
+  "bin": {
+    "mt": "bin/mt.mjs"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",

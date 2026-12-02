@@ -17,9 +17,12 @@ Plan: `~/.claude/plans/pasted-content-id-7f90-build-greedy-pizza.md` (approved 2
 - API keys dialog lives in the `/tickets` header menu.
 - `--mine-open` means status todo, in_progress or in_review (no assignee field).
 - Import `kind` and `status` apply on create only.
+- Gate approved 2026-12-02. Owner decisions: body renders Markdown with `react-markdown` (approved new dependency); tickets deletable in UI and API (`DELETE /tickets/:id`, `mt rm`); project key permanent.
+- Dev server and browser tests use port 3100 (port 3000 is taken by another local app).
 - Wire format is snake_case, shared by API, actions and UI (`src/lib/tickets/types.ts`).
 
 ## Next step
 
-Phase 1 gate: Krish reviews schema diff, API reference and UI spec.
-Then checkpoint commit and Phase 2a (data layer, CLI, tests in parallel worktrees).
+Phase 1 done; local checkpoint commit `7925ce3`.
+Phase 2a running in worktrees: data layer (`src/lib/tickets/server/**`, `src/proxy.ts`), CLI (`bin/mt.mjs`, `docs/mt-cli.md`), tests (`src/lib/tickets/*.test.ts`, `tests/api/**`).
+Then merge, remove worktrees, checkpoint, and Phase 2b (API routes in `src/app/api/v1/**`; UI pass 1).

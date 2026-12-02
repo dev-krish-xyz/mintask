@@ -1,0 +1,495 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
+
+import { POST as notesPOST } from "@/app/api/v1/tickets/[id]/notes/route"
+import { PATCH as ticketPATCH } from "@/app/api/v1/tickets/[id]/route"
+import { POST as ticketsPOST } from "@/app/api/v1/tickets/route"
+
+import { client, type Client } from "./client"
+import {
+  cleanupUsers,
+  createTestUser,
+  ctx,
+  dbNotes,
+  dbProject,
+  dbTicketById,
+  dbTickets,
+  expectError,
+  readJson,
+  request,
+  type TestUser,
+} from "./helpers"
+
+describe("tickets API", () => {
+  let user: TestUser
+  let api: Client
+
+  beforeAll(async () => {
+    user = await createTestUser("claude-agent")
+    api = client(user.key)
+    for (const key of ["TK", "OT", "LS", "DL", "PR", "NT"]) {
+      const r = await api.createProject({ key, name: `Project ${key}` })
+      expect(r.status).toBe(201)
+    }
+  })
+  afterAll(cleanupUsers)
+
+  describe("create", () => {
+    it("creates with defaults and the documented shape", async () => {
+      const { status, json } = await api.createTicket({ project: "tk", title: "First" })
+      expect(status).toBe(201)
+      expect(json.ticket).toMatchObject({
+        key: "TK-1",
+        project: "TK",
+        number: 1,
+        ref: null,
+        kind: "task",
+        status: "backlog",
+        title: "First",
+        body: null,
+        milestone: null,
+        parent_id: null,
+        parent: null,
+        brief_path: null,
+        pr_url: null,
+        done_at: null,
+        progress: null,
+      })
+      expect(Object.keys(json.ticket).sort()).toEqual(
+        [
+          "id", "key", "project", "number", "ref", "kind", "title", "body", "status",
+          "milestone", "parent_id", "parent", "brief_path", "pr_url", "sort_order",
+          "created_at", "updated_at", "done_at", "progress",
+        ].sort()
+      )
+      expect(new Date(json.ticket.created_at).toISOString()).toBe(json.ticket.created_at)
+    })
+
+    it("takes every optional field and normalises the status", async () => {
+      const { status, json } = await api.createTicket({
+        project: "TK",
+        title: "Full",
+        kind: "brief",
+        status: "In-Progress",
+        ref: "M0-2",
+        milestone: "M0",
+        brief_path: "briefs/M0-2.md",
+        pr_url: "https://github.com/acme/x/pull/4",
+        body: "# Heading\n\nSome **markdown**.",
+      })
+      expect(status).toBe(201)
+      expect(json.ticket).toMatchObject({
+        kind: "brief",
+        status: "in_progress",
+        ref: "M0-2",
+        milestone: "M0",
+        brief_path: "briefs/M0-2.md",
+        pr_url: "https://github.com/acme/x/pull/4",
+        body: "# Heading\n\nSome **markdown**.",
+      })
+    })
+
+    it("puts a new ticket at the end of its status column", async () => {
+      const a = await api.createTicket({ project: "PR", title: "a", status: "todo" })
+      const b = await api.createTicket({ project: "PR", title: "b", status: "todo" })
+      const c = await api.createTicket({ project: "PR", title: "c", status: "todo" })
+      expect(b.json.ticket.sort_order).toBeGreaterThan(a.json.ticket.sort_order)
+      expect(c.json.ticket.sort_order).toBeGreaterThan(b.json.ticket.sort_order)
+    })
+
+    it("resolves parent by address, by ref and by bare ref", async () => {
+      await api.createTicket({ project: "PR", title: "Root", ref: "ROOT", kind: "milestone" })
+      const byRef = await api.createTicket({ project: "PR", title: "c1", parent: "ROOT" })
+      expect(byRef.status).toBe(201)
+      expect(byRef.json.ticket.parent).toMatch(/^PR-\d+$/)
+      const byAddr = await api.createTicket({ project: "PR", title: "c2", parent: "PR:ROOT" })
+      expect(byAddr.json.ticket.parent_id).toBe(byRef.json.ticket.parent_id)
+      const byNum = await api.createTicket({
+        project: "PR",
+        title: "c3",
+        parent: byRef.json.ticket.parent,
+      })
+      expect(byNum.json.ticket.parent_id).toBe(byRef.json.ticket.parent_id)
+    })
+
+    it("422 when the parent is unknown", async () => {
+      const { res, json } = await api.createTicket({ project: "TK", title: "x", parent: "NOPE" })
+      expectError(res, json, 422, "validation_failed")
+    })
+
+    it("422 when the parent is in another project", async () => {
+      const other = await api.createTicket({ project: "OT", title: "other", ref: "OREF" })
+      const viaNumber = await api.createTicket({ project: "TK", title: "x", parent: other.json.ticket.key })
+      expectError(viaNumber.res, viaNumber.json, 422, "validation_failed")
+      const viaRef = await api.createTicket({ project: "TK", title: "x", parent: "OT:OREF" })
+      expectError(viaRef.res, viaRef.json, 422, "validation_failed")
+    })
+
+    it("404 for an unknown project", async () => {
+      const { res, json } = await api.createTicket({ project: "ZZ", title: "x" })
+      expectError(res, json, 404, "not_found")
+    })
+
+    it("409 for a duplicate ref in the same project, allowed across projects", async () => {
+      await api.createTicket({ project: "TK", title: "one", ref: "DUP" })
+      const dup = await api.createTicket({ project: "TK", title: "two", ref: "DUP" })
+      expectError(dup.res, dup.json, 409, "conflict")
+      const other = await api.createTicket({ project: "OT", title: "two", ref: "DUP" })
+      expect(other.status).toBe(201)
+    })
+
+    it("422 for validation failures", async () => {
+      const bad: unknown[] = [
+        { project: "TK" },
+        { project: "TK", title: "  " },
+        { title: "no project" },
+        { project: "TK", title: "x", kind: "epic" },
+        { project: "TK", title: "x", status: "nope" },
+        { project: "TK", title: "x", ref: "has space" },
+        { project: "TK", title: "x", pr_url: "javascript:alert(1)" },
+        { project: "TK", title: "x", pr_url: "ftp://example.com/a" },
+      ]
+      for (const body of bad) {
+        const { res, json } = await api.createTicket(body)
+        expectError(res, json, 422, "validation_failed")
+      }
+    })
+
+    it("400 when the body is not JSON", async () => {
+      const res = await ticketsPOST(request("POST", "/api/v1/tickets", user.key, "nope{"))
+      expectError(res, await readJson(res), 400, "bad_request")
+    })
+
+    it("a failed create never reuses numbers for later tickets", async () => {
+      await api.createTicket({ project: "NT", title: "a", ref: "X" })
+      await api.createTicket({ project: "NT", title: "dup", ref: "X" }) // 409, may leave a gap
+      const next = await api.createTicket({ project: "NT", title: "b" })
+      expect(next.json.ticket.number).toBeGreaterThanOrEqual(2)
+    })
+
+    it("numbers 20 concurrent creates exactly 1..20", async () => {
+      await api.createProject({ key: "CC", name: "Concurrent" })
+      const results = await Promise.all(
+        Array.from({ length: 20 }, (_, i) => api.createTicket({ project: "CC", title: `t${i}` }))
+      )
+      expect(results.map((r) => r.status)).toEqual(Array(20).fill(201))
+      const numbers = results.map((r) => r.json.ticket.number).sort((a: number, b: number) => a - b)
+      expect(numbers).toEqual(Array.from({ length: 20 }, (_, i) => i + 1))
+      const project = await dbProject(user.userId, "CC")
+      expect(await dbTickets(project!.id)).toHaveLength(20)
+    })
+  })
+
+  describe("detail", () => {
+    it("addresses by number and by ref, case-insensitively", async () => {
+      const created = await api.createTicket({ project: "TK", title: "Addr", ref: "ADDR" })
+      const key: string = created.json.ticket.key
+      for (const id of [key, key.toLowerCase(), "TK:ADDR", "tk:ADDR"]) {
+        const { status, json } = await api.getTicket(id)
+        expect(status).toBe(200)
+        expect(json.ticket.id).toBe(created.json.ticket.id)
+        expect(json.parent).toBeNull()
+        expect(json.children).toEqual([])
+        expect(json.notes).toEqual([])
+      }
+    })
+
+    it("returns parent, children in list order and notes oldest first", async () => {
+      const parent = await api.createTicket({ project: "TK", title: "P", ref: "DP", milestone: "M1" })
+      const c2 = await api.createTicket({ project: "TK", title: "c2", parent: "DP", milestone: "M1" })
+      const c1 = await api.createTicket({ project: "TK", title: "c1", parent: "DP", milestone: "M1" })
+      await api.patchTicket(c1.json.ticket.key, { sort_order: 0 })
+      await api.patchTicket(c2.json.ticket.key, { sort_order: 5 })
+      await api.addNote(c1.json.ticket.key, { text: "first" })
+      await api.addNote(c1.json.ticket.key, { text: "second" })
+      await api.addNote(c1.json.ticket.key, { text: "third" })
+
+      const asChild = await api.getTicket(c1.json.ticket.key)
+      expect(asChild.json.parent.key).toBe(parent.json.ticket.key)
+      expect(asChild.json.ticket.parent).toBe(parent.json.ticket.key)
+      expect(asChild.json.notes.map((n: any) => n.text)).toEqual(["first", "second", "third"])
+      expect(Object.keys(asChild.json.notes[0]).sort()).toEqual(["author", "created_at", "id", "text"])
+
+      const asParent = await api.getTicket(parent.json.ticket.key)
+      expect(asParent.json.children.map((c: any) => c.title)).toEqual(["c1", "c2"])
+    })
+
+    it("404 for a missing number or ref, 400 for an unparseable id", async () => {
+      const missing = await api.getTicket("TK-99999")
+      expectError(missing.res, missing.json, 404, "not_found")
+      const missingRef = await api.getTicket("TK:NOREF")
+      expectError(missingRef.res, missingRef.json, 404, "not_found")
+      const noProject = await api.getTicket("ZZ-1")
+      expectError(noProject.res, noProject.json, 404, "not_found")
+      const bad = await api.getTicket("nonsense")
+      expectError(bad.res, bad.json, 400, "bad_request")
+      const zero = await api.getTicket("TK-0")
+      expectError(zero.res, zero.json, 400, "bad_request")
+    })
+  })
+
+  describe("list", () => {
+    let seeded = false
+    async function seed() {
+      if (seeded) return
+      seeded = true
+      const rows = [
+        { title: "Second milestone brief", kind: "brief", status: "todo", milestone: "M2", ref: "L-A" },
+        { title: "Tenth milestone", kind: "milestone", status: "backlog", milestone: "M10", ref: "L-B" },
+        { title: "RLS policy work", kind: "task", status: "in_progress", milestone: "M1a", ref: "L-C" },
+        { title: "Later split", kind: "task", status: "in_progress", milestone: "M1b", ref: "L-D" },
+        { title: "No milestone bug", kind: "bug", status: "done", ref: "L-E", body: "mentions Needle here" },
+        { title: "Zero", kind: "brief", status: "in_review", milestone: "M0", ref: "L-F" },
+      ]
+      for (const row of rows) {
+        const r = await api.createTicket({ project: "LS", ...row })
+        expect(r.status).toBe(201)
+      }
+    }
+    const titles = (json: any) => json.tickets.map((t: any) => t.title)
+
+    it("orders by natural milestone, with no milestone last", async () => {
+      await seed()
+      const { status, json } = await api.listTickets("project=LS")
+      expect(status).toBe(200)
+      expect(json.tickets.map((t: any) => t.milestone)).toEqual(["M0", "M1a", "M1b", "M2", "M10", null])
+    })
+
+    it("orders by sort_order then number within a milestone", async () => {
+      await api.createProject({ key: "SO", name: "Sort" })
+      const a = await api.createTicket({ project: "SO", title: "a", milestone: "M1" })
+      const b = await api.createTicket({ project: "SO", title: "b", milestone: "M1" })
+      const c = await api.createTicket({ project: "SO", title: "c", milestone: "M1" })
+      await api.patchTicket(a.json.ticket.key, { sort_order: 7 })
+      await api.patchTicket(b.json.ticket.key, { sort_order: 3 })
+      await api.patchTicket(c.json.ticket.key, { sort_order: 3 })
+      const { json } = await api.listTickets("project=SO")
+      expect(titles(json)).toEqual(["b", "c", "a"])
+    })
+
+    it("filters by status csv, including dashed spellings", async () => {
+      await seed()
+      const one = await api.listTickets("project=LS&status=in-progress")
+      expect(titles(one.json).sort()).toEqual(["Later split", "RLS policy work"])
+      const two = await api.listTickets("project=LS&status=todo,in-progress")
+      expect(two.json.tickets).toHaveLength(3)
+      const spaced = await api.listTickets("project=LS&status=In%20Review")
+      expect(titles(spaced.json)).toEqual(["Zero"])
+    })
+
+    it("filters by kind, milestone, project and q", async () => {
+      await seed()
+      const kind = await api.listTickets("project=LS&kind=brief,bug")
+      expect(titles(kind.json).sort()).toEqual(["No milestone bug", "Second milestone brief", "Zero"])
+      const milestone = await api.listTickets("project=LS&milestone=M10")
+      expect(titles(milestone.json)).toEqual(["Tenth milestone"])
+      const byTitle = await api.listTickets("project=LS&q=RLS")
+      expect(titles(byTitle.json)).toEqual(["RLS policy work"])
+      const byBody = await api.listTickets("project=LS&q=needle")
+      expect(titles(byBody.json)).toEqual(["No milestone bug"])
+      const byRef = await api.listTickets("project=LS&q=l-f")
+      expect(titles(byRef.json)).toEqual(["Zero"])
+      const lowerProject = await api.listTickets("project=ls")
+      expect(lowerProject.json.tickets).toHaveLength(6)
+      const none = await api.listTickets("project=LS&q=zzzznothing")
+      expect(none.json.tickets).toEqual([])
+    })
+
+    it("without a project spans all of the user's projects", async () => {
+      await seed()
+      const { json } = await api.listTickets()
+      const projects = new Set(json.tickets.map((t: any) => t.project))
+      expect(projects.has("LS")).toBe(true)
+      expect(projects.size).toBeGreaterThan(1)
+    })
+
+    it("422 for bad filters, 404 for an unknown project", async () => {
+      const status = await api.listTickets("status=bogus")
+      expectError(status.res, status.json, 422, "validation_failed")
+      const kind = await api.listTickets("kind=epic")
+      expectError(kind.res, kind.json, 422, "validation_failed")
+      const project = await api.listTickets("project=ZZ")
+      expect([404, 200]).toContain(project.status)
+      if (project.status === 404) expectError(project.res, project.json, 404, "not_found")
+      else expect(project.json.tickets).toEqual([])
+    })
+  })
+
+  describe("update", () => {
+    it("changes fields, bumps updated_at, leaves absent fields alone", async () => {
+      const created = await api.createTicket({
+        project: "TK", title: "Before", body: "keep me", milestone: "M3",
+      })
+      const key = created.json.ticket.key
+      const { status, json } = await api.patchTicket(key, { title: "After" })
+      expect(status).toBe(200)
+      expect(json.ticket).toMatchObject({ title: "After", body: "keep me", milestone: "M3" })
+      expect(Date.parse(json.ticket.updated_at)).toBeGreaterThanOrEqual(
+        Date.parse(created.json.ticket.updated_at)
+      )
+    })
+
+    it("null and empty string clear optional fields", async () => {
+      const created = await api.createTicket({
+        project: "TK", title: "Clear", body: "b", milestone: "M3", pr_url: "https://example.com/1",
+        brief_path: "x.md",
+      })
+      const { json } = await api.patchTicket(created.json.ticket.key, {
+        body: null, milestone: "", pr_url: null, brief_path: "",
+      })
+      expect(json.ticket).toMatchObject({ body: null, milestone: null, pr_url: null, brief_path: null })
+    })
+
+    it("sets done_at when done and clears it when leaving done", async () => {
+      const created = await api.createTicket({ project: "TK", title: "Finish me" })
+      const key = created.json.ticket.key
+      const done = await api.patchTicket(key, { status: "done" })
+      expect(done.json.ticket.status).toBe("done")
+      expect(typeof done.json.ticket.done_at).toBe("string")
+      expect(Number.isNaN(Date.parse(done.json.ticket.done_at))).toBe(false)
+      const back = await api.patchTicket(key, { status: "in-review" })
+      expect(back.json.ticket.status).toBe("in_review")
+      expect(back.json.ticket.done_at).toBeNull()
+    })
+
+    it("sets and clears parent; rejects self and cross-project parents", async () => {
+      const p = await api.createTicket({ project: "TK", title: "P" })
+      const c = await api.createTicket({ project: "TK", title: "C" })
+      const ck = c.json.ticket.key
+      const set = await api.patchTicket(ck, { parent: p.json.ticket.key })
+      expect(set.json.ticket.parent).toBe(p.json.ticket.key)
+      const cleared = await api.patchTicket(ck, { parent: null })
+      expect(cleared.json.ticket.parent).toBeNull()
+      expect(cleared.json.ticket.parent_id).toBeNull()
+
+      const self = await api.patchTicket(ck, { parent: ck })
+      expectError(self.res, self.json, 422, "validation_failed")
+
+      const other = await api.createTicket({ project: "OT", title: "elsewhere" })
+      const cross = await api.patchTicket(ck, { parent: other.json.ticket.key })
+      expectError(cross.res, cross.json, 422, "validation_failed")
+      const unknown = await api.patchTicket(ck, { parent: "TK-99999" })
+      expect([404, 422]).toContain(unknown.status)
+    })
+
+    it("a ref change is allowed, and conflicts give 409", async () => {
+      const a = await api.createTicket({ project: "TK", title: "a", ref: "RA" })
+      await api.createTicket({ project: "TK", title: "b", ref: "RB" })
+      const ok = await api.patchTicket(a.json.ticket.key, { ref: "RA2" })
+      expect(ok.json.ticket.ref).toBe("RA2")
+      const clash = await api.patchTicket(a.json.ticket.key, { ref: "RB" })
+      expectError(clash.res, clash.json, 409, "conflict")
+    })
+
+    it("422 for an empty patch or bad values, 404 for a missing ticket, 400 for bad json", async () => {
+      const created = await api.createTicket({ project: "TK", title: "v" })
+      const key = created.json.ticket.key
+      for (const body of [{}, { title: " " }, { status: "nope" }, { kind: "epic" }, { sort_order: -1 }, { pr_url: "javascript:alert(1)" }]) {
+        const r = await api.patchTicket(key, body)
+        expectError(r.res, r.json, 422, "validation_failed")
+      }
+      const missing = await api.patchTicket("TK-99999", { title: "x" })
+      expectError(missing.res, missing.json, 404, "not_found")
+      const res = await ticketPATCH(request("PATCH", `/api/v1/tickets/${key}`, user.key, "{bad"), ctx(key))
+      expectError(res, await readJson(res), 400, "bad_request")
+    })
+  })
+
+  describe("milestone progress", () => {
+    it("counts done children out of all children on milestone tickets only", async () => {
+      const m = await api.createTicket({ project: "TK", title: "Milestone", kind: "milestone", ref: "PM" })
+      const mk = m.json.ticket.key
+      const kids = []
+      for (let i = 0; i < 3; i++) {
+        kids.push(await api.createTicket({ project: "TK", title: `kid${i}`, parent: "PM" }))
+      }
+      await api.patchTicket(kids[0].json.ticket.key, { status: "done" })
+      await api.patchTicket(kids[1].json.ticket.key, { status: "done" })
+
+      const detail = await api.getTicket(mk)
+      expect(detail.json.ticket.progress).toEqual({ done: 2, total: 3 })
+      const listed = await api.listTickets("project=TK&kind=milestone")
+      const found = listed.json.tickets.find((t: any) => t.key === mk)
+      expect(found.progress).toEqual({ done: 2, total: 3 })
+      const kid = await api.getTicket(kids[0].json.ticket.key)
+      expect(kid.json.ticket.progress).toBeNull()
+
+      const empty = await api.createTicket({ project: "TK", title: "Empty", kind: "milestone" })
+      expect(empty.json.ticket.progress).toEqual({ done: 0, total: 0 })
+    })
+  })
+
+  describe("notes", () => {
+    it("201 with the key name as author, stored in the database", async () => {
+      const t = await api.createTicket({ project: "TK", title: "Noted" })
+      const { status, json } = await api.addNote(t.json.ticket.key, { text: "Opened PR." })
+      expect(status).toBe(201)
+      expect(json.note).toMatchObject({ author: "claude-agent", text: "Opened PR." })
+      expect(typeof json.note.id).toBe("string")
+      expect(new Date(json.note.created_at).toISOString()).toBe(json.note.created_at)
+      const rows = await dbNotes(t.json.ticket.id)
+      expect(rows).toHaveLength(1)
+      expect(rows[0].author).toBe("claude-agent")
+    })
+
+    it("addresses by ref and rejects bad input", async () => {
+      const t = await api.createTicket({ project: "TK", title: "Noted2", ref: "NREF" })
+      const ok = await api.addNote("TK:NREF", { text: "via ref" })
+      expect(ok.status).toBe(201)
+      for (const body of [{}, { text: "" }, { text: "   " }]) {
+        const r = await api.addNote(t.json.ticket.key, body)
+        expectError(r.res, r.json, 422, "validation_failed")
+      }
+      const missing = await api.addNote("TK-99999", { text: "x" })
+      expectError(missing.res, missing.json, 404, "not_found")
+      const bad = await api.addNote("nonsense", { text: "x" })
+      expectError(bad.res, bad.json, 400, "bad_request")
+      const res = await notesPOST(
+        request("POST", `/api/v1/tickets/${t.json.ticket.key}/notes`, user.key, "{bad"),
+        ctx(t.json.ticket.key)
+      )
+      expectError(res, await readJson(res), 400, "bad_request")
+    })
+  })
+
+  describe("delete", () => {
+    it("removes the ticket and its notes, orphans children, never reuses the number", async () => {
+      const parent = await api.createTicket({ project: "DL", title: "Parent", ref: "DLP" })
+      const child = await api.createTicket({ project: "DL", title: "Child", parent: "DLP" })
+      await api.addNote(parent.json.ticket.key, { text: "n1" })
+      await api.addNote(parent.json.ticket.key, { text: "n2" })
+      const parentId = parent.json.ticket.id as string
+
+      const del = await api.deleteTicket(parent.json.ticket.key)
+      expect(del.status).toBe(200)
+      expect(del.json).toEqual({ deleted: parent.json.ticket.key })
+
+      expect(await dbTicketById(parentId)).toBeNull()
+      expect(await dbNotes(parentId)).toEqual([])
+      const gone = await api.getTicket(parent.json.ticket.key)
+      expectError(gone.res, gone.json, 404, "not_found")
+
+      const kept = await api.getTicket(child.json.ticket.key)
+      expect(kept.status).toBe(200)
+      expect(kept.json.ticket.parent_id).toBeNull()
+      expect(kept.json.ticket.parent).toBeNull()
+
+      const next = await api.createTicket({ project: "DL", title: "Next" })
+      expect(next.json.ticket.number).toBeGreaterThan(child.json.ticket.number)
+      expect(next.json.ticket.number).not.toBe(parent.json.ticket.number)
+    })
+
+    it("never reuses the number of the most recently created ticket", async () => {
+      const last = await api.createTicket({ project: "DL", title: "Last" })
+      await api.deleteTicket(last.json.ticket.key)
+      const next = await api.createTicket({ project: "DL", title: "After" })
+      expect(next.json.ticket.number).toBeGreaterThan(last.json.ticket.number)
+    })
+
+    it("404 when missing, 400 for a bad id", async () => {
+      const missing = await api.deleteTicket("DL-99999")
+      expectError(missing.res, missing.json, 404, "not_found")
+      const bad = await api.deleteTicket("nonsense")
+      expectError(bad.res, bad.json, 400, "bad_request")
+    })
+  })
+})

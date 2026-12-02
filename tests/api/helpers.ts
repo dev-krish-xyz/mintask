@@ -1,0 +1,125 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto"
+
+import { eq, inArray } from "drizzle-orm"
+
+import { getDb } from "@/db"
+import { apiKeys, projects, ticketNotes, tickets } from "@/db/schema"
+
+/*
+ * Shared helpers for API integration tests. Every test file creates its own
+ * fake users (`test_<uuid>`), so runs never collide, and removes every row it
+ * created in `cleanupUsers`.
+ */
+
+export type TestUser = {
+  userId: string
+  key: string
+  keyId: string
+  keyName: string
+}
+
+const createdUserIds = new Set<string>()
+
+export async function createTestUser(keyName = "agent-test"): Promise<TestUser> {
+  const userId = `test_${randomUUID()}`
+  const key = await addApiKey(userId, keyName)
+  createdUserIds.add(userId)
+  return { userId, ...key }
+}
+
+/** Inserts an extra key for an existing user and returns the plain key. */
+export async function addApiKey(userId: string, name: string) {
+  const key = `mt_${randomBytes(32).toString("base64url")}`
+  const [row] = await getDb()
+    .insert(apiKeys)
+    .values({
+      userId,
+      name,
+      prefix: key.slice(0, 8),
+      hash: createHash("sha256").update(key).digest("hex"),
+    })
+    .returning({ id: apiKeys.id })
+  createdUserIds.add(userId)
+  return { key, keyId: row.id, keyName: name }
+}
+
+export async function cleanupUsers() {
+  const ids = [...createdUserIds]
+  if (ids.length === 0) return
+  const db = getDb()
+  // Projects cascade to tickets and notes.
+  await db.delete(projects).where(inArray(projects.userId, ids))
+  await db.delete(apiKeys).where(inArray(apiKeys.userId, ids))
+  createdUserIds.clear()
+}
+
+export function request(
+  method: string,
+  path: string,
+  key: string | null,
+  body?: unknown,
+  extraHeaders: Record<string, string> = {}
+) {
+  const headers: Record<string, string> = { "content-type": "application/json", ...extraHeaders }
+  if (key) headers.authorization = `Bearer ${key}`
+  return new Request(`http://test${path}`, {
+    method,
+    headers,
+    body:
+      body === undefined
+        ? undefined
+        : typeof body === "string"
+          ? body
+          : JSON.stringify(body),
+  })
+}
+
+export const ctx = (id: string) => ({ params: Promise.resolve({ id }) })
+
+export async function readJson(res: Response) {
+  // Read as text first so a non-JSON body produces a readable failure.
+  const text = await res.text()
+  try {
+    return JSON.parse(text) as any
+  } catch {
+    throw new Error(`Response was not JSON (status ${res.status}): ${text.slice(0, 200)}`)
+  }
+}
+
+export function expectError(
+  res: Response,
+  json: any,
+  status: number,
+  code: string
+) {
+  if (res.status !== status) {
+    throw new Error(`Expected ${status} ${code}, got ${res.status}: ${JSON.stringify(json)}`)
+  }
+  if (json?.error?.code !== code || typeof json?.error?.message !== "string") {
+    throw new Error(`Bad error shape: ${JSON.stringify(json)}`)
+  }
+}
+
+/** Direct DB reads for asserting state without going through the API. */
+export async function dbProject(userId: string, key: string) {
+  const rows = await getDb().select().from(projects).where(eq(projects.userId, userId))
+  return rows.find((p) => p.key === key) ?? null
+}
+
+export async function dbTickets(projectId: string) {
+  return getDb().select().from(tickets).where(eq(tickets.projectId, projectId))
+}
+
+export async function dbNotes(ticketId: string) {
+  return getDb().select().from(ticketNotes).where(eq(ticketNotes.ticketId, ticketId))
+}
+
+export async function dbTicketById(id: string) {
+  const rows = await getDb().select().from(tickets).where(eq(tickets.id, id))
+  return rows[0] ?? null
+}
+
+export async function dbApiKey(id: string) {
+  const rows = await getDb().select().from(apiKeys).where(eq(apiKeys.id, id))
+  return rows[0] ?? null
+}
