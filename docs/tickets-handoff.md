@@ -23,6 +23,13 @@ Plan: `~/.claude/plans/pasted-content-id-7f90-build-greedy-pizza.md` (approved 2
 
 ## Next step
 
-Phase 1 done; local checkpoint commit `7925ce3`.
-Phase 2a running in worktrees: data layer (`src/lib/tickets/server/**`, `src/proxy.ts`), CLI (`bin/mt.mjs`, `docs/mt-cli.md`), tests (`src/lib/tickets/*.test.ts`, `tests/api/**`).
-Then merge, remove worktrees, checkpoint, and Phase 2b (API routes in `src/app/api/v1/**`; UI pass 1).
+Phase 2a merged; worktrees removed; checkpoint `e9337fb`.
+Data layer: 30/30 dev-branch checks pass. CLI: all commands pass against a mock server. Unit tests 65/65 pass; API tests (about 75) wait for routes.
+Phase 2b running in worktrees: API routes (`src/app/api/v1/**`, must make tests/api pass) and UI pass 1 (`src/actions/tickets.ts`, `src/app/tickets/**`, `src/components/tickets/**`).
+Then UI pass 2 (detail sheet, new ticket, switcher, API keys, Tickets button, react-markdown), CLI tests against `next dev -p 3100`, review, Phase 4.
+
+## Open items
+
+- Fixed (Krish approved): `src/components/sync-unfinished.tsx` lint errors; behaviour unchanged; browser check of the Sync dialog pending in Phase 4.
+- Dev server: `npx next dev -p 3100` (uses tickets-dev branch).
+- Test files use `any` (lint); test-automator cleans up once routes pass.

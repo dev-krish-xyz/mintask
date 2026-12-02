@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -41,34 +41,36 @@ export function SyncUnfinished({
     () => groups.flatMap((group) => group.tasks.map((task) => task.id)),
     [groups]
   )
-  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [picked, setPicked] = useState<Set<string>>(new Set())
 
-  useEffect(() => {
-    if (!open) return
-    setSelected(new Set())
-  }, [open, currentDate])
+  // Start with nothing selected each time the dialog opens, and again if the
+  // day changes while it is open. Adjusting state during render (instead of
+  // in an effect) avoids a second render pass.
+  const resetKey = open ? currentDate : null
+  const [prevResetKey, setPrevResetKey] = useState(resetKey)
+  if (resetKey !== prevResetKey) {
+    setPrevResetKey(resetKey)
+    if (resetKey !== null) setPicked(new Set())
+  }
 
-  useEffect(() => {
-    setSelected((prev) => {
-      const next = new Set([...prev].filter((id) => allIds.includes(id)))
-      return next.size === prev.size ? prev : next
-    })
-  }, [allIds])
+  // Ignore picks for tasks that are no longer unfinished.
+  const selected = useMemo(
+    () => new Set([...picked].filter((id) => allIds.includes(id))),
+    [picked, allIds]
+  )
 
   const selectedCount = selected.size
   const allSelected = allIds.length > 0 && selectedCount === allIds.length
 
   function toggle(id: string) {
-    setSelected((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
+    const next = new Set(selected)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    setPicked(next)
   }
 
   function toggleAll() {
-    setSelected(allSelected ? new Set() : new Set(allIds))
+    setPicked(allSelected ? new Set() : new Set(allIds))
   }
 
   function syncSelected() {
