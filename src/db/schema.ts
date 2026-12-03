@@ -1,6 +1,7 @@
 import { relations, sql } from "drizzle-orm"
 import {
   type AnyPgColumn,
+  bigint,
   boolean,
   check,
   index,
@@ -221,3 +222,130 @@ export const apiKeys = pgTable(
     index("api_keys_user_id_idx").on(table.userId),
   ]
 )
+
+// Login tables used by Better Auth (src/lib/auth). All prefixed with auth_ so
+// they never clash with app tables. The TypeScript keys follow Better Auth's
+// field names; the database columns use snake_case like the rest of the schema.
+// User ids are text: existing people keep their old Clerk id (user_...), so
+// every user_id column in the app tables keeps pointing at the right person.
+
+export const authUsers = pgTable("auth_users", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  email: text("email").notNull().unique("auth_users_email"),
+  emailVerified: boolean("email_verified").notNull().default(false),
+  image: text("image"),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+})
+
+export const authSessions = pgTable(
+  "auth_sessions",
+  {
+    id: text("id").primaryKey(),
+    token: text("token").notNull().unique("auth_sessions_token"),
+    userId: text("user_id")
+      .notNull()
+      .references(() => authUsers.id, { onDelete: "cascade" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [index("auth_sessions_user_id_idx").on(table.userId)]
+)
+
+export const authAccounts = pgTable(
+  "auth_accounts",
+  {
+    id: text("id").primaryKey(),
+    // Provider's id for the person. For "credential" (email and password)
+    // Better Auth stores the user id here.
+    accountId: text("account_id").notNull(),
+    providerId: text("provider_id").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => authUsers.id, { onDelete: "cascade" }),
+    accessToken: text("access_token"),
+    refreshToken: text("refresh_token"),
+    idToken: text("id_token"),
+    accessTokenExpiresAt: timestamp("access_token_expires_at", {
+      withTimezone: true,
+    }),
+    refreshTokenExpiresAt: timestamp("refresh_token_expires_at", {
+      withTimezone: true,
+    }),
+    scope: text("scope"),
+    // Password hash, only on the "credential" account.
+    password: text("password"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    unique("auth_accounts_provider_account").on(
+      table.providerId,
+      table.accountId
+    ),
+    index("auth_accounts_user_id_idx").on(table.userId),
+  ]
+)
+
+// Email verification and password reset tokens.
+export const authVerifications = pgTable(
+  "auth_verifications",
+  {
+    id: text("id").primaryKey(),
+    identifier: text("identifier").notNull(),
+    value: text("value").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [index("auth_verifications_identifier_idx").on(table.identifier)]
+)
+
+// Rate limit counters. Kept in the database because in-memory counters do not
+// survive across serverless instances.
+export const authRateLimits = pgTable("auth_rate_limits", {
+  id: text("id").primaryKey(),
+  key: text("key").notNull().unique("auth_rate_limits_key"),
+  count: integer("count").notNull(),
+  // Milliseconds since epoch, as Better Auth writes it.
+  lastRequest: bigint("last_request", { mode: "number" }).notNull(),
+})
+
+export const authUsersRelations = relations(authUsers, ({ many }) => ({
+  sessions: many(authSessions),
+  accounts: many(authAccounts),
+}))
+
+export const authSessionsRelations = relations(authSessions, ({ one }) => ({
+  user: one(authUsers, {
+    fields: [authSessions.userId],
+    references: [authUsers.id],
+  }),
+}))
+
+export const authAccountsRelations = relations(authAccounts, ({ one }) => ({
+  user: one(authUsers, {
+    fields: [authAccounts.userId],
+    references: [authUsers.id],
+  }),
+}))

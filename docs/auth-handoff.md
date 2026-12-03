@@ -36,12 +36,28 @@ Plan: `docs/auth-migration-plan.md` (approved by Krish 2026-12-03, including new
 - The orchestrator's security guard refused to call Clerk's backend API with the secret key; ask Krish to run such steps himself with `!`.
 - Docs: plain words, one sentence per line, no em-dashes.
 
+## Phase 1 progress (2026-12-03)
+
+- Neon branch `auth-dev` (`br-young-butterfly-...`, host `ep-wild-sea-...`) made from production `main`.
+  `.env.development.local` now points at it; the old `tickets-dev` branch is untouched.
+  `auth-dev` started as a production copy, so the push also created the tickets tables there (empty).
+- `better-auth` 1.7.29 installed.
+  `npm audit fix` also cleared older advisories from `shadcn` and eslint; one left in `drizzle-kit`'s `esbuild` (dev tool only, its fix is a downgrade, skipped).
+- Login tables added to `src/db/schema.ts` and pushed to `auth-dev` only: `auth_users`, `auth_sessions`, `auth_accounts`, `auth_verifications`, `auth_rate_limits`.
+  TypeScript keys use Better Auth's field names, database columns are snake_case, ids are text so Clerk ids fit.
+  `auth_rate_limits` is a fifth table, because in-memory rate limits do not work across serverless instances.
+  `auth_accounts` has a unique pair (provider, account id).
+- Checked in the installed adapter source: with Postgres, Better Auth's Drizzle adapter never opens a transaction (only its MySQL paths do), so our `neon-http` client works with the default `transaction: false`.
+  Wire the adapter with `schema: { user: authUsers, session: authSessions, account: authAccounts, verification: authVerifications, rateLimit: authRateLimits }`.
+- Design spec written: `docs/design/auth-ui-spec.md` (34 acceptance checks; owner questions in its section 17).
+  Server notes from it: same reply for "email already exists" on sign-up, `revokeSessionsOnPasswordReset`, `autoSignInAfterVerification`, decide what "Forgot password" does for a Google-only account.
+- Checks: tsc and eslint clean; API tests 139/139 on `auth-dev` (the first two runs right after branch creation had Neon connect timeouts, then three clean runs).
+  CLI tests not run: they need a dev server on port 3100, and a dev server for this folder was already running on 3001.
+- Unrelated bug seen by the designer, not yet reproduced: in light mode at 1280px the day view progress card text ("Overall progress") is almost invisible (white text in a `mix-blend-difference` wrapper).
+  Reproduce and fix during Phase 4.
+
 ## Next step
 
-Start Phase 1 of `docs/auth-migration-plan.md`:
-1. Create Neon branch `auth-dev` from `main` and point `.env.development.local` at it (verify the host is not `ep-gentle-frog`).
-2. Read Better Auth docs for the installed version (start at better-auth.com/llms.txt) and check the Drizzle adapter with `neon-http` (no interactive transactions).
-3. Add the `auth_` tables to `src/db/schema.ts` and push to `auth-dev` only.
-4. In parallel, `ui-designer` writes `docs/design/auth-ui-spec.md`.
-5. Ask Krish for Phase 0 inputs: Clerk production user export (saved outside the repo), Google OAuth client, Resend install and domain.
-6. Gate: Krish approves schema and design.
+1. Done 2026-12-03: Krish approved the schema and the design spec, with the section 17 defaults.
+2. Krish provides Phase 0 inputs: Clerk production user export (saved outside the repo), Google OAuth client, Resend install and sending domain.
+3. Then Phase 2 of `docs/auth-migration-plan.md`.
