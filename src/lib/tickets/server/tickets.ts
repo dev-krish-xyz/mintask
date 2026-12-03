@@ -501,17 +501,17 @@ export async function moveTicket(
         or(eq(tickets.status, status), eq(tickets.id, ticketId))
       )
     )
+  // A board that is out of date can list tickets that have since left this
+  // column (or never belonged to the user); drop them instead of failing.
   const known = new Set(column.map((row) => row.id))
-  if (orderedIds.some((id) => !known.has(id))) {
-    throw validationFailed("order: lists a ticket that is not in this column")
-  }
+  const order = orderedIds.filter((id) => known.has(id))
 
-  const listed = new Set(orderedIds)
+  const listed = new Set(order)
   const rest = column
     .filter((row) => !listed.has(row.id))
     .sort(compareBoardTickets)
     .map((row) => row.id)
-  const finalOrder = [...orderedIds, ...rest]
+  const finalOrder = [...order, ...rest]
   const current = new Map(column.map((row) => [row.id, row.sortOrder]))
 
   const ownedInProject = (id: string) =>

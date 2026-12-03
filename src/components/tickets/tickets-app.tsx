@@ -490,6 +490,7 @@ export function TicketsApp() {
         moveError={moveError}
         onDismissMoveError={onDismissMoveError}
         onMove={onMove}
+        onDragActiveChange={ticketsState.setDragActive}
       />
       {sheet}
     </>

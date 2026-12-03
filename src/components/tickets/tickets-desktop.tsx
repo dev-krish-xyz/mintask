@@ -34,6 +34,7 @@ type TicketsDesktopProps = TicketsViewProps & {
   moveError: string | null
   onDismissMoveError: () => void
   onMove: (ticketId: string, status: TicketStatus, visibleIds: string[]) => void
+  onDragActiveChange?: (active: boolean) => void
 }
 
 /** Desktop page: header, filter row and board (spec sections 4, 5, 12). */
@@ -49,6 +50,7 @@ export function TicketsDesktop(props: TicketsDesktopProps) {
     onDismissMoveError,
     onRetry,
     onMove,
+    onDragActiveChange,
     onClearFilters,
     onNewTicket,
     onNewProject,
@@ -175,6 +177,7 @@ export function TicketsDesktop(props: TicketsDesktopProps) {
           filtersActive={filtersActive}
           highlightId={highlightId}
           onMove={onMove}
+          onDragActiveChange={onDragActiveChange}
           onOpenTicket={onOpenTicket}
           onNewTicketInStatus={onNewTicketInStatus}
         />

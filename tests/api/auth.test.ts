@@ -5,6 +5,7 @@ import { GET as projectsGET } from "@/app/api/v1/projects/route"
 import { POST as ticketsPOST, GET as ticketsGET } from "@/app/api/v1/tickets/route"
 import { getDb } from "@/db"
 import { apiKeys } from "@/db/schema"
+import { createApiKey } from "@/lib/tickets/server/keys"
 
 import { client } from "./client"
 import {
@@ -66,6 +67,38 @@ describe("authentication", () => {
 
     const after = await dbApiKey(user.keyId)
     expect(after?.lastUsedAt).toBeInstanceOf(Date)
+  })
+
+  it("413 payload_too_large for a body over 1 MB", async () => {
+    const res = await ticketsPOST(
+      request("POST", "/api/v1/tickets", user.key, {
+        project: "ZZ",
+        title: "x",
+        body: "a".repeat(1024 * 1024 + 1),
+      })
+    )
+    expectError(res, await readJson(res), 413, "payload_too_large")
+  })
+
+  it("409 conflict when creating a 21st active key", async () => {
+    const other = await createTestUser("cap-key")
+    // createTestUser made one key; add 19 more (plus one revoked) in one insert.
+    await getDb()
+      .insert(apiKeys)
+      .values(
+        Array.from({ length: 20 }, (_, i) => ({
+          userId: other.userId,
+          name: `cap-${i}`,
+          prefix: "mt_cap00",
+          hash: `cap-${other.userId}-${i}`,
+          revokedAt: i === 0 ? new Date() : null,
+        }))
+      )
+    await expect(createApiKey(other.userId, { name: "one too many" })).rejects.toMatchObject({
+      code: "conflict",
+      status: 409,
+      message: "You have 20 active keys. Revoke one first.",
+    })
   })
 
   it("401 for a revoked key", async () => {

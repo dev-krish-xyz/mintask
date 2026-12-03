@@ -58,6 +58,43 @@ export function isUniqueViolation(error: unknown, constraint?: string) {
   return false
 }
 
+/** Codes and constraint names are short identifiers; anything else is dropped. */
+const isIdentifier = (value: unknown): value is string =>
+  typeof value === "string" && /^[A-Za-z0-9_.-]{1,63}$/.test(value)
+
+/**
+ * A log-safe one-line summary of an unexpected error: its name plus any
+ * Postgres SQLSTATE `code` and `constraint` found along the `.cause` chain.
+ * Never the message (drizzle puts the SQL and its params there), the params
+ * or the stack.
+ */
+export function safeErrorSummary(error: unknown): string {
+  const name =
+    error instanceof Error
+      ? error.name
+      : error === null
+        ? "null"
+        : typeof error
+  let code: string | undefined
+  let constraint: string | undefined
+  let current: unknown = error
+  for (let depth = 0; depth < 5 && current; depth++) {
+    if (typeof current !== "object") break
+    const candidate = current as PgLikeError
+    if (code === undefined && isIdentifier(candidate.code)) {
+      code = candidate.code
+    }
+    if (constraint === undefined && isIdentifier(candidate.constraint)) {
+      constraint = candidate.constraint
+    }
+    current = candidate.cause
+  }
+  const parts = [name]
+  if (code) parts.push(`code=${code}`)
+  if (constraint) parts.push(`constraint=${constraint}`)
+  return parts.join(" ")
+}
+
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 

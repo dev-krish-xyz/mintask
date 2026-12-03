@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useRef, useState, useSyncExternalStore } from "react"
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import {
   closestCorners,
   DndContext,
@@ -77,6 +77,8 @@ export type TicketBoardProps = {
   highlightId?: string | null
   /** Called after a drop that changed status or position. */
   onMove: (ticketId: string, status: TicketStatus, visibleIds: string[]) => void
+  /** Told when a drag starts and ends, so background refreshes can wait. */
+  onDragActiveChange?: (active: boolean) => void
   /** P2: open the detail sheet. */
   onOpenTicket?: (ticket: TicketDTO) => void
   /** P2: lane "+" button. The button only renders when this is set. */
@@ -90,6 +92,7 @@ export function TicketBoard({
   filtersActive,
   highlightId = null,
   onMove,
+  onDragActiveChange,
   onOpenTicket,
   onNewTicketInStatus,
 }: TicketBoardProps) {
@@ -125,6 +128,11 @@ export function TicketBoard({
   const [activeId, setActiveId] = useState<string | null>(null)
   const [dragColumns, setDragColumns] = useState<Columns | null>(null)
   const columns = dragColumns ?? baseColumns
+
+  const dragActive = activeId !== null
+  useEffect(() => {
+    onDragActiveChange?.(dragActive)
+  }, [dragActive, onDragActiveChange])
 
   // Live copies for the screen reader announcements, which run outside render.
   const columnsRef = useRef(columns)

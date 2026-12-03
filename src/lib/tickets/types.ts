@@ -80,6 +80,7 @@ export type ApiErrorCode =
   | "not_found"
   | "conflict"
   | "validation_failed"
+  | "payload_too_large"
   | "internal"
 
 export type ApiErrorBody = {

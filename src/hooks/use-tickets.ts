@@ -15,6 +15,8 @@ export type LoadStatus = "loading" | "error" | "ready"
 
 const EMPTY_PROJECTS: ProjectDTO[] = []
 const EMPTY_TICKETS: TicketDTO[] = []
+/** Focus and tab-visible refetches run at most this often. */
+const REFRESH_THROTTLE_MS = 10_000
 
 /** Board column order: sort order, then ticket number. */
 export function compareBoardOrder(a: TicketDTO, b: TicketDTO) {
@@ -259,9 +261,64 @@ export function useProjectTickets(projectKey: string | null) {
 
   const reload = useCallback(() => setAttempt((value) => value + 1), [])
 
+  // Background refresh bookkeeping. Agents change tickets through the API, so
+  // the board refetches after a failed move and when the tab regains focus.
+  const dragActiveRef = useRef(false)
+  const movesInFlightRef = useRef(0)
+  const localEditsRef = useRef(0)
+  const lastRefreshRef = useRef(0)
+
+  const setDragActive = useCallback((active: boolean) => {
+    dragActiveRef.current = active
+  }, [])
+
+  /**
+   * Refetches the project's tickets in place, without the loading state.
+   * The result is dropped if a local change happened while it was in flight,
+   * so it never undoes an optimistic move or a just-saved edit.
+   */
+  const refresh = useCallback(async () => {
+    if (!projectKey) return
+    const key = projectKey
+    const edits = localEditsRef.current
+    lastRefreshRef.current = Date.now()
+    try {
+      const response = await listTicketsAction({ project: key })
+      if (
+        !response.ok ||
+        localEditsRef.current !== edits ||
+        movesInFlightRef.current > 0 ||
+        dragActiveRef.current
+      ) {
+        return
+      }
+      updateTickets(key, () => response.data)
+    } catch {
+      // A background refresh failing is not worth an error state.
+    }
+  }, [projectKey, updateTickets])
+
+  useEffect(() => {
+    if (!projectKey) return
+    lastRefreshRef.current = Date.now()
+    function onReturn() {
+      if (document.visibilityState !== "visible") return
+      if (dragActiveRef.current || movesInFlightRef.current > 0) return
+      if (Date.now() - lastRefreshRef.current < REFRESH_THROTTLE_MS) return
+      void refresh()
+    }
+    window.addEventListener("focus", onReturn)
+    document.addEventListener("visibilitychange", onReturn)
+    return () => {
+      window.removeEventListener("focus", onReturn)
+      document.removeEventListener("visibilitychange", onReturn)
+    }
+  }, [projectKey, refresh])
+
   /**
    * Moves a ticket into `status` at its place among `visibleIds` (the lane's
-   * visible order after the drop). Applies at once and rolls back on failure.
+   * visible order after the drop). Applies at once and rolls back on failure,
+   * then refetches so the next drag starts from the server's columns.
    */
   const move = useCallback(
     async (
@@ -271,6 +328,8 @@ export function useProjectTickets(projectKey: string | null) {
     ): Promise<boolean> => {
       if (!projectKey) return false
       const key = projectKey
+      localEditsRef.current += 1
+      movesInFlightRef.current += 1
       const before = ticketsRef.current
       const orderedIds = fullColumnOrder(before, ticketId, status, visibleIds)
       const touched = new Map(
@@ -295,6 +354,8 @@ export function useProjectTickets(projectKey: string | null) {
       } catch {
         saved = null
       }
+      movesInFlightRef.current -= 1
+      localEditsRef.current += 1
 
       if (saved) {
         const ticket = saved
@@ -307,9 +368,10 @@ export function useProjectTickets(projectKey: string | null) {
       updateTickets(key, (current) =>
         current.map((item) => touched.get(item.id) ?? item)
       )
+      if (movesInFlightRef.current === 0) void refresh()
       return false
     },
-    [projectKey, updateTickets]
+    [projectKey, updateTickets, refresh]
   )
 
   /**
@@ -319,6 +381,7 @@ export function useProjectTickets(projectKey: string | null) {
   const applyTicket = useCallback(
     (ticket: TicketDTO) => {
       if (!projectKey) return
+      localEditsRef.current += 1
       updateTickets(projectKey, (current) => {
         const before = current.find((item) => item.id === ticket.id)
         const next = before
@@ -334,6 +397,7 @@ export function useProjectTickets(projectKey: string | null) {
   const removeTicket = useCallback(
     (ticketId: string) => {
       if (!projectKey) return
+      localEditsRef.current += 1
       updateTickets(projectKey, (current) => {
         const removed = current.find((item) => item.id === ticketId) ?? null
         const next = current
@@ -349,5 +413,13 @@ export function useProjectTickets(projectKey: string | null) {
     [projectKey, updateTickets]
   )
 
-  return { status, tickets, reload, move, applyTicket, removeTicket }
+  return {
+    status,
+    tickets,
+    reload,
+    move,
+    applyTicket,
+    removeTicket,
+    setDragActive,
+  }
 }

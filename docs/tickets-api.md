@@ -15,6 +15,8 @@ Create and revoke keys in the app, from the menu on the Tickets page header.
 A key is shown once when it is created, then only its first 8 characters (its prefix).
 Only a SHA-256 hash of the key is stored.
 A missing, unknown or revoked key gets `401`.
+You can have at most 20 active keys; creating a 21st gets `409` until you revoke one.
+Deleting your mintask account does not revoke your API keys, so revoke them first.
 
 Every request sees only the data of the user who owns the key.
 Asking for another user's project or ticket returns `404`, exactly as if it did not exist.
@@ -55,7 +57,8 @@ Every error has this shape:
 | 400 | `bad_request` | The body is not JSON, or a path id cannot be parsed. |
 | 401 | `unauthorized` | The key is missing, unknown or revoked. |
 | 404 | `not_found` | The project or ticket does not exist for this key's owner. |
-| 409 | `conflict` | A project key or ticket ref is already taken. |
+| 409 | `conflict` | A project key or ticket ref is already taken, or you already have 20 active keys. |
+| 413 | `payload_too_large` | The request body is larger than 1 MB. |
 | 422 | `validation_failed` | The input breaks a rule; the message names the field. |
 | 500 | `internal` | Something went wrong on the server. |
 

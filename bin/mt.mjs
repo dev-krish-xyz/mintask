@@ -75,6 +75,14 @@ function normalizeUrl(raw) {
   return value
 }
 
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"])
+
+/** True for plain http to anything other than this machine. */
+function isPlainHttpRemote(value) {
+  const url = new URL(value)
+  return url.protocol === "http:" && !LOCAL_HOSTS.has(url.hostname)
+}
+
 function loadConfig() {
   const env = process.env
   const file = env.MINTASK_URL && env.MINTASK_API_KEY ? {} : readConfigFile()
@@ -318,6 +326,9 @@ const COMMANDS = {
     },
     async run({ values }) {
       const url = normalizeUrl(values.url ?? loadConfig().url)
+      if (isPlainHttpRemote(url)) {
+        process.stderr.write(`mt: warning: ${url} is not https; your key would be sent in plain text\n`)
+      }
       const raw = process.stdin.isTTY ? await readHidden("API key: ") : await readLine()
       const key = raw.trim()
       if (!key) fail("no API key given")

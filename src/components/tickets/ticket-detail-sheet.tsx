@@ -96,6 +96,12 @@ type RetryAction =
 
 const NO_PARENT = "__none"
 
+function omitKeys<T extends object>(value: T, keys: string[]): T {
+  return Object.fromEntries(
+    Object.entries(value).filter(([key]) => !keys.includes(key))
+  ) as T
+}
+
 const skeletonClass =
   "animate-pulse rounded-md bg-foreground/[0.06] motion-reduce:animate-none"
 
@@ -450,8 +456,36 @@ function TicketDetailBody({
     [updateDetail]
   )
 
+  /*
+   * Changes whose save failed and that have not been saved since. "Not saved,
+   * Retry" stays up while any are left, even when other fields save fine;
+   * Retry re-sends all of them, and saving a field again clears its entry.
+   */
+  const unsaved = useRef<{ patch: Patch; optimistic?: Partial<TicketDTO> } | null>(
+    null
+  )
+  const showUnsaved = () => {
+    const failed = unsaved.current
+    if (!failed) return false
+    setSave({
+      state: "error",
+      label: "Not saved",
+      retry: { kind: "save", patch: failed.patch, optimistic: failed.optimistic },
+    })
+    return true
+  }
+
   async function commit(patch: Patch, optimistic?: Partial<TicketDTO>) {
     const seq = ++saveSeq.current
+    // The pre-save values of the optimistic fields, to roll back on failure.
+    const previous = optimistic
+      ? (Object.fromEntries(
+          Object.keys(optimistic).map((field) => [
+            field,
+            ticket[field as keyof TicketDTO],
+          ])
+        ) as Partial<TicketDTO>)
+      : undefined
     if (optimistic) setTicket((current) => ({ ...current, ...optimistic }))
     setSave({ state: "saving" })
     let response: TicketActionResult<TicketDTO> | null = null
@@ -464,16 +498,43 @@ function TicketDetailBody({
       const saved = response.data
       setTicket(() => saved)
       onTicketSaved(saved)
-      if (seq === saveSeq.current) setSave({ state: "saved" })
+      const failed = unsaved.current
+      if (failed) {
+        const rest = omitKeys(failed.patch, Object.keys(patch))
+        unsaved.current =
+          Object.keys(rest).length > 0
+            ? {
+                patch: rest,
+                optimistic:
+                  failed.optimistic &&
+                  omitKeys(failed.optimistic, Object.keys(optimistic ?? {})),
+              }
+            : null
+      }
+      if (!showUnsaved() && seq === saveSeq.current) setSave({ state: "saved" })
       return
     }
-    if (seq === saveSeq.current) {
-      setSave({
-        state: "error",
-        label: "Not saved",
-        retry: { kind: "save", patch, optimistic },
+    if (previous && optimistic) {
+      // Only fields still showing this attempt's value; a newer change wins.
+      setTicket((current) => {
+        const next = { ...current }
+        for (const field of Object.keys(previous) as (keyof TicketDTO)[]) {
+          if (current[field] === optimistic[field]) {
+            Object.assign(next, { [field]: previous[field] })
+          }
+        }
+        return next
       })
     }
+    const failed = unsaved.current
+    unsaved.current = {
+      patch: { ...failed?.patch, ...patch },
+      optimistic:
+        failed?.optimistic || optimistic
+          ? { ...failed?.optimistic, ...optimistic }
+          : undefined,
+    }
+    showUnsaved()
   }
 
   // Board data is live; the detail payload is the fallback.

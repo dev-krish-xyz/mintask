@@ -1,4 +1,4 @@
-import path from "node:path"
+import { fileURLToPath } from "node:url"
 
 import { defineConfig } from "vitest/config"
 
@@ -6,7 +6,7 @@ import { defineConfig } from "vitest/config"
 // .env.development.local (loaded by the `test` script), never production.
 export default defineConfig({
   resolve: {
-    alias: { "@": path.resolve(__dirname, "src") },
+    alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },
   test: {
     environment: "node",

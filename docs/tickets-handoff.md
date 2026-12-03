@@ -5,7 +5,7 @@ Plan: `~/.claude/plans/pasted-content-id-7f90-build-greedy-pizza.md` (approved 2
 ## State
 
 - Git branch `tickets` (local only, never pushed).
-- Phase 1 contract done: four tables appended to `src/db/schema.ts` with check constraints; `src/lib/tickets/` (status, ids, sort, types, validation); `docs/tickets-api.md`; Zod 4 and Vitest 4 installed; `vitest.config.ts`, `vitest.cli.config.ts`; scripts `test`, `test:cli`, `db:push:dev`.
+- Phase 1 contract done: four tables appended to `src/db/schema.ts` with check constraints; `src/lib/tickets/` (status, ids, sort, types, validation); `docs/tickets-api.md`; Zod 4 and Vitest 4 installed; `vitest.config.mts`, `vitest.cli.config.mts`; scripts `test`, `test:cli`, `db:push:dev`.
 - Neon branch `tickets-dev` (host `ep-rough-lake-...`) created from `main`; URLs in `.env.development.local` (git-ignored, mode 600).
   Next dev loads it over `.env.local`, so the dev server never touches production.
 - Schema pushed to `tickets-dev` only; schema diff against `main` shows additions only.
@@ -23,10 +23,12 @@ Plan: `~/.claude/plans/pasted-content-id-7f90-build-greedy-pizza.md` (approved 2
 
 ## Next step
 
-Phase 2a merged; worktrees removed; checkpoint `e9337fb`.
-Data layer: 30/30 dev-branch checks pass. CLI: all commands pass against a mock server. Unit tests 65/65 pass; API tests (about 75) wait for routes.
-Phase 2b running in worktrees: API routes (`src/app/api/v1/**`, must make tests/api pass) and UI pass 1 (`src/actions/tickets.ts`, `src/app/tickets/**`, `src/components/tickets/**`).
-Then UI pass 2 (detail sheet, new ticket, switcher, API keys, Tickets button, react-markdown), CLI tests against `next dev -p 3100`, review, Phase 4.
+Phase 3 reviews done.
+Security: PASS WITH FIXES. Code review: SHIP WITH FIXES (stale board drag 422; failed sheet save silently lost).
+CLI tests written: 18/18 pass against dev server.
+Fix round running (one developer): log scrubbing, stale drag, sheet rollback, 1 MB body cap (413), 20-key cap, mt https warning, docs note on Clerk deletion.
+Orchestrator did: Next 16.3.3 -> 16.4.6 (Krish approved upgrade; 16.4.6 chosen over day-old 16.5.0, clears all next advisories), eslint-config-next 16.4.6, exact pins, Vitest configs renamed to .mts (ESM warning gone).
+Then: re-review fix diff, full checks (build, tsc, lint, test, test:cli), Phase 4 browser walkthrough.
 
 ## Open items
 

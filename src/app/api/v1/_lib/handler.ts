@@ -1,6 +1,12 @@
 import type { z } from "zod"
 
-import { badRequest, isTicketError, validationFailed } from "@/lib/tickets/server/errors"
+import {
+  badRequest,
+  isTicketError,
+  safeErrorSummary,
+  TicketError,
+  validationFailed,
+} from "@/lib/tickets/server/errors"
 import { authenticateApiKey, type ApiKeyPrincipal } from "@/lib/tickets/server/keys"
 import type { ApiErrorCode } from "@/lib/tickets/types"
 
@@ -48,10 +54,10 @@ function wrap<P, Args extends unknown[]>(
       if (isTicketError(error)) {
         return errorResponse(error.status, error.code, error.message)
       }
-      // Name and message only: never the request body, headers or key.
-      const name = error instanceof Error ? error.name : "UnknownError"
-      const message = error instanceof Error ? error.message : String(error)
-      console.error(`[api/v1] ${request.method} failed: ${name}: ${message}`)
+      // Summary only: never the message (it can hold SQL params), body, headers or key.
+      console.error(
+        `[api/v1] ${request.method} ${new URL(request.url).pathname} failed: ${safeErrorSummary(error)}`
+      )
       return errorResponse(500, "internal", "Something went wrong")
     }
   }
@@ -84,14 +90,30 @@ export function validate<S extends z.ZodType>(schema: S, value: unknown): z.outp
   return result.data
 }
 
-/** Reads the body as JSON (`400 bad_request` if it is not), then validates it. */
+const MAX_BODY_BYTES = 1024 * 1024
+
+const payloadTooLarge = () =>
+  new TicketError("payload_too_large", 413, "Request body must be at most 1 MB")
+
+/**
+ * Reads the body as JSON (`400 bad_request` if it is not), then validates it.
+ * Bodies over 1 MB are refused with `413 payload_too_large`.
+ */
 export async function readBody<S extends z.ZodType>(
   request: Request,
   schema: S
 ): Promise<z.output<S>> {
+  const declared = Number(request.headers.get("content-length"))
+  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
+    throw payloadTooLarge()
+  }
+  const text = await request.text()
+  if (text.length > MAX_BODY_BYTES || Buffer.byteLength(text, "utf8") > MAX_BODY_BYTES) {
+    throw payloadTooLarge()
+  }
   let body: unknown
   try {
-    body = JSON.parse(await request.text())
+    body = JSON.parse(text)
   } catch {
     throw badRequest("Request body must be valid JSON")
   }

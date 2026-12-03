@@ -1,8 +1,11 @@
+import { randomUUID } from "node:crypto"
+
 import { afterAll, beforeAll, describe, expect, it as baseIt } from "vitest"
 
 import { POST as notesPOST } from "@/app/api/v1/tickets/[id]/notes/route"
 import { PATCH as ticketPATCH } from "@/app/api/v1/tickets/[id]/route"
 import { POST as ticketsPOST } from "@/app/api/v1/tickets/route"
+import { moveTicket } from "@/lib/tickets/server/tickets"
 
 import { client, type Client } from "./client"
 import {
@@ -493,8 +496,9 @@ describe.concurrent("tickets API", () => {
 
   describe("delete", () => {
     let api: Client
+    let user: TestUser
     beforeAll(async () => {
-      ;({ api } = await setupGroup(["DL"]))
+      ;({ api, user } = await setupGroup(["DL"]))
     })
 
     it("removes the ticket and its notes, orphans children, never reuses the number", async () => {
@@ -528,6 +532,25 @@ describe.concurrent("tickets API", () => {
       await api.deleteTicket(last.json.ticket.key)
       const next = await api.createTicket({ project: "DL", title: "After" })
       expect(next.json.ticket.number).toBeGreaterThan(last.json.ticket.number)
+    })
+
+    it("board move ignores listed ids that left the column or are unknown", async () => {
+      const a = await api.createTicket({ project: "DL", title: "Move A", status: "todo" })
+      const b = await api.createTicket({ project: "DL", title: "Move B", status: "todo" })
+      const gone = await api.createTicket({ project: "DL", title: "Moved away", status: "in_progress" })
+      const aId = a.json.ticket.id as string
+      const bId = b.json.ticket.id as string
+      // The board still thinks `gone` sits in To do; another client moved it.
+      const moved = await moveTicket(user.userId, bId, "todo", [
+        bId,
+        gone.json.ticket.id as string,
+        randomUUID(),
+        aId,
+      ])
+      expect(moved.status).toBe("todo")
+      expect((await dbTicketById(bId))?.sortOrder).toBe(0)
+      expect((await dbTicketById(aId))?.sortOrder).toBe(1)
+      expect((await dbTicketById(gone.json.ticket.id as string))?.status).toBe("in_progress")
     })
 
     it("404 when missing, 400 for a bad id", async () => {

@@ -26,7 +26,8 @@ mt login
 
 `mt` asks for the key without echoing it, checks it against the server, and saves it.
 On success it prints `Logged in to https://mintask.vercel.app`.
-To use another server, pass `--url`, for example `mt login --url http://localhost:3000`.
+To use another server, pass `--url`, for example `mt login --url http://localhost:3100`.
+If the URL is plain `http` and not this machine (`localhost`, `127.0.0.1` or `[::1]`), `mt login` prints a warning, because the key would travel unencrypted.
 When stdin is not a terminal, `mt login` reads the key from the first line of stdin, for example `printf '%s\n' "$KEY" | mt login`.
 `mt` never prints the key.
 

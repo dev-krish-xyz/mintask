@@ -1,10 +1,10 @@
 import { createHash, randomBytes } from "node:crypto"
 
-import { and, desc, eq, isNull, lt, or, sql } from "drizzle-orm"
+import { and, count, desc, eq, isNull, lt, or, sql } from "drizzle-orm"
 
 import { getDb } from "@/db"
 import { apiKeys } from "@/db/schema"
-import { isUuid, notFound } from "@/lib/tickets/server/errors"
+import { conflict, isUuid, notFound } from "@/lib/tickets/server/errors"
 import { toApiKeyDTO } from "@/lib/tickets/server/map"
 import type { ApiKeyDTO } from "@/lib/tickets/types"
 import type { ApiKeyCreateInput } from "@/lib/tickets/validation"
@@ -19,6 +19,8 @@ import type { ApiKeyCreateInput } from "@/lib/tickets/validation"
 const KEY_PREFIX = "mt_"
 const DISPLAY_PREFIX_LENGTH = 8
 const LAST_USED_RESOLUTION_MS = 60_000
+/** Active (not revoked) keys one user may hold at a time. */
+export const MAX_ACTIVE_KEYS = 20
 const BEARER_PATTERN = /^Bearer\s+(mt_[A-Za-z0-9_-]{16,128})$/i
 
 export type ApiKeyPrincipal = { userId: string; keyId: string; keyName: string }
@@ -38,7 +40,8 @@ export function generateApiKey() {
 
 /**
  * drizzle's `DrizzleQueryError` message includes the query params, which here
- * contain a key hash. Rethrow without them, keeping only the driver error.
+ * contain a key hash. Rethrow without them, keeping only the driver error as
+ * `cause` so `safeErrorSummary` can still report its SQLSTATE and constraint.
  */
 function scrubbed(message: string, error: unknown): Error {
   const cause =
@@ -106,9 +109,27 @@ export async function createApiKey(
   userId: string,
   input: ApiKeyCreateInput
 ): Promise<{ key: string; apiKey: ApiKeyDTO }> {
+  const db = getDb()
+  let active: number
+  try {
+    const [counted] = await db
+      .select({ active: count() })
+      .from(apiKeys)
+      .where(and(eq(apiKeys.userId, userId), isNull(apiKeys.revokedAt)))
+    active = counted?.active ?? 0
+  } catch (error) {
+    throw scrubbed("API key count failed", error)
+  }
+  // A soft cap: two creates racing at 19 can both pass, which is harmless.
+  if (active >= MAX_ACTIVE_KEYS) {
+    throw conflict(
+      `You have ${MAX_ACTIVE_KEYS} active keys. Revoke one first.`
+    )
+  }
+
   const { key, prefix, hash } = generateApiKey()
   try {
-    const [row] = await getDb()
+    const [row] = await db
       .insert(apiKeys)
       .values({ userId, name: input.name, prefix, hash })
       .returning()

@@ -3,7 +3,7 @@
 import { auth } from "@clerk/nextjs/server"
 import { z } from "zod"
 
-import { isTicketError } from "@/lib/tickets/server/errors"
+import { isTicketError, safeErrorSummary } from "@/lib/tickets/server/errors"
 import {
   createApiKey,
   listApiKeys,
@@ -72,13 +72,13 @@ function fail<T>(code: ApiErrorCode, message: string): TicketActionResult<T> {
 }
 
 /**
- * Runs one action body and maps failures. `quiet` skips logging the error
- * object, for actions whose inputs or outputs must never reach the logs.
+ * Runs one action body and maps failures. Unexpected errors are logged as a
+ * `safeErrorSummary` only: their messages can carry SQL params (titles,
+ * bodies, key hashes), so they never reach the logs.
  */
 async function run<T>(
   name: string,
-  body: (userId: string) => Promise<T>,
-  options: { quiet?: boolean } = {}
+  body: (userId: string) => Promise<T>
 ): Promise<TicketActionResult<T>> {
   try {
     const userId = await requireUserId()
@@ -99,11 +99,7 @@ async function run<T>(
     }
     if (isTicketError(error)) return fail(error.code, error.message)
 
-    if (options.quiet) {
-      console.error(`tickets action ${name} failed`)
-    } else {
-      console.error(`tickets action ${name} failed`, error)
-    }
+    console.error(`tickets action ${name} failed: ${safeErrorSummary(error)}`)
     return fail("internal", "Something went wrong")
   }
 }
@@ -198,10 +194,8 @@ export async function moveTicketAction(
 export async function createApiKeyAction(
   input: z.input<typeof apiKeyCreateSchema>
 ): Promise<TicketActionResult<{ key: string; apiKey: ApiKeyDTO }>> {
-  return run(
-    "createApiKey",
-    (userId) => createApiKey(userId, apiKeyCreateSchema.parse(input)),
-    { quiet: true }
+  return run("createApiKey", (userId) =>
+    createApiKey(userId, apiKeyCreateSchema.parse(input))
   )
 }
 

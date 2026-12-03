@@ -1,11 +1,11 @@
-import path from "node:path"
+import { fileURLToPath } from "node:url"
 
 import { defineConfig } from "vitest/config"
 
 // CLI tests spawn `node bin/mt.mjs` against a running `next dev` server.
 export default defineConfig({
   resolve: {
-    alias: { "@": path.resolve(__dirname, "src") },
+    alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },
   test: {
     environment: "node",
