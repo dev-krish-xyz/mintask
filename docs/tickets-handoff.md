@@ -30,6 +30,8 @@ A Codex session was running `next dev` on port 3001 in this folder at the time; 
 
 ### New milestone requested by Krish (2026-12-03): replace Clerk with our own auth
 
+Plan written: `docs/auth-migration-plan.md` (decisions: Better Auth, all 9 accounts, Resend with Krish's domain, Mac app email+password only). Awaiting Krish's approval and Phase 0 inputs.
+
 Krish's words: "remove the clerk authentication. we'll just use our normal auth. along with google. my current data for my registered email should be there. dont erase the data."
 Confirmed scope: replace Clerk in the app with our own login (email and password, plus Google), as its own milestone.
 Facts gathered:
