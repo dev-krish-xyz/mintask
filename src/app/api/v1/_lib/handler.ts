@@ -56,11 +56,19 @@ function wrap<P, Args extends unknown[]>(
       }
       // Summary only: never the message (it can hold SQL params), body, headers or key.
       console.error(
-        `[api/v1] ${request.method} ${new URL(request.url).pathname} failed: ${safeErrorSummary(error)}`
+        `[api/v1] ${request.method} ${routePattern(request)} failed: ${safeErrorSummary(error)}`
       )
       return errorResponse(500, "internal", "Something went wrong")
     }
   }
+}
+
+/** The route pattern (`/api/v1/tickets/:id`), never the caller's ticket id. */
+function routePattern(request: Request) {
+  return new URL(request.url).pathname.replace(
+    /^(\/api\/v1\/tickets\/)(?!import$)[^/]+/,
+    "$1:id"
+  )
 }
 
 /** A handler for a route without dynamic segments. */
@@ -90,27 +98,55 @@ export function validate<S extends z.ZodType>(schema: S, value: unknown): z.outp
   return result.data
 }
 
-const MAX_BODY_BYTES = 1024 * 1024
+/** Default body limit. Import allows more (`IMPORT_MAX_BODY_BYTES`). */
+export const MAX_BODY_BYTES = 1024 * 1024
+/** Kept under Vercel's 4.5 MB request limit. */
+export const IMPORT_MAX_BODY_BYTES = 4 * 1024 * 1024
 
-const payloadTooLarge = () =>
-  new TicketError("payload_too_large", 413, "Request body must be at most 1 MB")
+const payloadTooLarge = (maxBytes: number) =>
+  new TicketError(
+    "payload_too_large",
+    413,
+    `Request body must be at most ${maxBytes / (1024 * 1024)} MB`
+  )
+
+/**
+ * Reads the body as UTF-8 text, stopping as soon as it passes `maxBytes`, so
+ * an oversized or chunked body is refused without being buffered in full.
+ */
+async function readText(request: Request, maxBytes: number) {
+  const declared = Number(request.headers.get("content-length"))
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw payloadTooLarge(maxBytes)
+  }
+  if (!request.body) return ""
+  const reader = request.body.getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > maxBytes) {
+      await reader.cancel()
+      throw payloadTooLarge(maxBytes)
+    }
+    chunks.push(value)
+  }
+  return Buffer.concat(chunks).toString("utf8")
+}
 
 /**
  * Reads the body as JSON (`400 bad_request` if it is not), then validates it.
- * Bodies over 1 MB are refused with `413 payload_too_large`.
+ * Bodies over the limit (1 MB unless `maxBytes` says otherwise) are refused
+ * with `413 payload_too_large`.
  */
 export async function readBody<S extends z.ZodType>(
   request: Request,
-  schema: S
+  schema: S,
+  { maxBytes = MAX_BODY_BYTES }: { maxBytes?: number } = {}
 ): Promise<z.output<S>> {
-  const declared = Number(request.headers.get("content-length"))
-  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
-    throw payloadTooLarge()
-  }
-  const text = await request.text()
-  if (text.length > MAX_BODY_BYTES || Buffer.byteLength(text, "utf8") > MAX_BODY_BYTES) {
-    throw payloadTooLarge()
-  }
+  const text = await readText(request, maxBytes)
   let body: unknown
   try {
     body = JSON.parse(text)

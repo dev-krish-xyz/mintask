@@ -58,7 +58,7 @@ Every error has this shape:
 | 401 | `unauthorized` | The key is missing, unknown or revoked. |
 | 404 | `not_found` | The project or ticket does not exist for this key's owner. |
 | 409 | `conflict` | A project key or ticket ref is already taken, or you already have 20 active keys. |
-| 413 | `payload_too_large` | The request body is larger than 1 MB. |
+| 413 | `payload_too_large` | The request body is larger than 1 MB (4 MB for import). |
 | 422 | `validation_failed` | The input breaks a rule; the message names the field. |
 | 500 | `internal` | Something went wrong on the server. |
 
@@ -176,7 +176,8 @@ Body:
 
 Each item needs `ref` and `title`.
 Optional: `kind`, `status`, `milestone`, `parent` (the parent's ref), `brief_path`, `pr_url`, `body`, `sort_order`.
-Up to 1,000 items per request; refs must be unique within the payload.
+Up to 1,000 items and 4 MB per request; refs must be unique within the payload.
+Split a bigger plan into several imports; each one is safe to re-run.
 
 Rules:
 

@@ -23,15 +23,12 @@ Plan: `~/.claude/plans/pasted-content-id-7f90-build-greedy-pizza.md` (approved 2
 
 ## Next step
 
-Phase 3 reviews done.
-Security: PASS WITH FIXES. Code review: SHIP WITH FIXES (stale board drag 422; failed sheet save silently lost).
-CLI tests written: 18/18 pass against dev server.
-Fix round running (one developer): log scrubbing, stale drag, sheet rollback, 1 MB body cap (413), 20-key cap, mt https warning, docs note on Clerk deletion.
-Orchestrator did: Next 16.3.3 -> 16.4.6 (Krish approved upgrade; 16.4.6 chosen over day-old 16.5.0, clears all next advisories), eslint-config-next 16.4.6, exact pins, Vitest configs renamed to .mts (ESM warning gone).
-Then: re-review fix diff, full checks (build, tsc, lint, test, test:cli), Phase 4 browser walkthrough.
+Phase 3 complete. Fix re-review: SHIP. Security re-check: PASS (no blockers). Full run on Next 16.4.6: build, tsc, lint, test, test:cli all pass, zero warnings.
+Orchestrator hardening after that: 500 log shows route pattern not ticket id; body read as a stream and stopped at the limit; import limit 4 MB (others 1 MB); board resets drag flag on unmount; 2 new tests. Now 139 API tests + 18 CLI tests pass.
+Next: Phase 4 Playwright walkthrough on port 3100 (Clerk sign-in via `+clerk_test` email and code 424242), screenshots 1440/390 light/dark, ui-designer audit against `docs/design/tickets-ui-spec.md`.
 
 ## Open items
 
 - Fixed (Krish approved): `src/components/sync-unfinished.tsx` lint errors; behaviour unchanged; browser check of the Sync dialog pending in Phase 4.
 - Dev server: `npx next dev -p 3100` (uses tickets-dev branch).
-- Test files use `any` (lint); test-automator cleans up once routes pass.
+- Follow-up for Krish (not done): `npm audit` still lists old issues in tooling deps (shadcn as a runtime dep, MCP SDK, undici, cross-spawn and others); not used by tickets code. Suggest moving shadcn to devDependencies and running `npm audit fix` as a separate task.

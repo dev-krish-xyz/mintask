@@ -1,4 +1,9 @@
-import { apiHandler, json, readBody } from "@/app/api/v1/_lib/handler"
+import {
+  apiHandler,
+  IMPORT_MAX_BODY_BYTES,
+  json,
+  readBody,
+} from "@/app/api/v1/_lib/handler"
 import { validationFailed } from "@/lib/tickets/server/errors"
 import { importTickets } from "@/lib/tickets/server/import"
 import { importSchema } from "@/lib/tickets/validation"
@@ -12,6 +17,8 @@ function parseDryRun(value: string | null) {
 
 export const POST = apiHandler(async ({ request, principal }) => {
   const dryRun = parseDryRun(new URL(request.url).searchParams.get("dry_run"))
-  const input = await readBody(request, importSchema)
+  const input = await readBody(request, importSchema, {
+    maxBytes: IMPORT_MAX_BODY_BYTES,
+  })
   return json(await importTickets(principal.userId, input, { dryRun }))
 })

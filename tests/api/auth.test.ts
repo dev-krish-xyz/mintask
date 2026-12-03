@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 
 import { GET as projectsGET } from "@/app/api/v1/projects/route"
+import { POST as importPOST } from "@/app/api/v1/tickets/import/route"
 import { POST as ticketsPOST, GET as ticketsGET } from "@/app/api/v1/tickets/route"
 import { getDb } from "@/db"
 import { apiKeys } from "@/db/schema"
@@ -78,6 +79,48 @@ describe("authentication", () => {
       })
     )
     expectError(res, await readJson(res), 413, "payload_too_large")
+  })
+
+  it("413 for a streamed body over 1 MB with no content-length", async () => {
+    const chunk = new TextEncoder().encode("a".repeat(256 * 1024))
+    let sent = 0
+    // An endless stream: the handler must stop reading once it passes 1 MB,
+    // or this test would never finish.
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent++
+        controller.enqueue(chunk)
+      },
+    })
+    const res = await ticketsPOST(
+      new Request("http://test/api/v1/tickets", {
+        method: "POST",
+        headers: { authorization: `Bearer ${user.key}`, "content-type": "application/json" },
+        body,
+        duplex: "half",
+      } as RequestInit)
+    )
+    expectError(res, await readJson(res), 413, "payload_too_large")
+    // 1 MB is 4 chunks; allow for the stream reading ahead a little.
+    expect(sent).toBeLessThan(10)
+  })
+
+  it("import accepts a body between 1 MB and 4 MB", async () => {
+    const project = "BIG"
+    await client(user.key).createProject({ key: project, name: "Big import" })
+    const res = await importPOST(
+      request("POST", "/api/v1/tickets/import?dry_run=1", user.key, {
+        project,
+        tickets: Array.from({ length: 80 }, (_, i) => ({
+          ref: `B${i}`,
+          title: `Brief ${i}`,
+          body: "b".repeat(18_000),
+        })),
+      })
+    )
+    expect(res.status).toBe(200)
+    const json = (await readJson(res)) as { created: number }
+    expect(json.created).toBe(80)
   })
 
   it("409 conflict when creating a 21st active key", async () => {

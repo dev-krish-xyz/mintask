@@ -133,6 +133,8 @@ export function TicketBoard({
   useEffect(() => {
     onDragActiveChange?.(dragActive)
   }, [dragActive, onDragActiveChange])
+  // If the board unmounts mid-drag, let background refreshes run again.
+  useEffect(() => () => onDragActiveChange?.(false), [onDragActiveChange])
 
   // Live copies for the screen reader announcements, which run outside render.
   const columnsRef = useRef(columns)
