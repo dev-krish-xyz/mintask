@@ -30,7 +30,6 @@ import {
   toTicketDTO,
   toTicketNoteDTO,
   type ProjectRow,
-  type TicketProgress,
   type TicketRecord,
 } from "@/lib/tickets/server/map"
 import { requireProject } from "@/lib/tickets/server/projects"
@@ -60,7 +59,12 @@ const parentTicket = alias(tickets, "parent_ticket")
 // Loading and mapping
 // ---------------------------------------------------------------------------
 
-/** Owned tickets with their project key and parent number. */
+/**
+ * Owned tickets with their project key, parent number and child and note
+ * counts. The counts are correlated subqueries on indexed foreign keys
+ * (`tickets_parent_id_idx`, `ticket_notes_ticket_id_idx`), so a list is still
+ * one round trip.
+ */
 async function loadRecords(
   userId: string,
   where: SQL | undefined
@@ -70,6 +74,19 @@ async function loadRecords(
       ticket: tickets,
       projectKey: projects.key,
       parentNumber: parentTicket.number,
+      childCount: sql<number>`(
+        select count(*)::int from tickets c
+        where c.parent_id = ${tickets.id} and c.user_id = ${userId}
+      )`,
+      childDoneCount: sql<number>`(
+        select count(*)::int from tickets c
+        where c.parent_id = ${tickets.id} and c.user_id = ${userId}
+          and c.status = 'done'
+      )`,
+      noteCount: sql<number>`(
+        select count(*)::int from ticket_notes n
+        where n.ticket_id = ${tickets.id}
+      )`,
     })
     .from(tickets)
     .innerJoin(
@@ -86,49 +103,13 @@ async function loadRecords(
     .where(and(eq(tickets.userId, userId), where))
 }
 
-/** Child counts per milestone id. */
-async function loadProgress(
-  userId: string,
-  milestoneIds: string[]
-): Promise<Map<string, TicketProgress>> {
-  if (milestoneIds.length === 0) return new Map()
-  const rows = await getDb()
-    .select({
-      parentId: tickets.parentId,
-      total: sql<number>`count(*)::int`,
-      done: sql<number>`(count(*) filter (where ${tickets.status} = 'done'))::int`,
-    })
-    .from(tickets)
-    .where(
-      and(eq(tickets.userId, userId), inArray(tickets.parentId, milestoneIds))
-    )
-    .groupBy(tickets.parentId)
-  return new Map(
-    rows.map((row) => [row.parentId ?? "", { done: row.done, total: row.total }])
-  )
-}
-
-async function toDTOs(
-  userId: string,
-  records: TicketRecord[]
-): Promise<TicketDTO[]> {
-  const milestoneIds = records
-    .filter((record) => record.ticket.kind === "milestone")
-    .map((record) => record.ticket.id)
-  const progress = await loadProgress(userId, milestoneIds)
-  return records.map((record) =>
-    toTicketDTO(record, progress.get(record.ticket.id) ?? null)
-  )
-}
-
 const byListOrder = (a: TicketRecord, b: TicketRecord) =>
   compareTickets(a.ticket, b.ticket)
 
 async function getTicketById(userId: string, id: string): Promise<TicketDTO> {
   const records = await loadRecords(userId, eq(tickets.id, id))
   if (records.length === 0) throw notFound("Ticket not found")
-  const [dto] = await toDTOs(userId, records)
-  return dto
+  return toTicketDTO(records[0])
 }
 
 // ---------------------------------------------------------------------------
@@ -166,9 +147,7 @@ export async function resolveTicket(
   userId: string,
   address: string
 ): Promise<TicketDTO> {
-  const record = await resolveRecord(userId, address)
-  const [dto] = await toDTOs(userId, [record])
-  return dto
+  return toTicketDTO(await resolveRecord(userId, address))
 }
 
 /**
@@ -277,6 +256,9 @@ export async function listTickets(
   }
   if (query.status) conditions.push(inArray(tickets.status, query.status))
   if (query.kind) conditions.push(inArray(tickets.kind, query.kind))
+  if (query.priority) {
+    conditions.push(inArray(tickets.priority, query.priority))
+  }
   if (query.milestone) conditions.push(eq(tickets.milestone, query.milestone))
   if (query.q) {
     const pattern = `%${escapeLike(query.q)}%`
@@ -290,7 +272,7 @@ export async function listTickets(
 
   const records = await loadRecords(userId, and(...conditions))
   records.sort(byListOrder)
-  return toDTOs(userId, records)
+  return records.map(toTicketDTO)
 }
 
 /** The ticket, its parent, its children (list order) and notes (oldest first). */
@@ -316,7 +298,7 @@ export async function getTicketDetail(
   ])
 
   related.sort(byListOrder)
-  const dtos = await toDTOs(userId, related)
+  const dtos = related.map(toTicketDTO)
   const self = dtos.find((dto) => dto.id === ticket.id)
   if (!self) throw notFound("Ticket not found")
   return {
@@ -354,12 +336,15 @@ export async function createTicket(
       )
       insert into tickets (
         user_id, project_id, number, ref, kind, title, body, status,
+        priority, due_date,
         milestone, parent_id, brief_path, pr_url, sort_order, done_at
       )
       select
         ${userId}, ${project.id}::uuid, n.ticket_seq, ${ref}::text,
         ${input.kind}::text, ${input.title}::text, ${input.body ?? null}::text,
-        ${status}::text, ${input.milestone ?? null}::text,
+        ${status}::text,
+        ${input.priority ?? null}::text, ${input.due_date ?? null}::date,
+        ${input.milestone ?? null}::text,
         ${parentId}::uuid, ${input.brief_path ?? null}::text,
         ${input.pr_url ?? null}::text,
         (
@@ -395,6 +380,8 @@ export async function updateTicket(
   if (patch.title !== undefined) set.title = patch.title
   if (patch.kind !== undefined) set.kind = patch.kind
   if (patch.ref !== undefined) set.ref = patch.ref
+  if (patch.priority !== undefined) set.priority = patch.priority
+  if (patch.due_date !== undefined) set.dueDate = patch.due_date
   if (patch.milestone !== undefined) set.milestone = patch.milestone
   if (patch.brief_path !== undefined) set.briefPath = patch.brief_path
   if (patch.pr_url !== undefined) set.prUrl = patch.pr_url

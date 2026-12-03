@@ -1,19 +1,30 @@
 "use client"
 
 import Link from "next/link"
-import { ChevronLeft, Ellipsis, KeyRound, Plus } from "lucide-react"
+import { ChevronLeft, CirclePlus, Ellipsis, KeyRound, Plus } from "lucide-react"
 
 import { ThemeToggle } from "@/components/theme-toggle"
 import { TicketBoard } from "@/components/tickets/ticket-board"
-import { TicketFilterRow } from "@/components/tickets/ticket-filters"
+import { TicketListView } from "@/components/tickets/ticket-list-view"
 import {
   BoardSkeleton,
+  CreatedHiddenBanner,
+  ListSkeleton,
   LoadError,
   MoveFailedBanner,
   NoMatches,
   NoProjects,
   TitleSkeleton,
 } from "@/components/tickets/ticket-states"
+import {
+  TableSkeleton,
+  TicketTableView,
+} from "@/components/tickets/ticket-table-view"
+import {
+  TicketToolbar,
+  VIEW_PANEL_ID,
+  viewTabId,
+} from "@/components/tickets/ticket-toolbar"
 import type { TicketsViewProps } from "@/components/tickets/tickets-view"
 import { Button } from "@/components/ui/button"
 import {
@@ -37,14 +48,16 @@ type TicketsDesktopProps = TicketsViewProps & {
   onDragActiveChange?: (active: boolean) => void
 }
 
-/** Desktop page: header, filter row and board (spec sections 4, 5, 12). */
+/** Desktop page: header, toolbar and the current view (spec sections 4, 5, 12). */
 export function TicketsDesktop(props: TicketsDesktopProps) {
   const {
     phase,
     title,
     subtitle,
     projectEmpty,
+    view,
     lanes,
+    visibleStatuses,
     filtersActive,
     moveError,
     onDismissMoveError,
@@ -52,6 +65,7 @@ export function TicketsDesktop(props: TicketsDesktopProps) {
     onMove,
     onDragActiveChange,
     onClearFilters,
+    onStatusesChange,
     onNewTicket,
     onNewProject,
     onOpenApiKeys,
@@ -59,18 +73,28 @@ export function TicketsDesktop(props: TicketsDesktopProps) {
     onNewTicketInStatus,
     renderProjectTitle,
     highlightId,
+    sort,
+    onSortChange,
+    createdHiddenKey,
+    onDismissCreatedHidden,
+    onShowCreatedHidden,
   } = props
 
   const visibleCount = Object.values(lanes).reduce(
     (total, lane) => total + lane.length,
     0
   )
-  const showFilters = phase === "ready" && !projectEmpty
-  const noMatches = showFilters && filtersActive && visibleCount === 0
+  // List and Table show this inside their own container (spec section 12).
+  const noMatches =
+    view === "board" &&
+    phase === "ready" &&
+    !projectEmpty &&
+    filtersActive &&
+    visibleCount === 0
 
   return (
-    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden px-4 pt-4 pb-4 sm:px-6">
-      <header className="mb-4 flex w-full min-w-0 shrink-0 items-start justify-between gap-3">
+    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden px-6 pt-5 pb-4">
+      <header className="mb-5 flex w-full min-w-0 shrink-0 items-start justify-between gap-4">
         <div className="flex min-w-0 items-start gap-2">
           <Tooltip>
             <TooltipTrigger asChild>
@@ -78,7 +102,7 @@ export function TicketsDesktop(props: TicketsDesktopProps) {
                 asChild
                 variant="ghost"
                 size="icon"
-                className="mt-0.5 rounded-full text-muted-foreground hover:text-foreground"
+                className="mt-1 rounded-full text-muted-foreground hover:text-foreground"
               >
                 <Link href="/" aria-label="Back to today">
                   <ChevronLeft />
@@ -90,23 +114,25 @@ export function TicketsDesktop(props: TicketsDesktopProps) {
 
           <div className="min-w-0">
             {title === null ? (
-              <div className="py-0.5">
+              <div className="py-1">
                 <TitleSkeleton />
               </div>
             ) : renderProjectTitle && phase !== "no-projects" ? (
               renderProjectTitle(title)
             ) : (
-              <h1 className="truncate text-[22px] font-semibold tracking-[-0.035em] text-foreground">
+              <h1 className="truncate text-[26px] leading-[1.15] font-bold tracking-[-0.04em] text-foreground">
                 {title}
               </h1>
             )}
             {subtitle ? (
-              <p className="mt-1 text-[13px] text-muted-foreground">{subtitle}</p>
+              <p className="mt-1 text-[13.5px] text-muted-foreground">
+                {subtitle}
+              </p>
             ) : null}
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1.5">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
@@ -137,10 +163,10 @@ export function TicketsDesktop(props: TicketsDesktopProps) {
               <TooltipTrigger asChild>
                 <Button
                   type="button"
-                  className="h-8 rounded-full px-3.5"
+                  className="h-9 gap-1.5 rounded-full pr-4 pl-3 text-[13.5px] font-medium"
                   onClick={() => onNewTicket?.()}
                 >
-                  <Plus />
+                  <CirclePlus className="size-4" />
                   New ticket
                 </Button>
               </TooltipTrigger>
@@ -150,11 +176,16 @@ export function TicketsDesktop(props: TicketsDesktopProps) {
         </div>
       </header>
 
-      {showFilters ? <TicketFilterRow {...props} /> : null}
+      <TicketToolbar {...props} />
 
       {moveError ? (
         <MoveFailedBanner ticketKey={moveError} onDismiss={onDismissMoveError} />
       ) : null}
+      <CreatedHiddenBanner
+        ticketKey={createdHiddenKey}
+        onClearFilters={onShowCreatedHidden}
+        onDismiss={onDismissCreatedHidden}
+      />
 
       {noMatches ? (
         <NoMatches
@@ -164,23 +195,66 @@ export function TicketsDesktop(props: TicketsDesktopProps) {
         />
       ) : null}
 
-      {phase === "loading" ? (
-        <BoardSkeleton />
-      ) : phase === "error" ? (
+      {phase === "error" ? (
         <LoadError onRetry={onRetry} />
       ) : phase === "no-projects" ? (
         <NoProjects onNewProject={onNewProject} />
       ) : (
-        <TicketBoard
-          lanes={lanes}
-          projectEmpty={projectEmpty}
-          filtersActive={filtersActive}
-          highlightId={highlightId}
-          onMove={onMove}
-          onDragActiveChange={onDragActiveChange}
-          onOpenTicket={onOpenTicket}
-          onNewTicketInStatus={onNewTicketInStatus}
-        />
+        // Keyed by view so switching starts the new view at the top.
+        <div
+          key={view}
+          id={VIEW_PANEL_ID}
+          role="tabpanel"
+          aria-labelledby={viewTabId(view)}
+          className="flex min-h-0 flex-1 flex-col outline-none"
+        >
+          {phase === "loading" ? (
+            view === "list" ? (
+              <ListSkeleton />
+            ) : view === "table" ? (
+              <TableSkeleton />
+            ) : (
+              <BoardSkeleton />
+            )
+          ) : view === "list" ? (
+            <TicketListView
+              lanes={lanes}
+              statuses={visibleStatuses}
+              projectEmpty={projectEmpty}
+              filtersActive={filtersActive}
+              highlightId={highlightId}
+              onOpenTicket={onOpenTicket}
+              onNewTicket={onNewTicket}
+              onClearFilters={onClearFilters}
+            />
+          ) : view === "table" ? (
+            <TicketTableView
+              lanes={lanes}
+              statuses={visibleStatuses}
+              title={title}
+              projectEmpty={projectEmpty}
+              sort={sort}
+              onSortChange={onSortChange}
+              highlightId={highlightId}
+              onOpenTicket={onOpenTicket}
+              onNewTicket={onNewTicket}
+              onClearFilters={onClearFilters}
+            />
+          ) : (
+            <TicketBoard
+              lanes={lanes}
+              statuses={visibleStatuses}
+              projectEmpty={projectEmpty}
+              filtersActive={filtersActive}
+              highlightId={highlightId}
+              onMove={onMove}
+              onDragActiveChange={onDragActiveChange}
+              onOpenTicket={onOpenTicket}
+              onNewTicketInStatus={onNewTicketInStatus}
+              onStatusesChange={onStatusesChange}
+            />
+          )}
+        </div>
       )}
     </div>
   )

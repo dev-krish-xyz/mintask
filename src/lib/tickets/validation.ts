@@ -1,7 +1,13 @@
 import { z } from "zod"
 
 import { PROJECT_KEY_PATTERN, REF_PATTERN } from "@/lib/tickets/ids"
-import { TICKET_KINDS, TICKET_STATUSES, normalizeStatus } from "@/lib/tickets/status"
+import {
+  TICKET_KINDS,
+  TICKET_PRIORITIES,
+  TICKET_STATUSES,
+  normalizePriority,
+  normalizeStatus,
+} from "@/lib/tickets/status"
 
 /*
  * Zod schemas for every API input. Request bodies use snake_case.
@@ -62,6 +68,48 @@ export const statusSchema = z
 
 export const kindSchema = z.enum(TICKET_KINDS)
 
+export const prioritySchema = z
+  .string()
+  .transform((value, ctx) => {
+    const priority = normalizePriority(value)
+    if (!priority) {
+      ctx.addIssue({
+        code: "custom",
+        message: `Priority must be one of ${TICKET_PRIORITIES.join(", ")}`,
+      })
+      return z.NEVER
+    }
+    return priority
+  })
+
+const optionalPriority = z.preprocess(
+  emptyToNull,
+  prioritySchema.nullable().optional()
+)
+
+/** True for a real calendar date written `YYYY-MM-DD` (so not `2026-02-30`). */
+export function isCalendarDate(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+  if (!match) return false
+  const [year, month, day] = match.slice(1).map(Number)
+  const date = new Date(Date.UTC(year, month - 1, day))
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  )
+}
+
+const optionalDueDate = z.preprocess(
+  emptyToNull,
+  z
+    .string()
+    .trim()
+    .refine(isCalendarDate, "Due date must be a real date written YYYY-MM-DD")
+    .nullable()
+    .optional()
+)
+
 const titleSchema = z.string().trim().min(1, "Title is required").max(LIMITS.title)
 
 const prUrlSchema = z.preprocess(
@@ -89,6 +137,8 @@ export const ticketCreateSchema = z.object({
   title: titleSchema,
   kind: kindSchema.default("task"),
   status: statusSchema.default("backlog"),
+  priority: optionalPriority,
+  due_date: optionalDueDate,
   ref: z.preprocess(emptyToNull, refSchema.nullable().optional()),
   milestone: optionalText(LIMITS.milestone),
   parent: parentSchema,
@@ -102,6 +152,8 @@ export const ticketPatchSchema = z
     title: titleSchema.optional(),
     kind: kindSchema.optional(),
     status: statusSchema.optional(),
+    priority: optionalPriority,
+    due_date: optionalDueDate,
     ref: z.preprocess(emptyToNull, refSchema.nullable().optional()),
     milestone: optionalText(LIMITS.milestone),
     parent: parentSchema,
@@ -134,6 +186,7 @@ export const ticketListQuerySchema = z.object({
   project: projectKeySchema.optional(),
   status: csv(statusSchema).optional(),
   kind: csv(kindSchema).optional(),
+  priority: csv(prioritySchema).optional(),
   milestone: z.string().trim().min(1).max(LIMITS.milestone).optional(),
   q: z.string().trim().min(1).max(LIMITS.query).optional(),
 })
@@ -145,6 +198,8 @@ export const importTicketSchema = z.object({
   kind: kindSchema.optional(),
   /** Applied only when the ticket is created; never changes an existing one. */
   status: statusSchema.optional(),
+  priority: optionalPriority,
+  due_date: optionalDueDate,
   milestone: optionalText(LIMITS.milestone),
   /** Ref of the parent ticket, in the payload or already in the project. */
   parent: z.preprocess(emptyToNull, refSchema.nullable().optional()),

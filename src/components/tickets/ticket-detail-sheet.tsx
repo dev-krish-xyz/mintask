@@ -20,6 +20,7 @@ import {
   ChildrenSection,
   CopyBriefButton,
   DescriptionField,
+  DueDateProperty,
   isHttpUrl,
   OpenPrButton,
   PropertyMenu,
@@ -36,6 +37,11 @@ import {
   STATUS_META,
   StatusDot,
 } from "@/components/tickets/ticket-meta"
+import {
+  PRIORITY_OPTIONS,
+  priorityFromValue,
+  priorityValue,
+} from "@/components/tickets/ticket-priority-options"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -118,6 +124,8 @@ export type TicketDetailSheetProps = {
   onClose: () => void
   onTicketSaved: (ticket: TicketDTO) => void
   onTicketDeleted: (ticket: TicketDTO) => void
+  /** A note was added (+1) or its send failed (-1), to keep counts current. */
+  onNoteCountChange?: (ticketId: string, delta: number) => void
 }
 
 export function TicketDetailSheet({
@@ -129,6 +137,7 @@ export function TicketDetailSheet({
   onClose,
   onTicketSaved,
   onTicketDeleted,
+  onNoteCountChange,
 }: TicketDetailSheetProps) {
   // Keep the last key while the sheet animates out, and refetch on every
   // open or navigation so notes from agents are fresh.
@@ -198,7 +207,7 @@ export function TicketDetailSheet({
 
   const sendNote = useCallback(
     async (text: string) => {
-      if (!ticketAddress) return false
+      if (!ticketAddress || !ticketId) return false
       const tempId = `pending-${Date.now()}`
       const pending: TicketNoteDTO = {
         id: tempId,
@@ -206,10 +215,21 @@ export function TicketDetailSheet({
         text,
         created_at: new Date().toISOString(),
       }
+      const countNote = (delta: number) => {
+        updateDetail((current) => ({
+          ...current,
+          ticket: {
+            ...current.ticket,
+            note_count: Math.max(0, current.ticket.note_count + delta),
+          },
+        }))
+        onNoteCountChange?.(ticketId, delta)
+      }
       updateDetail((current) => ({
         ...current,
         notes: [...current.notes, pending],
       }))
+      countNote(1)
       window.requestAnimationFrame(() => {
         const element = scrollRef.current
         element?.scrollTo({ top: element.scrollHeight })
@@ -228,9 +248,10 @@ export function TicketDetailSheet({
           ? current.notes.map((note) => (note.id === tempId ? saved : note))
           : current.notes.filter((note) => note.id !== tempId),
       }))
+      if (!saved) countNote(-1)
       return saved !== null
     },
-    [ticketAddress, updateDetail]
+    [ticketAddress, ticketId, updateDetail, onNoteCountChange]
   )
 
   const scrollClass = cn(
@@ -691,6 +712,29 @@ function TicketDetailBody({
           value={ticket.kind}
           options={KIND_OPTIONS}
           onChange={(kind) => void commit({ kind }, { kind })}
+        />
+
+        <span id={fieldId("priority")} className={labelClass}>
+          Priority
+        </span>
+        <PropertyMenu
+          labelId={fieldId("priority")}
+          value={priorityValue(ticket.priority)}
+          options={PRIORITY_OPTIONS}
+          onChange={(value) => {
+            const priority = priorityFromValue(value)
+            void commit({ priority }, { priority })
+          }}
+        />
+
+        <span id={fieldId("due")} className={labelClass}>
+          Due date
+        </span>
+        <DueDateProperty
+          labelId={fieldId("due")}
+          value={ticket.due_date}
+          status={ticket.status}
+          onChange={(due_date) => void commit({ due_date }, { due_date })}
         />
 
         <label htmlFor={fieldId("milestone")} className={labelClass}>

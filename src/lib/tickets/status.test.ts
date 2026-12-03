@@ -1,6 +1,38 @@
 import { describe, expect, it } from "vitest"
 
-import { isTicketStatus, normalizeStatus } from "@/lib/tickets/status"
+import {
+  isTicketPriority,
+  isTicketStatus,
+  normalizePriority,
+  normalizeStatus,
+  PRIORITY_LABELS,
+  TICKET_PRIORITIES,
+} from "@/lib/tickets/status"
+
+describe("normalizePriority", () => {
+  it.each([
+    ["low", "low"],
+    ["Medium", "medium"],
+    ["  HIGH ", "high"],
+  ])("%j -> %s", (input, expected) => {
+    expect(normalizePriority(input)).toBe(expected)
+  })
+
+  it.each(["", "urgent", "hi", "med"])("returns null for %j", (input) => {
+    expect(normalizePriority(input)).toBeNull()
+  })
+
+  it("isTicketPriority only accepts canonical values", () => {
+    expect(isTicketPriority("high")).toBe(true)
+    expect(isTicketPriority("High")).toBe(false)
+    expect(isTicketPriority(null)).toBe(false)
+  })
+
+  it("has a label for every priority, lowest first", () => {
+    expect(TICKET_PRIORITIES).toEqual(["low", "medium", "high"])
+    expect(TICKET_PRIORITIES.map((p) => PRIORITY_LABELS[p])).toEqual(["Low", "Medium", "High"])
+  })
+})
 
 describe("normalizeStatus", () => {
   it.each([

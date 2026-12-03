@@ -7,9 +7,16 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react"
-import { ArrowUpRight, Check, ChevronDown, Copy } from "lucide-react"
+import {
+  ArrowUpRight,
+  CalendarDays,
+  Check,
+  ChevronDown,
+  Copy,
+} from "lucide-react"
 
 import { useAutoGrow } from "@/components/tickets/ticket-detail-notes"
+import { TicketDueDatePicker } from "@/components/tickets/ticket-due-date-picker"
 import { TicketMarkdown } from "@/components/tickets/ticket-markdown"
 import { STATUS_META, StatusDot } from "@/components/tickets/ticket-meta"
 import { Button } from "@/components/ui/button"
@@ -21,6 +28,10 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
+import { todayKey } from "@/lib/dates"
+import { dueState } from "@/lib/tickets/due"
+import { dueHint, formatDueFull } from "@/lib/tickets/due-picker"
+import type { TicketStatus } from "@/lib/tickets/status"
 import type { TicketDTO } from "@/lib/tickets/types"
 import { cn } from "@/lib/utils"
 
@@ -275,6 +286,60 @@ export function PropertyMenu<T extends string>({
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+/**
+ * Due date row: a ghost button like `PropertyMenu`'s showing the full date
+ * and a relative hint, opening the picker. Picking saves at once.
+ */
+export function DueDateProperty({
+  labelId,
+  value,
+  status,
+  onChange,
+}: {
+  labelId: string
+  value: string | null
+  status: TicketStatus
+  onChange: (value: string | null) => void
+}) {
+  const buttonId = `${labelId}-button`
+  const today = todayKey()
+  const state = dueState(value, status, today)
+
+  return (
+    <TicketDueDatePicker value={value} onChange={onChange}>
+      <Button
+        id={buttonId}
+        type="button"
+        variant="ghost"
+        size="sm"
+        aria-labelledby={`${labelId} ${buttonId}`}
+        className="-ml-2 h-7 max-w-full justify-start gap-1.5 justify-self-start rounded-md px-2 text-[13px] font-normal text-foreground"
+      >
+        <CalendarDays aria-hidden="true" className="text-muted-foreground" />
+        {value ? (
+          <span className="truncate tabular-nums">
+            {formatDueFull(value)}
+            <span
+              className={cn(
+                "ml-1.5",
+                state === "overdue"
+                  ? "font-medium text-red-600 dark:text-red-400"
+                  : state === "today"
+                    ? "font-medium text-amber-700 dark:text-amber-400"
+                    : "text-muted-foreground"
+              )}
+            >
+              {dueHint(value, today)}
+            </span>
+          </span>
+        ) : (
+          <span className="text-muted-foreground">None</span>
+        )}
+      </Button>
+    </TicketDueDatePicker>
   )
 }
 

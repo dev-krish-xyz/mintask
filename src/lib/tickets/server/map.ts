@@ -12,14 +12,16 @@ export type TicketRow = typeof tickets.$inferSelect
 export type TicketNoteRow = typeof ticketNotes.$inferSelect
 export type ApiKeyRow = typeof apiKeys.$inferSelect
 
-export type TicketProgress = { done: number; total: number }
-
 /** A ticket row plus what its DTO needs from other rows. */
 export type TicketRecord = {
   ticket: TicketRow
   projectKey: string
   /** Number of the parent ticket (always in the same project), or null. */
   parentNumber: number | null
+  /** Direct children, and how many of them are done. */
+  childCount: number
+  childDoneCount: number
+  noteCount: number
 }
 
 const iso = (value: Date) => value.toISOString()
@@ -34,14 +36,8 @@ export function toProjectDTO(row: ProjectRow): ProjectDTO {
   }
 }
 
-/**
- * `progress` is only meaningful on milestones; pass the child counts for a
- * milestone (missing counts mean no children) and anything for other kinds.
- */
-export function toTicketDTO(
-  record: TicketRecord,
-  progress: TicketProgress | null
-): TicketDTO {
+/** `progress` is set on milestones only; `child_count` on every ticket. */
+export function toTicketDTO(record: TicketRecord): TicketDTO {
   const { ticket, projectKey, parentNumber } = record
   return {
     id: ticket.id,
@@ -53,6 +49,8 @@ export function toTicketDTO(
     title: ticket.title,
     body: ticket.body,
     status: ticket.status,
+    priority: ticket.priority,
+    due_date: ticket.dueDate,
     milestone: ticket.milestone,
     parent_id: ticket.parentId,
     parent:
@@ -64,7 +62,11 @@ export function toTicketDTO(
     updated_at: iso(ticket.updatedAt),
     done_at: isoOrNull(ticket.doneAt),
     progress:
-      ticket.kind === "milestone" ? (progress ?? { done: 0, total: 0 }) : null,
+      ticket.kind === "milestone"
+        ? { done: record.childDoneCount, total: record.childCount }
+        : null,
+    child_count: record.childCount,
+    note_count: record.noteCount,
   }
 }
 

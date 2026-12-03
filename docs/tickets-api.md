@@ -31,6 +31,10 @@ Asking for another user's project or ticket returns `404`, exactly as if it did 
   Inputs also accept `in-progress` and other spellings with dashes, spaces or capitals.
 - Kind values are `milestone`, `brief`, `task` and `bug`.
   New tickets default to `task` and `backlog`.
+- Priority values are `low`, `medium` and `high`, or `null` for no priority.
+  Inputs also accept capitals, like `High`.
+- `due_date` is a calendar date written `YYYY-MM-DD`, with no time or time zone, or `null`.
+  It must be a real date, so `2026-02-30` is rejected.
 
 ## Addressing tickets
 
@@ -75,6 +79,8 @@ Every error has this shape:
   "title": "db roles and RLS",
   "body": "Short markdown.",
   "status": "in_progress",
+  "priority": "high",
+  "due_date": "2026-12-31",
   "milestone": "M0",
   "parent_id": "0b7d...",
   "parent": "CB-1",
@@ -84,12 +90,16 @@ Every error has this shape:
   "created_at": "2026-12-02T10:00:00.000Z",
   "updated_at": "2026-12-02T11:30:00.000Z",
   "done_at": null,
-  "progress": null
+  "progress": null,
+  "child_count": 0,
+  "note_count": 1
 }
 ```
 
 `body` is Markdown; the app renders it, the API stores and returns it as written.
 `progress` is set on milestone tickets only, as `{ "done": 3, "total": 7 }` counting their children.
+`child_count` is the number of direct children of any status, on every kind of ticket.
+`note_count` is the number of notes on the ticket.
 `done_at` is set when the status becomes `done` and cleared when it leaves `done`.
 
 ## Projects
@@ -116,6 +126,7 @@ Query parameters, all optional:
 | `project` | `CB` | One project only. |
 | `status` | `todo,in_progress` | Any of these statuses. |
 | `kind` | `brief` or `brief,task` | Any of these kinds. |
+| `priority` | `high` or `high,medium` | Any of these priorities. |
 | `milestone` | `M0` | Exact milestone. |
 | `q` | `rls` | Case-insensitive text match on title, body and ref. |
 
@@ -130,7 +141,7 @@ Returns `{ "ticket", "parent", "children", "notes" }`.
 ### `POST /api/v1/tickets`
 
 Body: `project` and `title` are required.
-Optional: `kind`, `status`, `ref`, `milestone`, `parent`, `brief_path`, `pr_url`, `body`.
+Optional: `kind`, `status`, `priority`, `due_date`, `ref`, `milestone`, `parent`, `brief_path`, `pr_url`, `body`.
 `parent` is a ticket address in the same project (`CB-3`, `CB:M0`) or a bare ref (`M0`).
 `pr_url` must be an `http` or `https` URL.
 The new ticket goes to the end of its status column.
@@ -138,8 +149,9 @@ Returns `201` with `{ "ticket": { ... } }`.
 
 ### `PATCH /api/v1/tickets/:id`
 
-Body: any of `title`, `kind`, `status`, `ref`, `milestone`, `parent`, `brief_path`, `pr_url`, `body`, `sort_order`.
+Body: any of `title`, `kind`, `status`, `priority`, `due_date`, `ref`, `milestone`, `parent`, `brief_path`, `pr_url`, `body`, `sort_order`.
 At least one field is required.
+`"priority": null` and `"due_date": null` clear them.
 A ticket cannot be its own parent, and a parent must be in the same project.
 Returns `{ "ticket": { ... } }`.
 
@@ -175,7 +187,7 @@ Body:
 ```
 
 Each item needs `ref` and `title`.
-Optional: `kind`, `status`, `milestone`, `parent` (the parent's ref), `brief_path`, `pr_url`, `body`, `sort_order`.
+Optional: `kind`, `status`, `priority`, `due_date`, `milestone`, `parent` (the parent's ref), `brief_path`, `pr_url`, `body`, `sort_order`.
 Up to 1,000 items and 4 MB per request; refs must be unique within the payload.
 Split a bigger plan into several imports; each one is safe to re-run.
 

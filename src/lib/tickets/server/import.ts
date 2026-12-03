@@ -97,6 +97,12 @@ function diff(plan: PlannedItem, row: TicketRow): Partial<TicketInsert> {
   const changes: Partial<TicketInsert> = {}
   if (item.kind !== undefined && item.kind !== row.kind) changes.kind = item.kind
   if (item.title !== row.title) changes.title = item.title
+  if (item.priority !== undefined && item.priority !== row.priority) {
+    changes.priority = item.priority
+  }
+  if (item.due_date !== undefined && item.due_date !== row.dueDate) {
+    changes.dueDate = item.due_date
+  }
   if (item.milestone !== undefined && item.milestone !== row.milestone) {
     changes.milestone = item.milestone
   }
@@ -177,6 +183,8 @@ export async function importTickets(
         title: item.title,
         body: item.body ?? null,
         status,
+        priority: item.priority ?? null,
+        dueDate: item.due_date ?? null,
         milestone: item.milestone ?? null,
         parentId: plan.parentId ?? null,
         briefPath: item.brief_path ?? null,

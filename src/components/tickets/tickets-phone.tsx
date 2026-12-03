@@ -21,69 +21,74 @@ import { useTheme } from "next-themes"
 
 import { TicketCard } from "@/components/tickets/ticket-card"
 import {
+  FilterMenuItems,
   filterSummary,
-  MilestoneRadioGroup,
 } from "@/components/tickets/ticket-filters"
+import { TicketListView } from "@/components/tickets/ticket-list-view"
+import { STATUS_META, StatusDot } from "@/components/tickets/ticket-meta"
 import {
-  BOARD_STATUSES,
-  KIND_META,
-  KindIcon,
-  STATUS_META,
-  StatusDot,
-} from "@/components/tickets/ticket-meta"
-import {
+  CreatedHiddenBanner,
+  ListSkeleton,
   LoadError,
   NoMatches,
   NoProjects,
-  NoTicketsPhone,
+  NoTickets,
   PhoneSkeleton,
 } from "@/components/tickets/ticket-states"
+import {
+  TableSkeleton,
+  TicketTableView,
+} from "@/components/tickets/ticket-table-view"
+import {
+  VIEW_PANEL_ID,
+  ViewTabs,
+  viewTabId,
+} from "@/components/tickets/ticket-toolbar"
 import type { TicketsViewProps } from "@/components/tickets/tickets-view"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
-  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
-import { TICKET_KINDS, type TicketStatus } from "@/lib/tickets/status"
+import type { TicketStatus } from "@/lib/tickets/status"
 import { cn } from "@/lib/utils"
 
 const ITEM = "min-h-11"
 
+/** Bottom room for the home indicator, on whatever scrolls last. */
+const SAFE_BOTTOM = "pb-[calc(1.5rem+env(safe-area-inset-bottom))]"
+
 type TicketsPhoneProps = TicketsViewProps & {
-  status: TicketStatus
-  onStatusChange: (status: TicketStatus) => void
-  searchOpen: boolean
-  onSearchOpenChange: (open: boolean) => void
+  /** Selected Board lane tab (`?lane=`), always one of `visibleStatuses`. */
+  lane: TicketStatus
+  onLaneChange: (lane: TicketStatus) => void
 }
 
 const noopSubscribe = () => () => {}
 
-/** Phone page: status tabs and a single list, no drag (spec section 8). */
+/** Phone page (board redesign spec section 11). No drag. */
 export function TicketsPhone(props: TicketsPhoneProps) {
   const {
     phase,
     title,
     projectEmpty,
+    view,
+    onViewChange,
     lanes,
-    milestones,
-    milestone,
-    kinds,
+    visibleStatuses,
     query,
     filtersActive,
+    menuFilterCount,
+    sort,
+    onSortChange,
     searchRef,
-    status,
-    onStatusChange,
-    searchOpen,
-    onSearchOpenChange,
+    lane,
+    onLaneChange,
     onQueryChange,
-    onMilestoneChange,
-    onToggleKind,
     onClearFilters,
     onRetry,
     onNewTicket,
@@ -92,6 +97,9 @@ export function TicketsPhone(props: TicketsPhoneProps) {
     onOpenTicket,
     renderProjectTitle,
     highlightId,
+    createdHiddenKey,
+    onDismissCreatedHidden,
+    onShowCreatedHidden,
   } = props
 
   const mounted = useSyncExternalStore(
@@ -102,11 +110,10 @@ export function TicketsPhone(props: TicketsPhoneProps) {
   const { resolvedTheme, setTheme } = useTheme()
   const isDark = mounted && resolvedTheme === "dark"
 
-  const menuFiltersActive = milestone !== null || kinds.length > 0
-  const summary = filterSummary({ milestone, kinds, query })
+  const summary = filterSummary(props)
   const ready = phase === "ready"
-  const tickets = lanes[status]
-  const label = STATUS_META[status].label
+  const tickets = lanes[lane]
+  const label = STATUS_META[lane].label
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
@@ -131,82 +138,10 @@ export function TicketsPhone(props: TicketsPhoneProps) {
         ) : renderProjectTitle && phase !== "no-projects" ? (
           <div className="min-w-0 flex-1">{renderProjectTitle(title)}</div>
         ) : (
-          <h1 className="min-w-0 flex-1 truncate text-[17px] font-semibold tracking-[-0.03em] text-foreground">
+          <h1 className="min-w-0 flex-1 truncate text-[20px] font-bold tracking-[-0.035em] text-foreground">
             {title}
           </h1>
         )}
-
-        {ready && !projectEmpty ? (
-          <>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={searchOpen ? "Close search" : "Search tickets"}
-              aria-pressed={searchOpen}
-              className="rounded-full text-muted-foreground hover:text-foreground"
-              onClick={() => {
-                if (searchOpen) onQueryChange("")
-                onSearchOpenChange(!searchOpen)
-              }}
-            >
-              <Search />
-            </Button>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label={menuFiltersActive ? "Filters, active" : "Filters"}
-                  className="relative rounded-full text-muted-foreground hover:text-foreground"
-                >
-                  <ListFilter />
-                  {menuFiltersActive ? (
-                    <span
-                      aria-hidden="true"
-                      className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-foreground"
-                    />
-                  ) : null}
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                align="end"
-                className="max-h-[min(70dvh,32rem)] min-w-52"
-              >
-                <DropdownMenuLabel>Milestone</DropdownMenuLabel>
-                <MilestoneRadioGroup
-                  milestones={milestones}
-                  milestone={milestone}
-                  onMilestoneChange={onMilestoneChange}
-                  itemClassName={ITEM}
-                />
-                <DropdownMenuSeparator />
-                <DropdownMenuLabel>Kind</DropdownMenuLabel>
-                {TICKET_KINDS.map((kind) => (
-                  <DropdownMenuCheckboxItem
-                    key={kind}
-                    className={ITEM}
-                    checked={kinds.includes(kind)}
-                    onSelect={(event) => event.preventDefault()}
-                    onCheckedChange={() => onToggleKind(kind)}
-                  >
-                    <KindIcon kind={kind} />
-                    {KIND_META[kind].label}
-                  </DropdownMenuCheckboxItem>
-                ))}
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  className={ITEM}
-                  disabled={!filtersActive}
-                  onSelect={onClearFilters}
-                >
-                  Clear filters
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </>
-        ) : null}
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -244,150 +179,273 @@ export function TicketsPhone(props: TicketsPhoneProps) {
         {phase !== "no-projects" ? (
           <Button
             type="button"
-            size="icon"
             aria-label="New ticket"
-            className="rounded-full"
-            onClick={() => onNewTicket?.(status)}
+            className="size-9 rounded-full"
+            onClick={() => onNewTicket?.(view === "board" ? lane : undefined)}
           >
-            <Plus />
+            <Plus className="size-4" />
           </Button>
         ) : null}
       </header>
 
-      {searchOpen && ready && !projectEmpty ? (
+      {phase !== "no-projects" ? (
         <div className="shrink-0 px-4 pb-3">
-          <Input
-            ref={searchRef}
-            autoFocus
-            type="search"
-            value={query}
-            placeholder="Search tickets"
-            aria-label="Search tickets"
-            className="h-9 rounded-full px-3.5"
-            onChange={(event) => onQueryChange(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== "Escape") return
-              event.preventDefault()
-              if (query) onQueryChange("")
-              else event.currentTarget.blur()
-            }}
+          <ViewTabs
+            view={view}
+            onViewChange={onViewChange}
+            className="grid w-full grid-cols-3"
+            tabClassName="h-8"
           />
         </div>
       ) : null}
 
-      {phase === "loading" ? (
-        <PhoneSkeleton />
-      ) : phase === "error" ? (
-        <div className="flex min-h-0 flex-1 flex-col px-4 pb-6">
+      {ready && !projectEmpty ? (
+        <div className="flex shrink-0 gap-2 px-4 pb-3">
+          <div className="relative min-w-0 flex-1">
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              ref={searchRef}
+              type="search"
+              value={query}
+              placeholder="Search tickets"
+              aria-label="Search tickets"
+              className="h-10 rounded-[12px] bg-card pr-3 pl-9 text-[14px] shadow-[0_1px_2px_oklch(0_0_0/0.04)]"
+              onChange={(event) => onQueryChange(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Escape") return
+                event.preventDefault()
+                if (query) onQueryChange("")
+                else event.currentTarget.blur()
+              }}
+            />
+          </div>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                data-tickets-filters=""
+                aria-label={
+                  menuFilterCount > 0
+                    ? `Filters, ${menuFilterCount} active`
+                    : undefined
+                }
+                className="h-10 shrink-0 gap-2 rounded-[12px] bg-card px-3 text-[13px] font-medium"
+              >
+                <ListFilter className="size-4" />
+                Filters
+                {menuFilterCount > 0 ? (
+                  <span
+                    aria-hidden="true"
+                    className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-foreground px-1 text-[11px] font-semibold text-background tabular-nums"
+                  >
+                    {menuFilterCount}
+                  </span>
+                ) : null}
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="end"
+              sideOffset={6}
+              className="max-h-[min(70dvh,34rem)] w-[min(18rem,calc(100vw-2rem))]"
+            >
+              <FilterMenuItems {...props} milestoneInline itemClassName={ITEM} />
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      ) : null}
+
+      {ready && filtersActive ? (
+        <p className="shrink-0 truncate px-4 pb-2 text-[12px] text-muted-foreground">
+          Filtered: {summary}{" "}
+          <Button
+            type="button"
+            variant="link"
+            size="xs"
+            className="h-auto px-0 text-[12px]"
+            onClick={onClearFilters}
+          >
+            Clear
+          </Button>
+        </p>
+      ) : null}
+
+      <CreatedHiddenBanner
+        ticketKey={createdHiddenKey}
+        onClearFilters={onShowCreatedHidden}
+        onDismiss={onDismissCreatedHidden}
+        className="mx-4 mb-2"
+      />
+
+      {phase === "error" ? (
+        <div className={cn("flex min-h-0 flex-1 flex-col px-4", SAFE_BOTTOM)}>
           <LoadError onRetry={onRetry} />
         </div>
       ) : phase === "no-projects" ? (
-        <div className="flex min-h-0 flex-1 flex-col px-4 pb-6">
+        <div className={cn("flex min-h-0 flex-1 flex-col px-4", SAFE_BOTTOM)}>
           <NoProjects onNewProject={onNewProject} />
         </div>
       ) : (
-        <>
-          <StatusTabs
-            lanes={lanes}
-            status={status}
-            onStatusChange={onStatusChange}
-          />
-          {filtersActive ? (
-            <p className="shrink-0 truncate px-4 pb-2 text-[12px] text-muted-foreground">
-              Filtered: {summary}{" "}
-              <Button
-                type="button"
-                variant="link"
-                size="xs"
-                className="h-auto px-0 text-[12px]"
-                onClick={onClearFilters}
-              >
-                Clear
-              </Button>
-            </p>
-          ) : null}
-          <div
-            role="tabpanel"
-            id="ticket-panel"
-            aria-labelledby={`ticket-tab-${status}`}
-            className="no-scrollbar flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))]"
-          >
-            {projectEmpty ? (
-              <NoTicketsPhone onNewTicket={() => onNewTicket?.()} />
-            ) : tickets.length === 0 ? (
-              filtersActive ? (
-                <NoMatches
-                  className="px-1 py-6 text-center"
-                  text={`No tickets in ${label} match these filters.`}
-                  onClear={onClearFilters}
-                />
-              ) : (
-                <p className="rounded-[10px] border border-dashed border-foreground/10 px-3 py-6 text-center text-[12px] text-muted-foreground/80">
-                  Nothing in {label}.
-                </p>
-              )
+        <div
+          key={view}
+          id={VIEW_PANEL_ID}
+          role="tabpanel"
+          aria-labelledby={viewTabId(view)}
+          className="flex min-h-0 flex-1 flex-col outline-none"
+        >
+          {view === "board" ? (
+            phase === "loading" ? (
+              <PhoneSkeleton />
             ) : (
-              <div role="list" aria-label={label} className="flex flex-col gap-2">
-                {tickets.map((ticket) => (
-                  <div role="listitem" key={ticket.id}>
-                    <TicketCard
-                      ticket={ticket}
-                      role="button"
-                      tabIndex={0}
-                      highlighted={highlightId === ticket.id}
-                      onClick={() => onOpenTicket?.(ticket)}
-                      onKeyDown={(event) => {
-                        if (event.key !== "Enter" && event.key !== " ") return
-                        event.preventDefault()
-                        onOpenTicket?.(ticket)
-                      }}
-                    />
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </>
+              <>
+                <LaneTabs
+                  lanes={lanes}
+                  statuses={visibleStatuses}
+                  lane={lane}
+                  onLaneChange={onLaneChange}
+                />
+                <div
+                  role="tabpanel"
+                  id="ticket-lane-panel"
+                  aria-labelledby={`ticket-lane-tab-${lane}`}
+                  className={cn(
+                    "no-scrollbar flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain px-4",
+                    SAFE_BOTTOM
+                  )}
+                >
+                  {projectEmpty ? (
+                    <NoTickets onNewTicket={() => onNewTicket?.()} />
+                  ) : tickets.length === 0 ? (
+                    filtersActive ? (
+                      <NoMatches
+                        className="px-1 py-6 text-center"
+                        text={`No tickets in ${label} match these filters.`}
+                        onClear={onClearFilters}
+                      />
+                    ) : (
+                      <p className="rounded-[12px] border border-dashed border-foreground/10 px-3 py-6 text-center text-[12px] text-muted-foreground/80">
+                        No tickets
+                      </p>
+                    )
+                  ) : (
+                    <div
+                      role="list"
+                      aria-label={label}
+                      className="flex flex-col gap-2.5"
+                    >
+                      {tickets.map((ticket) => (
+                        <div role="listitem" key={ticket.id}>
+                          <TicketCard
+                            ticket={ticket}
+                            role="button"
+                            tabIndex={0}
+                            className="cursor-pointer"
+                            highlighted={highlightId === ticket.id}
+                            onClick={() => onOpenTicket?.(ticket)}
+                            onKeyDown={(event) => {
+                              if (event.key !== "Enter" && event.key !== " ") {
+                                return
+                              }
+                              event.preventDefault()
+                              onOpenTicket?.(ticket)
+                            }}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </>
+            )
+          ) : (
+            // List and Table scroll inside their own surface; the margin keeps
+            // the surface's bottom edge clear of the home indicator.
+            <div className={cn("flex min-h-0 flex-1 flex-col px-4", SAFE_BOTTOM)}>
+              {view === "list" ? (
+                phase === "loading" ? (
+                  <ListSkeleton />
+                ) : (
+                  <TicketListView
+                    isPhone
+                    lanes={lanes}
+                    statuses={visibleStatuses}
+                    projectEmpty={projectEmpty}
+                    filtersActive={filtersActive}
+                    highlightId={highlightId}
+                    onOpenTicket={onOpenTicket}
+                    onNewTicket={onNewTicket}
+                    onClearFilters={onClearFilters}
+                  />
+                )
+              ) : phase === "loading" ? (
+                <TableSkeleton isPhone />
+              ) : (
+                <TicketTableView
+                  isPhone
+                  lanes={lanes}
+                  statuses={visibleStatuses}
+                  title={title}
+                  projectEmpty={projectEmpty}
+                  sort={sort}
+                  onSortChange={onSortChange}
+                  highlightId={highlightId}
+                  onOpenTicket={onOpenTicket}
+                  onNewTicket={onNewTicket}
+                  onClearFilters={onClearFilters}
+                />
+              )}
+            </div>
+          )}
+        </div>
       )}
     </div>
   )
 }
 
-function StatusTabs({
+/** Board lane tabs: only the statuses the status filter allows. */
+function LaneTabs({
   lanes,
-  status,
-  onStatusChange,
-}: Pick<TicketsPhoneProps, "lanes" | "status" | "onStatusChange">) {
+  statuses,
+  lane,
+  onLaneChange,
+}: {
+  lanes: TicketsViewProps["lanes"]
+  statuses: readonly TicketStatus[]
+  lane: TicketStatus
+  onLaneChange: (lane: TicketStatus) => void
+}) {
   const listRef = useRef<HTMLDivElement>(null)
 
   // Keep the selected tab in view, including on first load from the URL.
   useEffect(() => {
     listRef.current
-      ?.querySelector<HTMLElement>(`#ticket-tab-${status}`)
+      ?.querySelector<HTMLElement>(`#ticket-lane-tab-${lane}`)
       ?.scrollIntoView({ block: "nearest", inline: "nearest" })
-  }, [status])
+  }, [lane])
 
   function select(next: TicketStatus, focus: boolean) {
-    onStatusChange(next)
+    onLaneChange(next)
     if (focus) {
       listRef.current
-        ?.querySelector<HTMLElement>(`#ticket-tab-${next}`)
+        ?.querySelector<HTMLElement>(`#ticket-lane-tab-${next}`)
         ?.focus()
     }
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    const index = BOARD_STATUSES.indexOf(status)
+    const index = statuses.indexOf(lane)
+    const count = statuses.length
     let next: number | null = null
-    if (event.key === "ArrowRight") next = (index + 1) % BOARD_STATUSES.length
-    if (event.key === "ArrowLeft") {
-      next = (index - 1 + BOARD_STATUSES.length) % BOARD_STATUSES.length
-    }
+    if (event.key === "ArrowRight") next = (index + 1) % count
+    if (event.key === "ArrowLeft") next = (index - 1 + count) % count
     if (event.key === "Home") next = 0
-    if (event.key === "End") next = BOARD_STATUSES.length - 1
+    if (event.key === "End") next = count - 1
     if (next === null) return
     event.preventDefault()
-    select(BOARD_STATUSES[next], true)
+    select(statuses[next], true)
   }
 
   return (
@@ -398,16 +456,16 @@ function StatusTabs({
       className="no-scrollbar flex shrink-0 gap-1 overflow-x-auto px-4 pb-3"
       onKeyDown={onKeyDown}
     >
-      {BOARD_STATUSES.map((item) => {
-        const selected = item === status
+      {statuses.map((item) => {
+        const selected = item === lane
         return (
           <button
             key={item}
-            id={`ticket-tab-${item}`}
+            id={`ticket-lane-tab-${item}`}
             type="button"
             role="tab"
             aria-selected={selected}
-            aria-controls="ticket-panel"
+            aria-controls="ticket-lane-panel"
             tabIndex={selected ? 0 : -1}
             className={cn(
               "relative inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium whitespace-nowrap transition-colors outline-none before:absolute before:inset-x-0 before:-inset-y-1 focus-visible:ring-2 focus-visible:ring-ring/50",

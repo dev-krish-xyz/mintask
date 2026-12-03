@@ -1,0 +1,224 @@
+"use client"
+
+import { useCallback, useEffect, useMemo, useState } from "react"
+
+import { BOARD_STATUSES } from "@/components/tickets/ticket-meta"
+import type { TicketsView, TicketsViewProps } from "@/components/tickets/tickets-view"
+import type {
+  TicketParams,
+  TicketParamsPatch,
+} from "@/components/tickets/use-ticket-params"
+import { compareBoardOrder } from "@/hooks/use-tickets"
+import { todayKey } from "@/lib/dates"
+import { dueState } from "@/lib/tickets/due"
+import {
+  listParam,
+  matchesTicketFilters,
+  sortParam,
+  toggleListValue,
+  type PriorityFilter,
+  type TicketFilters,
+  type TicketSort,
+} from "@/lib/tickets/filters"
+import {
+  TICKET_KINDS,
+  type TicketKind,
+  type TicketStatus,
+} from "@/lib/tickets/status"
+import type { TicketDTO } from "@/lib/tickets/types"
+
+const SEARCH_DEBOUNCE_MS = 150
+
+type FilterViewProps = Pick<
+  TicketsViewProps,
+  | "view"
+  | "onViewChange"
+  | "lanes"
+  | "visibleStatuses"
+  | "milestones"
+  | "statuses"
+  | "priorities"
+  | "milestone"
+  | "kinds"
+  | "query"
+  | "filtersActive"
+  | "menuFilterCount"
+  | "sort"
+  | "onSortChange"
+  | "onQueryChange"
+  | "onStatusesChange"
+  | "onPrioritiesChange"
+  | "onKindsChange"
+  | "onToggleKind"
+  | "onMilestoneChange"
+  | "onClearFilters"
+>
+
+/**
+ * View, filter, search and sort state for the tickets page (board redesign
+ * spec section 2). The URL is the source of truth except the typed search
+ * text, which filters at once and reaches the URL after 150ms.
+ */
+export function useTicketFilters(
+  params: TicketParams,
+  setParams: (patch: TicketParamsPatch) => void,
+  tickets: TicketDTO[]
+) {
+  const [query, setQuery] = useState(params.q)
+  // Browser Back and Forward change `q` from outside; follow the URL then.
+  useEffect(() => {
+    function onPopState() {
+      setQuery(new URLSearchParams(window.location.search).get("q") ?? "")
+    }
+    window.addEventListener("popstate", onPopState)
+    return () => window.removeEventListener("popstate", onPopState)
+  }, [])
+  useEffect(() => {
+    if (query === params.q) return
+    const timer = window.setTimeout(
+      () => setParams({ q: query.trim() ? query : null }),
+      SEARCH_DEBOUNCE_MS
+    )
+    return () => window.clearTimeout(timer)
+  }, [query, params.q, setParams])
+
+  const { milestone, kinds, statuses, priorities } = params
+  const normalizedQuery = query.trim().toLowerCase()
+  const menuFilterCount = [
+    statuses.length > 0,
+    priorities.length > 0,
+    kinds.length > 0,
+    milestone !== null,
+  ].filter(Boolean).length
+  const filtersActive = menuFilterCount > 0 || normalizedQuery !== ""
+
+  const filters = useMemo<TicketFilters>(
+    () => ({ statuses, priorities, kinds, milestone, query: normalizedQuery }),
+    [statuses, priorities, kinds, milestone, normalizedQuery]
+  )
+  /** True when the ticket would show under the current filters and search. */
+  const matchesFilters = useCallback(
+    (ticket: TicketDTO) => matchesTicketFilters(ticket, filters),
+    [filters]
+  )
+
+  const lanes = useMemo(() => {
+    const grouped = Object.fromEntries(
+      BOARD_STATUSES.map((status) => [status, [] as TicketDTO[]])
+    ) as Record<TicketStatus, TicketDTO[]>
+    for (const ticket of tickets) {
+      if (matchesTicketFilters(ticket, filters)) grouped[ticket.status].push(ticket)
+    }
+    for (const status of BOARD_STATUSES) grouped[status].sort(compareBoardOrder)
+    return grouped
+  }, [tickets, filters])
+
+  const visibleStatuses = useMemo(
+    () =>
+      statuses.length > 0
+        ? BOARD_STATUSES.filter((status) => statuses.includes(status))
+        : [...BOARD_STATUSES],
+    [statuses]
+  )
+  // Phone lane: the URL's lane, or the first status the filter allows.
+  const lane = visibleStatuses.includes(params.lane)
+    ? params.lane
+    : visibleStatuses[0]
+
+  const milestones = useMemo(
+    () =>
+      [
+        ...new Set(
+          tickets
+            .map((ticket) => ticket.milestone)
+            .filter((value): value is string => Boolean(value))
+        ),
+      ].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
+    [tickets]
+  )
+
+  /** Unfiltered counts for the header subtitle. */
+  const counts = useMemo(() => {
+    const today = todayKey()
+    let open = 0
+    let overdue = 0
+    for (const ticket of tickets) {
+      if (ticket.status !== "done") open += 1
+      if (dueState(ticket.due_date, ticket.status, today) === "overdue") {
+        overdue += 1
+      }
+    }
+    return { open, overdue }
+  }, [tickets])
+
+  /** Clears every filter and the search; `extra` rides along in one URL write. */
+  const clearFilters = useCallback(
+    (extra: TicketParamsPatch = {}) => {
+      setQuery("")
+      setParams({
+        status: null,
+        priority: null,
+        milestone: null,
+        kind: null,
+        q: null,
+        ...extra,
+      })
+    },
+    [setParams]
+  )
+  const onClearFilters = useCallback(() => clearFilters(), [clearFilters])
+  const onStatusesChange = useCallback(
+    (next: TicketStatus[]) => setParams({ status: listParam(next) }),
+    [setParams]
+  )
+  const onPrioritiesChange = useCallback(
+    (next: PriorityFilter[]) => setParams({ priority: listParam(next) }),
+    [setParams]
+  )
+  const onKindsChange = useCallback(
+    (next: TicketKind[]) => setParams({ kind: listParam(next) }),
+    [setParams]
+  )
+  const onToggleKind = useCallback(
+    (kind: TicketKind) => onKindsChange(toggleListValue(kinds, kind, TICKET_KINDS)),
+    [kinds, onKindsChange]
+  )
+  const onMilestoneChange = useCallback(
+    (value: string | null) => setParams({ milestone: value }),
+    [setParams]
+  )
+  const onViewChange = useCallback(
+    (next: TicketsView) => setParams({ view: next === "board" ? null : next }),
+    [setParams]
+  )
+  const onSortChange = useCallback(
+    (next: TicketSort | null) => setParams({ sort: sortParam(next) }),
+    [setParams]
+  )
+
+  const viewProps: FilterViewProps = {
+    view: params.view,
+    onViewChange,
+    lanes,
+    visibleStatuses,
+    milestones,
+    statuses,
+    priorities,
+    milestone,
+    kinds,
+    query,
+    filtersActive,
+    menuFilterCount,
+    sort: params.sort,
+    onSortChange,
+    onQueryChange: setQuery,
+    onStatusesChange,
+    onPrioritiesChange,
+    onKindsChange,
+    onToggleKind,
+    onMilestoneChange,
+    onClearFilters,
+  }
+
+  return { viewProps, lane, counts, setQuery, matchesFilters, clearFilters }
+}

@@ -1,4 +1,8 @@
-import type { TicketKind, TicketStatus } from "@/lib/tickets/status"
+import type {
+  TicketKind,
+  TicketPriority,
+  TicketStatus,
+} from "@/lib/tickets/status"
 
 /*
  * Wire types shared by the JSON API, the server actions and the board UI.
@@ -24,6 +28,10 @@ export type TicketDTO = {
   title: string
   body: string | null
   status: TicketStatus
+  /** Null means no priority. */
+  priority: TicketPriority | null
+  /** Calendar date as `YYYY-MM-DD`, or null. */
+  due_date: string | null
   milestone: string | null
   parent_id: string | null
   /** Display id of the parent, for example `CB-3`, or null. */
@@ -36,6 +44,9 @@ export type TicketDTO = {
   done_at: string | null
   /** Children done out of all children. Set on milestone tickets only. */
   progress: { done: number; total: number } | null
+  /** Direct children of any status, on every kind of ticket. */
+  child_count: number
+  note_count: number
 }
 
 export type TicketNoteDTO = {

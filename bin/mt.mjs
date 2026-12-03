@@ -15,6 +15,7 @@ const TIMEOUT_MS = 30_000
 const STATUSES = ["backlog", "todo", "in_progress", "in_review", "done"]
 const OPEN_STATUSES = ["todo", "in_progress", "in_review"]
 const KINDS = ["milestone", "brief", "task", "bug"]
+const PRIORITIES = ["low", "medium", "high"]
 
 const ID_BY_NUMBER = /^[A-Za-z]{2,6}-\d{1,9}$/
 const ID_BY_REF = /^[A-Za-z]{2,6}:[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
@@ -181,6 +182,26 @@ function normalizeKind(raw) {
   const value = String(raw).trim().toLowerCase()
   if (KINDS.includes(value)) return value
   fail(`unknown kind '${String(raw).trim()}' (use one of: ${KINDS.join(", ")})`)
+}
+
+function normalizePriority(raw) {
+  const value = String(raw).trim().toLowerCase()
+  if (PRIORITIES.includes(value)) return value
+  fail(`unknown priority '${String(raw).trim()}' (use one of: ${PRIORITIES.join(", ")})`)
+}
+
+// A real calendar date written YYYY-MM-DD; the server checks it again.
+function dueDate(raw) {
+  const value = String(raw).trim()
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+  if (match) {
+    const [year, month, day] = match.slice(1).map(Number)
+    const date = new Date(Date.UTC(year, month - 1, day))
+    if (date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day) {
+      return value
+    }
+  }
+  fail(`invalid due date '${value}' (use a real date as YYYY-MM-DD, like 2026-12-31)`)
 }
 
 function splitList(raw) {
@@ -374,7 +395,8 @@ const COMMANDS = {
       status: { type: "string", arg: "LIST", desc: "Only these statuses, comma separated (todo,in_progress)" },
       milestone: { type: "string", arg: "M", desc: "Only this milestone, for example M0" },
       kind: { type: "string", arg: "LIST", desc: `Only these kinds, comma separated (${KINDS.join(", ")})` },
-      q: { type: "string", arg: "TEXT", desc: "Text match on title, body and ref" },
+      priority: { type: "string", arg: "LIST", desc: `Only these priorities, comma separated (${PRIORITIES.join(", ")})` },
+      q:{ type: "string", arg: "TEXT", desc: "Text match on title, body and ref" },
       "mine-open": { type: "boolean", desc: "Only open work: todo, in_progress and in_review" },
     },
     async run({ cfg, values }) {
@@ -384,6 +406,7 @@ const COMMANDS = {
       if (values["mine-open"]) params.set("status", OPEN_STATUSES.join(","))
       else if (values.status) params.set("status", splitList(values.status).map(normalizeStatus).join(","))
       if (values.kind) params.set("kind", splitList(values.kind).map(normalizeKind).join(","))
+      if (values.priority) params.set("priority", splitList(values.priority).map(normalizePriority).join(","))
       if (values.milestone) params.set("milestone", values.milestone)
       if (values.q) params.set("q", values.q)
       const query = params.toString()
@@ -404,6 +427,8 @@ const COMMANDS = {
       const fields = [
         ["kind", dash(t.kind)],
         ["status", dash(t.status)],
+        ["priority", dash(t.priority)],
+        ["due", dash(t.due_date)],
         ["milestone", dash(t.milestone)],
         ["parent", data.parent ? `${dash(data.parent.key)}  ${oneLine(data.parent.title)}` : dash(t.parent)],
         ["ref", dash(t.ref)],
@@ -435,6 +460,8 @@ const COMMANDS = {
       ref: { type: "string", arg: "REF", desc: "Stable import key, for example M0-2" },
       body: { type: "string", arg: "TEXT", desc: "Markdown body" },
       status: { type: "string", arg: "STATUS", desc: "Starting status (default backlog)" },
+      priority: { type: "string", arg: "P", desc: `Priority: ${PRIORITIES.join(", ")} (default none)` },
+      due: { type: "string", arg: "DATE", desc: "Due date as YYYY-MM-DD" },
     },
     args: [1, 1, "one quoted title, for example: mt add \"db roles and RLS\" --project CB"],
     async run({ cfg, values, positionals: [title] }) {
@@ -443,6 +470,8 @@ const COMMANDS = {
       const body = { project: values.project, title }
       if (values.kind) body.kind = normalizeKind(values.kind)
       if (values.status) body.status = normalizeStatus(values.status)
+      if (values.priority) body.priority = normalizePriority(values.priority)
+      if (values.due) body.due_date = dueDate(values.due)
       if (values.milestone) body.milestone = values.milestone
       if (values.parent) body.parent = values.parent
       if (values.brief) body.brief_path = values.brief
@@ -477,6 +506,8 @@ const COMMANDS = {
       pr: { type: "string", arg: "URL", desc: "Pull request URL" },
       body: { type: "string", arg: "TEXT", desc: "Markdown body (replaces the old one)" },
       ref: { type: "string", arg: "REF", desc: "Stable import key" },
+      priority: { type: "string", arg: "P", desc: `Priority: ${PRIORITIES.join(", ")}` },
+      due: { type: "string", arg: "DATE", desc: "Due date as YYYY-MM-DD" },
     },
     args: [1, 1, "a ticket id, for example: mt edit CB-12 --title \"new title\""],
     async run({ cfg, values, positionals: [id] }) {
@@ -496,6 +527,10 @@ const COMMANDS = {
       if (values.pr !== undefined) fields.pr_url = orNull(values.pr)
       if (values.body !== undefined) fields.body = orNull(values.body)
       if (values.ref !== undefined) fields.ref = orNull(values.ref)
+      if (values.priority !== undefined) {
+        fields.priority = values.priority.trim() === "" ? null : normalizePriority(values.priority)
+      }
+      if (values.due !== undefined) fields.due_date = values.due.trim() === "" ? null : dueDate(values.due)
       if (Object.keys(fields).length === 0) fail("nothing to change (see mt edit --help)")
       const data = await api(cfg(), "PATCH", target, fields)
       return { json: data, lines: ticketLines([data.ticket ?? {}]) }
@@ -663,6 +698,7 @@ function globalHelp() {
     "",
     "ticket ids: CB-12 (by number) or CB:M0-2 (by ref)",
     `statuses: ${STATUSES.join(", ")}`,
+    `priorities: ${PRIORITIES.join(", ")}`,
     "",
     "config: MINTASK_URL and MINTASK_API_KEY from the environment win over",
     `~/.config/mintask/config.json ({ "url", "api_key" }); the URL defaults to ${DEFAULT_URL}`,

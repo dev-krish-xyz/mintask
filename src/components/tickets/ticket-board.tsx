@@ -22,19 +22,26 @@ import {
   sortableKeyboardCoordinates,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable"
-import { Plus } from "lucide-react"
+import { CirclePlus, EllipsisVertical } from "lucide-react"
 
 import {
   SortableTicketCard,
   TicketCard,
   ticketOverlayClass,
 } from "@/components/tickets/ticket-card"
-import {
-  BOARD_STATUSES,
-  STATUS_META,
-  StatusDot,
-} from "@/components/tickets/ticket-meta"
+import { BOARD_STATUSES, STATUS_META } from "@/components/tickets/ticket-meta"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import type { TicketStatus } from "@/lib/tickets/status"
 import type { TicketDTO } from "@/lib/tickets/types"
 import { cn } from "@/lib/utils"
@@ -71,6 +78,8 @@ function findStatus(columns: Columns, id: UniqueIdentifier) {
 export type TicketBoardProps = {
   /** Visible (filtered) tickets per lane, in board order. */
   lanes: Record<TicketStatus, TicketDTO[]>
+  /** Columns to show, in board order (the status filter, or all five). */
+  statuses: readonly TicketStatus[]
   /** True when the project has no tickets at all. */
   projectEmpty: boolean
   filtersActive: boolean
@@ -79,15 +88,21 @@ export type TicketBoardProps = {
   onMove: (ticketId: string, status: TicketStatus, visibleIds: string[]) => void
   /** Told when a drag starts and ends, so background refreshes can wait. */
   onDragActiveChange?: (active: boolean) => void
-  /** P2: open the detail sheet. */
+  /** Opens the detail sheet. */
   onOpenTicket?: (ticket: TicketDTO) => void
-  /** P2: lane "+" button. The button only renders when this is set. */
+  /** Column add button. The button only renders when this is set. */
   onNewTicketInStatus?: (status: TicketStatus) => void
+  /** Column kebab ("Show only", "Hide"); renders only when set. */
+  onStatusesChange?: (statuses: TicketStatus[]) => void
 }
 
-/** Desktop board: five lanes with drag and drop (spec sections 5 and 7). */
+/**
+ * Desktop board: status columns with drag and drop (board redesign spec
+ * sections 6 and 8). Hidden columns are not drop targets.
+ */
 export function TicketBoard({
   lanes,
+  statuses,
   projectEmpty,
   filtersActive,
   highlightId = null,
@@ -95,6 +110,7 @@ export function TicketBoard({
   onDragActiveChange,
   onOpenTicket,
   onNewTicketInStatus,
+  onStatusesChange,
 }: TicketBoardProps) {
   const reducedMotion = usePrefersReducedMotion()
   const sensors = useSensors(
@@ -283,8 +299,8 @@ export function TicketBoard({
       onDragEnd={handleDragEnd}
       onDragCancel={handleDragCancel}
     >
-      <div className="no-scrollbar grid min-h-0 flex-1 auto-cols-[minmax(220px,1fr)] grid-flow-col gap-3 overflow-x-auto overscroll-x-contain">
-        {BOARD_STATUSES.map((status) => (
+      <div className="no-scrollbar grid min-h-0 flex-1 auto-cols-[minmax(232px,1fr)] grid-flow-col gap-4 overflow-x-auto overscroll-x-contain">
+        {statuses.map((status) => (
           <Lane
             key={status}
             status={status}
@@ -296,12 +312,21 @@ export function TicketBoard({
                 ? "No matches"
                 : projectEmpty && status === "todo"
                   ? "No tickets yet. Press N to add one."
-                  : "Empty"
+                  : "No tickets"
             }
             dragActive={activeId !== null}
             highlightId={highlightId}
             onOpenTicket={onOpenTicket}
             onNewTicket={onNewTicketInStatus}
+            onShowOnly={
+              onStatusesChange ? () => onStatusesChange([status]) : undefined
+            }
+            onHide={
+              onStatusesChange && statuses.length > 1
+                ? () =>
+                    onStatusesChange(statuses.filter((item) => item !== status))
+                : undefined
+            }
           />
         ))}
       </div>
@@ -316,6 +341,9 @@ export function TicketBoard({
   )
 }
 
+const laneButtonClass =
+  "rounded-[9px] text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+
 function Lane({
   status,
   tickets,
@@ -324,6 +352,8 @@ function Lane({
   highlightId,
   onOpenTicket,
   onNewTicket,
+  onShowOnly,
+  onHide,
 }: {
   status: TicketStatus
   tickets: TicketDTO[]
@@ -332,6 +362,9 @@ function Lane({
   highlightId: string | null
   onOpenTicket?: (ticket: TicketDTO) => void
   onNewTicket?: (status: TicketStatus) => void
+  onShowOnly?: () => void
+  /** Unset when this is the last visible column. */
+  onHide?: () => void
 }) {
   const { setNodeRef, isOver, active } = useDroppable({ id: laneId(status) })
   const headingId = `ticket-lane-${status}`
@@ -346,33 +379,63 @@ function Lane({
       ref={setNodeRef}
       aria-labelledby={headingId}
       className={cn(
-        "flex min-h-0 flex-col rounded-[14px] bg-foreground/[0.03] transition-colors duration-150 dark:bg-white/[0.025]",
-        targeted && "bg-foreground/[0.05] ring-1 ring-foreground/10 dark:bg-white/[0.04]"
+        "flex min-h-0 flex-col rounded-[14px] transition-colors duration-150 ease-out",
+        targeted &&
+          "bg-foreground/[0.035] ring-1 ring-foreground/10 dark:bg-white/[0.035]"
       )}
     >
-      <header className="group/lane flex shrink-0 items-center gap-2 px-3 pt-3 pb-2">
-        <StatusDot status={status} />
+      <header className="group/lane mb-1 flex h-9 shrink-0 items-center gap-2 pr-0.5 pl-1.5">
         <h2
           id={headingId}
-          className="text-[11px] font-medium tracking-[0.04em] text-muted-foreground uppercase"
+          className="truncate text-[14px] font-medium tracking-[-0.01em] text-foreground"
         >
           {label}
         </h2>
-        <span className="text-[11px] text-muted-foreground/70 tabular-nums">
+        <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-card px-1.5 text-[11.5px] font-medium text-muted-foreground tabular-nums ring-1 ring-black/[0.06] dark:ring-white/10">
           {tickets.length}
         </span>
-        {onNewTicket ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label={`New ticket in ${label}`}
-            className="ml-auto rounded-full text-muted-foreground hover:text-foreground focus-visible:opacity-100 md:opacity-0 md:group-hover/lane:opacity-100"
-            onClick={() => onNewTicket(status)}
-          >
-            <Plus />
-          </Button>
-        ) : null}
+        <div className="ml-auto flex items-center">
+          {onShowOnly ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`${label} options`}
+                  className={laneButtonClass}
+                >
+                  <EllipsisVertical className="size-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-44">
+                <DropdownMenuItem onSelect={onShowOnly}>
+                  Show only {label}
+                </DropdownMenuItem>
+                <DropdownMenuItem disabled={!onHide} onSelect={() => onHide?.()}>
+                  Hide {label}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
+          {onNewTicket ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`New ticket in ${label}`}
+                  className={laneButtonClass}
+                  onClick={() => onNewTicket(status)}
+                >
+                  <CirclePlus className="size-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>New ticket</TooltipContent>
+            </Tooltip>
+          ) : null}
+        </div>
       </header>
       <SortableContext
         id={status}
@@ -382,12 +445,12 @@ function Lane({
         <div
           role="list"
           aria-labelledby={headingId}
-          className="no-scrollbar flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain px-2 pb-2"
+          className="no-scrollbar flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain p-1 pb-3"
         >
           {tickets.length === 0 ? (
             <div
               role="listitem"
-              className="rounded-[10px] border border-dashed border-foreground/10 px-3 py-6 text-center text-[12px] text-muted-foreground/80"
+              className="rounded-[12px] border border-dashed border-foreground/10 px-3 py-6 text-center text-[12px] text-muted-foreground/80"
             >
               {emptyText}
             </div>

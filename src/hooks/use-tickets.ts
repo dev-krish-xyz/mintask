@@ -104,20 +104,25 @@ function shiftProgress(
     if (item.id !== parentId) return item
     const base =
       item.progress ?? (item.kind === "milestone" ? { done: 0, total: 0 } : null)
-    if (!base) return item
+    if (!base && totalDelta === 0) return item
     return {
       ...item,
-      progress: {
-        done: Math.max(0, base.done + doneDelta),
-        total: Math.max(0, base.total + totalDelta),
-      },
+      // Any kind of ticket can have children; only milestones show progress.
+      child_count: Math.max(0, item.child_count + totalDelta),
+      progress: base
+        ? {
+            done: Math.max(0, base.done + doneDelta),
+            total: Math.max(0, base.total + totalDelta),
+          }
+        : item.progress,
     }
   })
 }
 
 /**
  * Applies a child's change (`before` to `after`, either may be null for a
- * create or delete) to its parent milestones' `done/total` progress.
+ * create or delete) to its parents' `child_count` and, for milestones,
+ * `done/total` progress.
  */
 export function adjustParentProgress(
   tickets: TicketDTO[],
@@ -413,6 +418,22 @@ export function useProjectTickets(projectKey: string | null) {
     [projectKey, updateTickets]
   )
 
+  /** Shifts a ticket's note count after a note is added in the sheet. */
+  const adjustNoteCount = useCallback(
+    (ticketId: string, delta: number) => {
+      if (!projectKey) return
+      localEditsRef.current += 1
+      updateTickets(projectKey, (current) =>
+        current.map((item) =>
+          item.id === ticketId
+            ? { ...item, note_count: Math.max(0, item.note_count + delta) }
+            : item
+        )
+      )
+    },
+    [projectKey, updateTickets]
+  )
+
   return {
     status,
     tickets,
@@ -420,6 +441,7 @@ export function useProjectTickets(projectKey: string | null) {
     move,
     applyTicket,
     removeTicket,
+    adjustNoteCount,
     setDragActive,
   }
 }

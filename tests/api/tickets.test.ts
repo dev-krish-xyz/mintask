@@ -69,12 +69,17 @@ describe.concurrent("tickets API", () => {
         pr_url: null,
         done_at: null,
         progress: null,
+        priority: null,
+        due_date: null,
+        child_count: 0,
+        note_count: 0,
       })
       expect(Object.keys(json.ticket).sort()).toEqual(
         [
           "id", "key", "project", "number", "ref", "kind", "title", "body", "status",
+          "priority", "due_date",
           "milestone", "parent_id", "parent", "brief_path", "pr_url", "sort_order",
-          "created_at", "updated_at", "done_at", "progress",
+          "created_at", "updated_at", "done_at", "progress", "child_count", "note_count",
         ].sort()
       )
       expect(new Date(json.ticket.created_at).toISOString()).toBe(json.ticket.created_at)
@@ -91,11 +96,15 @@ describe.concurrent("tickets API", () => {
         brief_path: "briefs/M0-2.md",
         pr_url: "https://github.com/acme/x/pull/4",
         body: "# Heading\n\nSome **markdown**.",
+        priority: "Medium",
+        due_date: "2026-12-31",
       })
       expect(status).toBe(201)
       expect(json.ticket).toMatchObject({
         kind: "brief",
         status: "in_progress",
+        priority: "medium",
+        due_date: "2026-12-31",
         ref: "M0-2",
         milestone: "M0",
         brief_path: "briefs/M0-2.md",
@@ -163,6 +172,9 @@ describe.concurrent("tickets API", () => {
         { project: "TK", title: "x", ref: "has space" },
         { project: "TK", title: "x", pr_url: "javascript:alert(1)" },
         { project: "TK", title: "x", pr_url: "ftp://example.com/a" },
+        { project: "TK", title: "x", priority: "urgent" },
+        { project: "TK", title: "x", due_date: "2026-02-30" },
+        { project: "TK", title: "x", due_date: "tomorrow" },
       ]
       for (const body of bad) {
         const { res, json } = await api.createTicket(body)
@@ -452,6 +464,71 @@ describe.concurrent("tickets API", () => {
 
       const empty = await api.createTicket({ project: "TK", title: "Empty", kind: "milestone" })
       expect(empty.json.ticket.progress).toEqual({ done: 0, total: 0 })
+    })
+  })
+
+  describe("priority, due date and counts", () => {
+    let api: Client
+    beforeAll(async () => {
+      ;({ api } = await setupGroup(["PD"]))
+    })
+
+    it("patch sets, keeps and clears priority and due_date", async () => {
+      const created = await api.createTicket({ project: "PD", title: "Dated", priority: "low" })
+      const key = created.json.ticket.key
+      expect(created.json.ticket).toMatchObject({ priority: "low", due_date: null })
+
+      const set = await api.patchTicket(key, { priority: "HIGH", due_date: "2028-02-29" })
+      expect(set.status).toBe(200)
+      expect(set.json.ticket).toMatchObject({ priority: "high", due_date: "2028-02-29" })
+
+      const kept = await api.patchTicket(key, { title: "Still dated" })
+      expect(kept.json.ticket).toMatchObject({ priority: "high", due_date: "2028-02-29" })
+
+      const cleared = await api.patchTicket(key, { priority: null, due_date: "" })
+      expect(cleared.json.ticket).toMatchObject({ priority: null, due_date: null })
+
+      for (const body of [{ priority: "urgent" }, { due_date: "2027-02-29" }, { due_date: "2026-13-01" }]) {
+        const r = await api.patchTicket(key, body)
+        expectError(r.res, r.json, 422, "validation_failed")
+      }
+      expect((await api.getTicket(key)).json.ticket).toMatchObject({ priority: null, due_date: null })
+    })
+
+    it("filters the list by priority csv, and rejects an unknown priority", async () => {
+      await api.createTicket({ project: "PD", title: "p-high", priority: "high" })
+      await api.createTicket({ project: "PD", title: "p-medium", priority: "medium" })
+      await api.createTicket({ project: "PD", title: "p-none" })
+      const high = await api.listTickets("project=PD&priority=high")
+      expect(high.json.tickets.map((t) => t.title)).toEqual(["p-high"])
+      const two = await api.listTickets("project=PD&priority=High,medium")
+      expect(two.json.tickets.map((t) => t.title).sort()).toEqual(["p-high", "p-medium"])
+      const bad = await api.listTickets("priority=urgent")
+      expectError(bad.res, bad.json, 422, "validation_failed")
+    })
+
+    it("counts children on every kind and notes on every ticket, in list and detail", async () => {
+      const parent = await api.createTicket({ project: "PD", title: "Parent task", ref: "CNT" })
+      const pk = parent.json.ticket.key
+      const kid = await api.createTicket({ project: "PD", title: "kid a", parent: "CNT" })
+      await api.createTicket({ project: "PD", title: "kid b", parent: "CNT", status: "done" })
+      await api.addNote(pk, { text: "one" })
+      await api.addNote(pk, { text: "two" })
+      await api.addNote(kid.json.ticket.key, { text: "kid note" })
+
+      const detail = await api.getTicket(pk)
+      expect(detail.json.ticket).toMatchObject({ child_count: 2, note_count: 2, progress: null })
+      expect(detail.json.children.map((c) => c.note_count).sort()).toEqual([0, 1])
+
+      const listed = await api.listTickets("project=PD")
+      const byKey = new Map(listed.json.tickets.map((t) => [t.key, t]))
+      expect(byKey.get(pk)).toMatchObject({ child_count: 2, note_count: 2 })
+      expect(byKey.get(kid.json.ticket.key)).toMatchObject({ child_count: 0, note_count: 1 })
+
+      const m = await api.createTicket({ project: "PD", title: "M", kind: "milestone", ref: "CNTM" })
+      await api.createTicket({ project: "PD", title: "m kid", parent: "CNTM", status: "done" })
+      const milestone = await api.getTicket(m.json.ticket.key)
+      expect(milestone.json.ticket).toMatchObject({ child_count: 1, progress: { done: 1, total: 1 } })
     })
   })
 

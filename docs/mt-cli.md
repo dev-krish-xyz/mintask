@@ -51,6 +51,8 @@ A ticket id is either `KEY-NUMBER`, like `CB-12`, or `KEY:REF`, like `CB:M0-2`.
 The statuses are `backlog`, `todo`, `in_progress`, `in_review` and `done`.
 Spellings like `in-progress` and `In Progress` also work.
 The kinds are `milestone`, `brief`, `task` and `bug`.
+The priorities are `low`, `medium` and `high`; a ticket can also have no priority.
+Due dates are written `YYYY-MM-DD`, like `2026-12-31`, and must be real dates.
 
 Commands that print tickets use one line per ticket, with padded columns: id, status, milestone, ref and title.
 An empty milestone or ref shows as `-`.
@@ -91,6 +93,7 @@ Flags, all optional and combinable:
 - `--status LIST` limits to these statuses, comma separated, like `todo,in_progress`.
 - `--milestone M` limits to one milestone, like `M0`.
 - `--kind LIST` limits to these kinds, comma separated.
+- `--priority LIST` limits to these priorities, comma separated, like `high,medium`.
 - `--q TEXT` matches text in the title, body and ref.
 - `--mine-open` limits to open work: `todo`, `in_progress` and `in_review`. It cannot be used with `--status`.
 
@@ -109,6 +112,8 @@ $ mt show CB-12
 CB-12  in_progress  M0  M0-2  db roles and RLS
 kind       brief
 status     in_progress
+priority   high
+due        2026-12-31
 milestone  M0
 parent     CB-1  Foundation
 ref        M0-2
@@ -131,7 +136,7 @@ Note times are in UTC.
 
 Creates a ticket and prints its line.
 New tickets default to kind `task` and status `backlog`.
-Optional flags: `--milestone`, `--kind`, `--parent` (`CB-3`, `CB:M0` or a bare ref like `M0`), `--brief PATH`, `--ref REF`, `--body TEXT` and `--status`.
+Optional flags: `--milestone`, `--kind`, `--parent` (`CB-3`, `CB:M0` or a bare ref like `M0`), `--brief PATH`, `--ref REF`, `--body TEXT`, `--status`, `--priority P` and `--due YYYY-MM-DD`.
 
 ```sh
 $ mt add "db roles and RLS" --project CB --milestone M0 --kind brief --ref M0-2 --parent M0
@@ -150,8 +155,9 @@ CB-12  in_progress  M0  M0-2  db roles and RLS
 
 ### mt edit ID
 
-Changes one or more fields: `--title`, `--milestone`, `--kind`, `--parent`, `--brief`, `--pr`, `--body` and `--ref`.
-An empty value clears an optional field, for example `--pr ""`.
+Changes one or more fields: `--title`, `--milestone`, `--kind`, `--parent`, `--brief`, `--pr`, `--body`, `--ref`, `--priority` and `--due`.
+An empty value clears an optional field, for example `--pr ""` or `--due ""`.
+An unknown priority or a date that is not on the calendar is rejected before anything is sent.
 At least one flag is required.
 Use `mt move` to change the status.
 

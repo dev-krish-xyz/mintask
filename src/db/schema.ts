@@ -4,6 +4,7 @@ import {
   bigint,
   boolean,
   check,
+  date,
   index,
   integer,
   pgTable,
@@ -141,6 +142,10 @@ export const tickets = pgTable(
     })
       .notNull()
       .default("backlog"),
+    // Null means no priority.
+    priority: text("priority", { enum: ["low", "medium", "high"] }),
+    // A calendar date with no time or zone, as `YYYY-MM-DD`.
+    dueDate: date("due_date", { mode: "string" }),
     milestone: text("milestone"),
     parentId: uuid("parent_id").references(
       (): AnyPgColumn => tickets.id,
@@ -177,6 +182,10 @@ export const tickets = pgTable(
     check(
       "tickets_status_valid",
       sql`${table.status} in ('backlog', 'todo', 'in_progress', 'in_review', 'done')`
+    ),
+    check(
+      "tickets_priority_valid",
+      sql`${table.priority} is null or ${table.priority} in ('low', 'medium', 'high')`
     ),
     check("tickets_number_positive", sql`${table.number} > 0`),
     check(

@@ -33,6 +33,32 @@ export const KIND_LABELS: Record<TicketKind, string> = {
   bug: "Bug",
 }
 
+/** Ordered lowest first. A ticket with no priority stores null. */
+export const TICKET_PRIORITIES = ["low", "medium", "high"] as const
+
+export type TicketPriority = (typeof TICKET_PRIORITIES)[number]
+
+export const PRIORITY_LABELS: Record<TicketPriority, string> = {
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+}
+
+/** Accepts any case and surrounding spaces. Null when not a known priority. */
+export function normalizePriority(value: string): TicketPriority | null {
+  const normalized = value.trim().toLowerCase()
+  return (TICKET_PRIORITIES as readonly string[]).includes(normalized)
+    ? (normalized as TicketPriority)
+    : null
+}
+
+export function isTicketPriority(value: unknown): value is TicketPriority {
+  return (
+    typeof value === "string" &&
+    (TICKET_PRIORITIES as readonly string[]).includes(value)
+  )
+}
+
 /**
  * Accepts `in-progress`, `In Progress`, `in_progress` and similar spellings.
  * Returns null when the value is not a known status.

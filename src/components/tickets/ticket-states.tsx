@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { Plus, RotateCw, X } from "lucide-react"
 
 import { BOARD_STATUSES } from "@/components/tickets/ticket-meta"
@@ -9,13 +9,13 @@ import { surfaceClass } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
 /*
- * Board states from spec section 12.
+ * Board, List and Table states from spec section 12. The Table skeleton
+ * lives in `ticket-table-view.tsx` because it shares the column set.
  */
 
 const skeletonCardClass =
   "animate-pulse rounded-[10px] bg-card/60 ring-1 ring-black/[0.04] motion-reduce:animate-none dark:ring-white/[0.06]"
 
-const SKELETON_HEIGHTS = ["h-[72px]", "h-[88px]", "h-16"]
 
 export function TitleSkeleton() {
   return (
@@ -26,24 +26,54 @@ export function TitleSkeleton() {
   )
 }
 
+const BOARD_SKELETON_HEIGHTS = ["h-[104px]", "h-[128px]", "h-[92px]"]
+
+/** Board loading state: columns without backgrounds, like the board itself. */
 export function BoardSkeleton() {
   return (
     <div
       aria-busy="true"
       aria-label="Loading tickets"
-      className="no-scrollbar grid min-h-0 flex-1 auto-cols-[minmax(220px,1fr)] grid-flow-col gap-3 overflow-x-auto overscroll-x-contain"
+      className="no-scrollbar grid min-h-0 flex-1 auto-cols-[minmax(232px,1fr)] grid-flow-col gap-4 overflow-x-auto overscroll-x-contain"
     >
       {BOARD_STATUSES.map((status) => (
-        <div
-          key={status}
-          aria-hidden="true"
-          className="flex min-h-0 flex-col gap-2 rounded-[14px] bg-foreground/[0.03] px-2 pt-10 pb-2 dark:bg-white/[0.025]"
-        >
-          {SKELETON_HEIGHTS.map((height) => (
-            <div key={height} className={cn(skeletonCardClass, height)} />
-          ))}
+        <div key={status} aria-hidden="true" className="flex min-h-0 flex-col">
+          <div className="mb-1 flex h-9 shrink-0 items-center pl-1.5">
+            <div className="h-5 w-24 animate-pulse rounded-md bg-foreground/[0.06] motion-reduce:animate-none" />
+          </div>
+          <div className="flex flex-col gap-2.5 p-1">
+            {BOARD_SKELETON_HEIGHTS.map((height) => (
+              <div
+                key={height}
+                className={cn(skeletonCardClass, "rounded-[12px]", height)}
+              />
+            ))}
+          </div>
         </div>
       ))}
+    </div>
+  )
+}
+
+/** List loading state: 8 rows, a title bar and a short bar at the right. */
+export function ListSkeleton({ className }: { className?: string }) {
+  return (
+    <div
+      aria-busy="true"
+      aria-label="Loading tickets"
+      className={cn(surfaceClass, "min-h-0 flex-1", className)}
+    >
+      <div aria-hidden="true">
+        {Array.from({ length: 8 }, (_, index) => (
+          <div
+            key={index}
+            className="flex h-12 items-center justify-between gap-3 border-b border-border/70 px-4 last:border-b-0"
+          >
+            <div className="h-3 w-[40%] animate-pulse rounded-full bg-foreground/[0.06] motion-reduce:animate-none" />
+            <div className="h-3 w-16 animate-pulse rounded-full bg-foreground/[0.06] motion-reduce:animate-none" />
+          </div>
+        ))}
+      </div>
     </div>
   )
 }
@@ -140,7 +170,8 @@ export function NoProjects({ onNewProject }: { onNewProject?: () => void }) {
   )
 }
 
-export function NoTicketsPhone({ onNewTicket }: { onNewTicket?: () => void }) {
+/** Empty project in List, Table and the phone Board. */
+export function NoTickets({ onNewTicket }: { onNewTicket?: () => void }) {
   return (
     <StateBlock
       title="No tickets yet"
@@ -180,6 +211,121 @@ export function NoMatches({
         Clear filters
       </Button>
     </p>
+  )
+}
+
+/** Moves focus to the visible toolbar Filters button (desktop or phone). */
+export function focusFiltersButton() {
+  const buttons = document.querySelectorAll<HTMLElement>("[data-tickets-filters]")
+  for (const button of buttons) {
+    if (button.getClientRects().length > 0) {
+      button.focus()
+      return
+    }
+  }
+}
+
+const CREATED_HIDDEN_MS = 6000
+
+/**
+ * "Created CB-12, hidden by filters" note, shown when a new ticket does not
+ * match the current filters. Closes on X or after 6 seconds, but the timer
+ * pauses while the note is hovered or holds focus (WCAG 2.2.1). The live
+ * region stays mounted so screen readers announce the text when it appears.
+ */
+export function CreatedHiddenBanner({
+  ticketKey,
+  onClearFilters,
+  onDismiss,
+  className,
+}: {
+  /** Null renders only the empty live region. */
+  ticketKey: string | null
+  onClearFilters: () => void
+  onDismiss: () => void
+  className?: string
+}) {
+  return (
+    <div role="status" className="shrink-0">
+      {ticketKey ? (
+        // Keyed so each new ticket starts with a fresh timer and pause state.
+        <CreatedHiddenNote
+          key={ticketKey}
+          ticketKey={ticketKey}
+          onClearFilters={onClearFilters}
+          onDismiss={onDismiss}
+          className={className}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+function CreatedHiddenNote({
+  ticketKey,
+  onClearFilters,
+  onDismiss,
+  className,
+}: {
+  ticketKey: string
+  onClearFilters: () => void
+  onDismiss: () => void
+  className?: string
+}) {
+  const [hovered, setHovered] = useState(false)
+  const [focused, setFocused] = useState(false)
+  const paused = hovered || focused
+
+  useEffect(() => {
+    if (paused) return
+    const timer = window.setTimeout(onDismiss, CREATED_HIDDEN_MS)
+    return () => window.clearTimeout(timer)
+  }, [paused, onDismiss])
+
+  const dismiss = () => {
+    onDismiss()
+    // The X unmounts with focus on it; land on the Filters button instead.
+    window.requestAnimationFrame(focusFiltersButton)
+  }
+
+  return (
+    <div
+      className={cn(
+        "mb-3 flex items-center gap-2 rounded-[10px] bg-foreground/[0.06] py-1.5 pr-1.5 pl-3 text-[12.5px] text-foreground",
+        className
+      )}
+      onPointerEnter={() => setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          setFocused(false)
+        }
+      }}
+    >
+      <span className="min-w-0 flex-1 truncate">
+        Created {ticketKey}, hidden by filters
+      </span>
+      <Button
+        type="button"
+        variant="ghost"
+        size="xs"
+        className="rounded-full"
+        onClick={onClearFilters}
+      >
+        Clear filters
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-xs"
+        aria-label="Dismiss"
+        className="rounded-full text-muted-foreground hover:text-foreground"
+        onClick={dismiss}
+      >
+        <X />
+      </Button>
+    </div>
   )
 }
 

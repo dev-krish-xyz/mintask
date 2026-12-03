@@ -3,56 +3,90 @@
 import type { ComponentProps } from "react"
 import { useSortable } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
-import { GitPullRequest } from "lucide-react"
+import { GitPullRequest, ListTree, MessageSquare } from "lucide-react"
 
-import { KIND_META, KindIcon } from "@/components/tickets/ticket-meta"
+import {
+  DueDateLabel,
+  KIND_META,
+  KindIcon,
+  PriorityLabel,
+  ProgressRing,
+} from "@/components/tickets/ticket-meta"
+import { ticketExcerpt } from "@/lib/tickets/excerpt"
 import type { TicketDTO } from "@/lib/tickets/types"
 import { cn } from "@/lib/utils"
 
 export const ticketCardClass =
-  "group/card relative rounded-[10px] bg-card px-3 py-2.5 text-left shadow-[0_1px_2px_oklch(0_0_0/0.04)] ring-1 ring-black/[0.05] outline-none transition-[box-shadow,opacity] duration-150 hover:ring-black/[0.1] focus-visible:ring-2 focus-visible:ring-ring/50 dark:shadow-[inset_0_1px_0_oklch(1_0_0/0.07)] dark:ring-white/10 dark:hover:ring-white/[0.16]"
+  "group/card relative rounded-[12px] bg-card p-3.5 text-left ring-1 ring-black/[0.06] shadow-[0_1px_2px_oklch(0_0_0/0.04),0_4px_14px_oklch(0_0_0/0.035)] outline-none transition-[box-shadow,opacity] duration-150 ease-out hover:ring-black/[0.1] hover:shadow-[0_1px_2px_oklch(0_0_0/0.05),0_8px_20px_oklch(0_0_0/0.06)] focus-visible:ring-2 focus-visible:ring-ring/60 dark:shadow-[inset_0_1px_0_oklch(1_0_0/0.07)] dark:ring-white/10 dark:hover:ring-white/[0.16]"
 
 export const ticketOverlayClass =
-  "scale-[1.02] cursor-grabbing shadow-[0_8px_24px_oklch(0_0_0/0.12)] ring-black/[0.08] motion-reduce:scale-100 dark:shadow-[0_8px_24px_oklch(0_0_0/0.45)]"
+  "cursor-grabbing rotate-[1.5deg] scale-[1.02] ring-black/[0.08] shadow-[0_14px_32px_oklch(0_0_0/0.14)] motion-reduce:rotate-0 motion-reduce:scale-100 dark:shadow-[0_14px_32px_oklch(0_0_0/0.5)]"
+
+function plural(count: number, one: string, many: string) {
+  return `${count} ${count === 1 ? one : many}`
+}
 
 type TicketCardProps = ComponentProps<"div"> & {
   ticket: TicketDTO
-  /** New-card highlight (spec section 6); the caller times it and scrolls. */
+  /** New-card highlight; the caller times it and scrolls. */
   highlighted?: boolean
 }
 
-/** The ticket card. Callers supply role, tabIndex and handlers. */
+/**
+ * The ticket card (board redesign spec section 7), used by the desktop
+ * Board and the phone Board. Callers supply role, tabIndex and handlers.
+ */
 export function TicketCard({
   ticket,
   highlighted = false,
   className,
   ...props
 }: TicketCardProps) {
-  const done = ticket.status === "done"
+  const excerpt = ticketExcerpt(ticket)
   const progress =
     ticket.kind === "milestone" && ticket.progress && ticket.progress.total > 0
       ? ticket.progress
       : null
-  const showFooter = Boolean(ticket.milestone) || progress !== null
+  const showMilestone = ticket.milestone !== null && ticket.kind !== "milestone"
+  const hasCounts = ticket.child_count > 0 || ticket.note_count > 0
+  const showMeta = ticket.priority !== null || ticket.due_date !== null || hasCounts
 
   return (
     <div
       data-ticket-id={ticket.key}
       className={cn(
         ticketCardClass,
-        highlighted && "ring-foreground/20 dark:ring-foreground/20",
+        highlighted && "ring-2 ring-foreground/20 dark:ring-foreground/20",
         className
       )}
       {...props}
     >
-      <div className="flex items-center gap-1.5">
+      <p
+        className={cn(
+          "line-clamp-2 text-[15px] leading-snug font-bold tracking-[-0.015em] break-words text-foreground"
+        )}
+      >
+        {ticket.title}
+      </p>
+      {excerpt ? (
+        <p className="mt-1 line-clamp-2 text-[12.5px] leading-[1.45] break-words text-muted-foreground">
+          {excerpt}
+        </p>
+      ) : null}
+
+      <div className="mt-3 flex h-5 min-w-0 items-center gap-2">
         <KindIcon kind={ticket.kind} />
         <span className="sr-only">{KIND_META[ticket.kind].label}</span>
-        <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+        <span className="shrink-0 font-mono text-[11.5px] text-muted-foreground tabular-nums">
           {ticket.key}
         </span>
+        {showMilestone ? (
+          <span className="max-w-[7rem] truncate rounded-full bg-foreground/[0.06] px-1.5 py-0.5 text-[10.5px] font-medium text-muted-foreground">
+            {ticket.milestone}
+          </span>
+        ) : null}
         {ticket.pr_url ? (
-          <span className="ml-auto flex">
+          <span className="flex shrink-0">
             <GitPullRequest
               aria-hidden="true"
               className="size-3.5 text-muted-foreground"
@@ -60,45 +94,44 @@ export function TicketCard({
             <span className="sr-only">Has pull request</span>
           </span>
         ) : null}
+        {progress ? (
+          <ProgressRing
+            done={progress.done}
+            total={progress.total}
+            className="ml-auto"
+          />
+        ) : null}
       </div>
-      <p
-        className={cn(
-          "mt-1 line-clamp-3 text-[13.5px] leading-snug font-medium tracking-[-0.015em] break-words",
-          done ? "text-muted-foreground" : "text-foreground"
-        )}
-      >
-        {ticket.title}
-      </p>
-      {showFooter ? (
-        <div className="mt-2 flex items-center gap-2">
-          {ticket.milestone ? (
-            <span className="max-w-[8rem] truncate rounded-full bg-foreground/[0.06] px-1.5 py-0.5 text-[10.5px] font-medium text-muted-foreground">
-              {ticket.milestone}
+
+      {showMeta ? (
+        <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px]">
+          <PriorityLabel priority={ticket.priority} />
+          {ticket.priority && ticket.due_date ? (
+            <span aria-hidden="true" className="text-muted-foreground/60">
+              ·
             </span>
           ) : null}
-          {progress ? (
-            <span className="ml-auto flex items-center gap-1.5">
-              <span
-                role="progressbar"
-                aria-label={`${progress.done} of ${progress.total} children done`}
-                aria-valuemin={0}
-                aria-valuemax={progress.total}
-                aria-valuenow={progress.done}
-                className="relative h-1 w-12 overflow-hidden rounded-full bg-foreground/[0.08] dark:bg-foreground/12"
-              >
-                <span
-                  className="block h-full rounded-full bg-foreground/70"
-                  style={{
-                    width: `${Math.min(100, (progress.done / progress.total) * 100)}%`,
-                  }}
-                />
-              </span>
-              <span
-                aria-hidden="true"
-                className="text-[11px] text-muted-foreground tabular-nums"
-              >
-                {progress.done}/{progress.total}
-              </span>
+          <DueDateLabel dueDate={ticket.due_date} status={ticket.status} />
+          {hasCounts ? (
+            <span className="ml-auto flex items-center gap-2.5 text-muted-foreground tabular-nums">
+              {ticket.child_count > 0 ? (
+                <span className="inline-flex items-center gap-1">
+                  <ListTree aria-hidden="true" className="size-3.5" />
+                  <span aria-hidden="true">{ticket.child_count}</span>
+                  <span className="sr-only">
+                    {plural(ticket.child_count, "child ticket", "child tickets")}
+                  </span>
+                </span>
+              ) : null}
+              {ticket.note_count > 0 ? (
+                <span className="inline-flex items-center gap-1">
+                  <MessageSquare aria-hidden="true" className="size-3.5" />
+                  <span aria-hidden="true">{ticket.note_count}</span>
+                  <span className="sr-only">
+                    {plural(ticket.note_count, "note", "notes")}
+                  </span>
+                </span>
+              ) : null}
             </span>
           ) : null}
         </div>
@@ -138,7 +171,7 @@ export function SortableTicketCard({
         {...listeners}
         tabIndex={0}
         style={{ transform: CSS.Translate.toString(transform), transition }}
-        className={cn("touch-manipulation", isDragging && "opacity-40")}
+        className={cn("cursor-grab touch-manipulation", isDragging && "opacity-40")}
         onClick={() => onOpen?.(ticket)}
         onKeyDown={(event) => {
           listeners?.onKeyDown?.(event)

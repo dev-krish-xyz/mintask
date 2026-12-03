@@ -8,33 +8,30 @@ import { NewProjectDialog } from "@/components/tickets/new-project-dialog"
 import { NewTicketDialog } from "@/components/tickets/new-ticket-dialog"
 import { ProjectSwitcher } from "@/components/tickets/project-switcher"
 import { TicketDetailSheet } from "@/components/tickets/ticket-detail-sheet"
+import { focusFiltersButton } from "@/components/tickets/ticket-states"
 import { TicketsDesktop } from "@/components/tickets/tickets-desktop"
 import { TicketsPhone } from "@/components/tickets/tickets-phone"
-import { BOARD_STATUSES } from "@/components/tickets/ticket-meta"
 import type {
   TicketsP2Callbacks,
   TicketsPhase,
   TicketsViewProps,
 } from "@/components/tickets/tickets-view"
+import { useTicketFilters } from "@/components/tickets/use-ticket-filters"
 import {
   NO_MILESTONE,
   useTicketParams,
 } from "@/components/tickets/use-ticket-params"
 import { useMobileLayout } from "@/hooks/use-mobile-layout"
-import {
-  compareBoardOrder,
-  useProjectTickets,
-  useTicketProjects,
-} from "@/hooks/use-tickets"
-import type { TicketKind, TicketStatus } from "@/lib/tickets/status"
+import { useProjectTickets, useTicketProjects } from "@/hooks/use-tickets"
+import { defaultNewTicketStatus } from "@/lib/tickets/filters"
+import type { TicketStatus } from "@/lib/tickets/status"
 import type { ProjectDTO, TicketDTO } from "@/lib/tickets/types"
 
 const LAST_PROJECT_KEY = "mintask:tickets:last-project"
-const SEARCH_DEBOUNCE_MS = 150
 /** New-card ring (spec section 6). */
 const HIGHLIGHT_MS = 1200
-/** Frames to wait for a new card to render (a phone tab switch is async). */
-const HIGHLIGHT_FIND_FRAMES = 30
+/** How long to look for a new card to render (URL update, phone tab switch). */
+const HIGHLIGHT_FIND_MS = 3000
 
 function readLastProject() {
   if (typeof window === "undefined") return null
@@ -43,25 +40,6 @@ function readLastProject() {
   } catch {
     return null
   }
-}
-
-function matchesFilters(
-  ticket: TicketDTO,
-  milestone: string | null,
-  kinds: TicketKind[],
-  query: string
-) {
-  if (milestone === NO_MILESTONE && ticket.milestone !== null) return false
-  if (milestone && milestone !== NO_MILESTONE && ticket.milestone !== milestone) {
-    return false
-  }
-  if (kinds.length > 0 && !kinds.includes(ticket.kind)) return false
-  if (query) {
-    const key = ticket.key.toLowerCase()
-    const title = ticket.title.toLowerCase()
-    if (!key.includes(query) && !title.includes(query)) return false
-  }
-  return true
 }
 
 /**
@@ -95,59 +73,14 @@ export function TicketsApp() {
   }, [activeProject])
 
   const ticketsState = useProjectTickets(activeProject?.key ?? null)
-  const { tickets, move, applyTicket, removeTicket } = ticketsState
+  const { tickets, move, applyTicket, removeTicket, adjustNoteCount } =
+    ticketsState
 
-  // Search: typed value filters at once; the URL catches up after 150ms.
-  const [query, setQuery] = useState(params.q)
-  // Browser Back and Forward change `q` from outside; follow the URL then.
-  useEffect(() => {
-    function onPopState() {
-      setQuery(new URLSearchParams(window.location.search).get("q") ?? "")
-    }
-    window.addEventListener("popstate", onPopState)
-    return () => window.removeEventListener("popstate", onPopState)
-  }, [])
-  useEffect(() => {
-    if (query === params.q) return
-    const timer = window.setTimeout(
-      () => setParams({ q: query.trim() ? query : null }),
-      SEARCH_DEBOUNCE_MS
-    )
-    return () => window.clearTimeout(timer)
-  }, [query, params.q, setParams])
+  const filters = useTicketFilters(params, setParams, tickets)
+  const { lane, counts, setQuery } = filters
+  const { milestone } = params
 
-  const [searchOpen, setSearchOpen] = useState(() => params.q !== "")
   const searchRef = useRef<HTMLInputElement>(null)
-
-  const { milestone, kinds } = params
-  const normalizedQuery = query.trim().toLowerCase()
-  const filtersActive =
-    milestone !== null || kinds.length > 0 || normalizedQuery !== ""
-
-  const lanes = useMemo(() => {
-    const grouped = Object.fromEntries(
-      BOARD_STATUSES.map((status) => [status, [] as TicketDTO[]])
-    ) as Record<TicketStatus, TicketDTO[]>
-    for (const ticket of tickets) {
-      if (matchesFilters(ticket, milestone, kinds, normalizedQuery)) {
-        grouped[ticket.status].push(ticket)
-      }
-    }
-    for (const status of BOARD_STATUSES) grouped[status].sort(compareBoardOrder)
-    return grouped
-  }, [tickets, milestone, kinds, normalizedQuery])
-
-  const milestones = useMemo(
-    () =>
-      [
-        ...new Set(
-          tickets
-            .map((ticket) => ticket.milestone)
-            .filter((value): value is string => Boolean(value))
-        ),
-      ].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
-    [tickets]
-  )
 
   const phase: TicketsPhase =
     projectsState.status === "loading"
@@ -158,7 +91,6 @@ export function TicketsApp() {
           ? "no-projects"
           : ticketsState.status
 
-  const openCount = tickets.filter((ticket) => ticket.status !== "done").length
   const title =
     projectsState.status === "loading"
       ? null
@@ -167,30 +99,12 @@ export function TicketsApp() {
     phase === "no-projects"
       ? "No projects yet."
       : phase === "ready"
-        ? `Tickets · ${openCount} open`
+        ? counts.overdue > 0
+          ? `${counts.open} open · ${counts.overdue} overdue`
+          : `${counts.open} open`
         : phase === "error"
           ? null
           : "Tickets"
-
-  const onClearFilters = useCallback(() => {
-    setQuery("")
-    setParams({ milestone: null, kind: null, q: null })
-  }, [setParams])
-
-  const onToggleKind = useCallback(
-    (kind: TicketKind) => {
-      const next = kinds.includes(kind)
-        ? kinds.filter((item) => item !== kind)
-        : [...kinds, kind]
-      setParams({ kind: next.length > 0 ? next.join(",") : null })
-    },
-    [kinds, setParams]
-  )
-
-  const onMilestoneChange = useCallback(
-    (value: string | null) => setParams({ milestone: value }),
-    [setParams]
-  )
 
   const [moveError, setMoveError] = useState<string | null>(null)
   const onDismissMoveError = useCallback(() => setMoveError(null), [])
@@ -256,45 +170,87 @@ export function TicketsApp() {
     null
   )
 
+  // A new ticket the filters hide, so the board can say where it went.
+  const [createdHidden, setCreatedHidden] = useState<{
+    id: string
+    key: string
+    status: TicketStatus
+  } | null>(null)
+  const onDismissCreatedHidden = useCallback(() => setCreatedHidden(null), [])
+
   const projectKey = activeProject?.key ?? null
+  // Only the phone Board shows one lane at a time; List and Table show all.
+  const phoneBoard = isPhone && params.view === "board"
+  const { visibleStatuses } = filters.viewProps
   const onNewTicket = useCallback(
     (status?: TicketStatus) => {
       if (!projectKey) return
       setNewTicket((previous) => ({
         open: true,
         session: previous.session + 1,
-        status: status ?? "todo",
+        status:
+          status ??
+          defaultNewTicketStatus(visibleStatuses, phoneBoard ? lane : null),
       }))
     },
-    [projectKey]
+    [projectKey, visibleStatuses, phoneBoard, lane]
   )
   const onNewTicketOpenChange = useCallback((open: boolean) => {
     setNewTicket((previous) => ({ ...previous, open }))
   }, [])
 
-  const phoneStatus = params.status
+  const { matchesFilters, clearFilters } = filters
   const onTicketCreated = useCallback(
     (ticket: TicketDTO, openAfter: boolean) => {
       applyTicket(ticket)
       setNewTicket((previous) => ({ ...previous, open: false }))
-      const statusPatch =
-        isPhone && ticket.status !== phoneStatus ? { status: ticket.status } : {}
+      const visible = matchesFilters(ticket)
+      setCreatedHidden(
+        visible ? null : { id: ticket.id, key: ticket.key, status: ticket.status }
+      )
+      const switchLane = visible && phoneBoard && ticket.status !== lane
+      const lanePatch = switchLane ? { lane: ticket.status } : {}
       if (openAfter) {
         pushedTicketRef.current = true
-        setParams({ ...statusPatch, ticket: ticket.key }, { push: true })
+        setParams({ ...lanePatch, ticket: ticket.key }, { push: true })
         return
       }
-      if (isPhone && ticket.status !== phoneStatus) setParams(statusPatch)
-      setHighlight({ id: ticket.id, key: ticket.key })
+      if (switchLane) setParams(lanePatch)
+      if (visible) setHighlight({ id: ticket.id, key: ticket.key })
     },
-    [applyTicket, isPhone, phoneStatus, setParams]
+    [applyTicket, matchesFilters, phoneBoard, lane, setParams]
   )
 
-  // Ring the new card for 1.2s, focus it and bring it into view.
+  // The note shows only while that ticket is in this project's loaded list
+  // and the current filters still hide it, so clearing or changing filters,
+  // or switching project, takes it down.
+  const createdHiddenTicket = createdHidden
+    ? tickets.find((ticket) => ticket.id === createdHidden.id)
+    : undefined
+  const createdHiddenShown =
+    createdHiddenTicket && !matchesFilters(createdHiddenTicket)
+      ? createdHiddenTicket
+      : null
+  // Once the filters show the ticket, the note is done for good: drop it so a
+  // later filter change cannot bring back a note about an old ticket.
+  // (Adjusting state during render, as React recommends over an effect.)
+  if (createdHiddenTicket && !createdHiddenShown) setCreatedHidden(null)
+
+  // "Clear filters" on the hidden-ticket note: show everything, then ring it.
+  const onShowCreatedHidden = useCallback(() => {
+    if (!createdHiddenShown) return
+    clearFilters(phoneBoard ? { lane: createdHiddenShown.status } : {})
+    setHighlight({ id: createdHiddenShown.id, key: createdHiddenShown.key })
+    setCreatedHidden(null)
+  }, [createdHiddenShown, clearFilters, phoneBoard])
+
+  // Find the new card (it may need a URL update or a phone tab switch to
+  // render), then focus it, bring it into view and ring it for 1.2s.
   useEffect(() => {
     if (!highlight) return
     let frame = 0
-    let tries = 0
+    let timer = 0
+    const deadline = performance.now() + HIGHLIGHT_FIND_MS
     const find = () => {
       const card = document.querySelector<HTMLElement>(
         `[data-ticket-id="${CSS.escape(highlight.key)}"]`
@@ -302,12 +258,16 @@ export function TicketsApp() {
       if (card) {
         card.focus({ preventScroll: true })
         card.scrollIntoView({ block: "nearest" })
-      } else if (tries++ < HIGHLIGHT_FIND_FRAMES) {
+        timer = window.setTimeout(() => setHighlight(null), HIGHLIGHT_MS)
+      } else if (performance.now() < deadline) {
         frame = window.requestAnimationFrame(find)
+      } else {
+        setHighlight(null)
+        // "Clear filters" unmounted the focused note; do not strand focus.
+        if (document.activeElement === document.body) focusFiltersButton()
       }
     }
     frame = window.requestAnimationFrame(find)
-    const timer = window.setTimeout(() => setHighlight(null), HIGHLIGHT_MS)
     return () => {
       window.cancelAnimationFrame(frame)
       window.clearTimeout(timer)
@@ -326,9 +286,18 @@ export function TicketsApp() {
   const onSelectProject = useCallback(
     (key: string) => {
       setQuery("")
-      setParams({ project: key, milestone: null, kind: null, q: null, ticket: null })
+      setCreatedHidden(null)
+      setParams({
+        project: key,
+        status: null,
+        priority: null,
+        milestone: null,
+        kind: null,
+        q: null,
+        ticket: null,
+      })
     },
-    [setParams]
+    [setParams, setQuery]
   )
 
   const [newProject, setNewProject] = useState({ open: false, session: 0 })
@@ -395,7 +364,6 @@ export function TicketsApp() {
       if (event.key === "/") {
         if (phase !== "ready") return
         event.preventDefault()
-        if (isPhone) setSearchOpen(true)
         searchRef.current?.focus()
         return
       }
@@ -407,7 +375,7 @@ export function TicketsApp() {
 
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [isPhone, onNewTicket, phase])
+  }, [onNewTicket, phase])
 
   const view: TicketsViewProps = {
     ...p2,
@@ -416,18 +384,12 @@ export function TicketsApp() {
     title,
     subtitle,
     projectEmpty: phase === "ready" && tickets.length === 0,
-    lanes,
-    milestones,
-    milestone,
-    kinds,
-    query,
-    filtersActive,
+    ...filters.viewProps,
     searchRef,
-    onQueryChange: setQuery,
-    onMilestoneChange,
-    onToggleKind,
-    onClearFilters,
     highlightId: highlight?.id ?? null,
+    createdHiddenKey: createdHiddenShown?.key ?? null,
+    onDismissCreatedHidden,
+    onShowCreatedHidden,
   }
 
   const initialMilestone =
@@ -444,10 +406,11 @@ export function TicketsApp() {
         onClose={onCloseTicket}
         onTicketSaved={applyTicket}
         onTicketDeleted={onTicketDeleted}
+        onNoteCountChange={adjustNoteCount}
       />
       {projectKey ? (
         <NewTicketDialog
-          key={newTicket.session}
+          key={`ticket-${newTicket.session}`}
           open={newTicket.open}
           onOpenChange={onNewTicketOpenChange}
           projectKey={projectKey}
@@ -459,7 +422,7 @@ export function TicketsApp() {
         />
       ) : null}
       <NewProjectDialog
-        key={newProject.session}
+        key={`project-${newProject.session}`}
         open={newProject.open}
         onOpenChange={onNewProjectOpenChange}
         onCreated={onProjectCreated}
@@ -473,10 +436,8 @@ export function TicketsApp() {
       <>
         <TicketsPhone
           {...view}
-          status={params.status}
-          onStatusChange={(status) => setParams({ status })}
-          searchOpen={searchOpen}
-          onSearchOpenChange={setSearchOpen}
+          lane={lane}
+          onLaneChange={(next) => setParams({ lane: next })}
         />
         {sheet}
       </>

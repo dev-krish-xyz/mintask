@@ -177,6 +177,39 @@ describe.concurrent("import", () => {
     })
   })
 
+  it("sets priority and due_date on create, updates them when they differ, leaves them alone when absent", async () => {
+    const key = await newProject()
+    const first = await api.importTickets({
+      project: key,
+      tickets: [
+        { ref: "P", title: "prio", priority: "High", due_date: "2026-12-31" },
+        { ref: "Q", title: "plain" },
+      ],
+    })
+    expect(first.status).toBe(200)
+    expect((await api.getTicket(`${key}:P`)).json.ticket).toMatchObject({ priority: "high", due_date: "2026-12-31" })
+    expect((await api.getTicket(`${key}:Q`)).json.ticket).toMatchObject({ priority: null, due_date: null })
+
+    const same = await api.importTickets({
+      project: key,
+      tickets: [{ ref: "P", title: "prio", priority: "high", due_date: "2026-12-31" }, { ref: "Q", title: "plain" }],
+    })
+    expect(same.json.unchanged).toBe(2)
+
+    const absent = await api.importTickets({ project: key, tickets: [{ ref: "P", title: "prio" }] })
+    expect(absent.json.unchanged).toBe(1)
+
+    const changed = await api.importTickets({
+      project: key,
+      tickets: [{ ref: "P", title: "prio", priority: null, due_date: "2027-01-15" }],
+    })
+    expect(changed.json.updated).toBe(1)
+    expect((await api.getTicket(`${key}:P`)).json.ticket).toMatchObject({ priority: null, due_date: "2027-01-15" })
+
+    const bad = await api.importTickets({ project: key, tickets: [{ ref: "R", title: "r", due_date: "2026-02-30" }] })
+    expectError(bad.res, bad.json, 422, "validation_failed")
+  })
+
   it("new tickets default kind to task and status to backlog", async () => {
     const key = await newProject()
     await api.importTickets({ project: key, tickets: [{ ref: "D", title: "defaults" }] })

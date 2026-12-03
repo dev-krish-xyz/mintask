@@ -11,7 +11,8 @@ import { apiKeys } from "@/db/schema"
 
 import { cleanupUsers, createTestUser, type TestUser } from "../api/helpers"
 
-const SERVER = "http://localhost:3100"
+// Override with MT_TEST_SERVER when a dev server already runs on another port.
+const SERVER = process.env.MT_TEST_SERVER ?? "http://localhost:3100"
 const BIN = path.resolve(__dirname, "../../bin/mt.mjs")
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "mt-cli-home-"))
 
@@ -125,9 +126,11 @@ describe("mt cli", () => {
       "--parent", "M0", "--brief", "briefs/M0-2.md", "--body", "Short markdown.", "--status", "todo",
     ])
     expect(b).toMatch(new RegExp(`^${projectKey}-2 +todo +M0 +M0-2 +db roles\\n$`))
-    const c = await ok(["add", "plain task", "--project", projectKey])
+    const c = await ok(["add", "plain task", "--project", projectKey, "--priority", "Low", "--due", "2026-06-01"])
     expect(c).toMatch(new RegExp(`^${projectKey}-3 +backlog +- +- +plain task\\n$`))
     expectFail(await mt(["add", "no project"]), /.+/)
+    expectFail(await mt(["add", "x", "--project", projectKey, "--priority", "urgent"]), /unknown priority/)
+    expectFail(await mt(["add", "x", "--project", projectKey, "--due", "2026-02-30"]), /invalid due date/)
   })
 
   it("show works by number and by KEY:ref", async () => {
@@ -139,6 +142,11 @@ describe("mt cli", () => {
     expect(byNum).toMatch(new RegExp(`^parent +${projectKey}-1 +Foundation$`, "m"))
     expect(byNum).toMatch(/^brief +briefs\/M0-2\.md$/m)
     expect(byNum).toContain("Short markdown.")
+    expect(byNum).toMatch(/^priority +-$/m)
+    expect(byNum).toMatch(/^due +-$/m)
+    const dated = await ok(["show", `${projectKey}-3`])
+    expect(dated).toMatch(/^priority +low$/m)
+    expect(dated).toMatch(/^due +2026-06-01$/m)
     const parent = await ok(["show", `${projectKey}-1`])
     expect(parent).toContain("children (1):")
     expect(parent).toMatch(new RegExp(`${projectKey}-2 +todo +M0 +M0-2 +db roles`))
@@ -153,6 +161,7 @@ describe("mt cli", () => {
     expect(ids(await ok([...p, "--milestone", "M0"])).sort()).toEqual([`${projectKey}-1`, `${projectKey}-2`])
     expect(ids(await ok([...p, "--kind", "task"]))).toEqual([`${projectKey}-3`])
     expect(ids(await ok([...p, "--q", "roles"]))).toEqual([`${projectKey}-2`])
+    expect(ids(await ok([...p, "--priority", "low,high"]))).toEqual([`${projectKey}-3`])
     expect(ids(await ok([...p, "--mine-open"]))).toEqual([`${projectKey}-2`])
     expect(await ok([...p, "--q", "zzz-no-match"])).toBe("no tickets\n")
     expectFail(await mt(["list", "--mine-open", "--status", "todo"]), /mine-open/)
@@ -175,6 +184,15 @@ describe("mt cli", () => {
     expect(shown).toMatch(/^pr +-$/m)
     expect(shown).toMatch(/^brief +-$/m)
     expect(shown).toMatch(/^milestone +-$/m)
+    await ok(["edit", t, "--priority", "high", "--due", "2026-12-31"])
+    const dated = await ok(["show", t])
+    expect(dated).toMatch(/^priority +high$/m)
+    expect(dated).toMatch(/^due +2026-12-31$/m)
+    await ok(["edit", t, "--priority", "", "--due", ""])
+    const cleared = await ok(["show", t])
+    expect(cleared).toMatch(/^priority +-$/m)
+    expect(cleared).toMatch(/^due +-$/m)
+    expectFail(await mt(["edit", t, "--due", "2026-13-01"]), /invalid due date/)
     expectFail(await mt(["edit", t]), /nothing to change/)
   })
 

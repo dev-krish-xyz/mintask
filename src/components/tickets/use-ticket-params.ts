@@ -1,57 +1,85 @@
 "use client"
 
 import { useCallback, useMemo } from "react"
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import { usePathname, useSearchParams } from "next/navigation"
 
+import { TICKET_VIEWS, type TicketsView } from "@/components/tickets/tickets-view"
+import {
+  parseListParam,
+  parseSortParam,
+  PRIORITY_FILTERS,
+  type PriorityFilter,
+  type TicketSort,
+} from "@/lib/tickets/filters"
 import {
   isTicketStatus,
   TICKET_KINDS,
+  TICKET_STATUSES,
   type TicketKind,
   type TicketStatus,
 } from "@/lib/tickets/status"
 
-/** `milestone=none` filters to tickets without a milestone. */
-export const NO_MILESTONE = "none"
+export { NO_MILESTONE, NO_PRIORITY } from "@/lib/tickets/filters"
 
 export type TicketParams = {
   project: string | null
+  /** Missing or unknown means `board`. */
+  view: TicketsView
+  /** Status filter, board order; empty means all statuses. */
+  statuses: TicketStatus[]
+  /** Priority filter, `PRIORITY_FILTERS` order; empty means all. */
+  priorities: PriorityFilter[]
   milestone: string | null
   kinds: TicketKind[]
   q: string
   ticket: string | null
-  /** Phone only: the selected status tab. */
-  status: TicketStatus
+  /** Phone Board only: the selected lane tab. */
+  lane: TicketStatus
+  /** Table only; null means board order. */
+  sort: TicketSort | null
 }
 
 export type TicketParamsPatch = Partial<
-  Record<"project" | "milestone" | "kind" | "q" | "ticket" | "status", string | null>
+  Record<
+    | "project"
+    | "view"
+    | "status"
+    | "priority"
+    | "milestone"
+    | "kind"
+    | "q"
+    | "ticket"
+    | "lane"
+    | "sort",
+    string | null
+  >
 >
 
 /**
- * Board state in the URL (spec section 2). Must render inside Suspense
- * because it reads `useSearchParams`. Writes use `router.replace` unless
- * `push` is asked for, which only opening a ticket does.
+ * Board state in the URL (board redesign spec section 2). Must render inside
+ * Suspense because it reads `useSearchParams`. Writes replace the history
+ * entry unless `push` is asked for, which only opening a ticket does.
  */
 export function useTicketParams() {
   const searchParams = useSearchParams()
-  const router = useRouter()
   const pathname = usePathname()
 
   const params = useMemo<TicketParams>(() => {
-    const kinds = (searchParams.get("kind") ?? "")
-      .split(",")
-      .map((part) => part.trim())
-      .filter((part): part is TicketKind =>
-        (TICKET_KINDS as readonly string[]).includes(part)
-      )
-    const status = searchParams.get("status")
+    const view = searchParams.get("view")
+    const lane = searchParams.get("lane")
     return {
       project: searchParams.get("project")?.trim().toUpperCase() || null,
+      view: (TICKET_VIEWS as readonly string[]).includes(view ?? "")
+        ? (view as TicketsView)
+        : "board",
+      statuses: parseListParam(searchParams.get("status"), TICKET_STATUSES),
+      priorities: parseListParam(searchParams.get("priority"), PRIORITY_FILTERS),
       milestone: searchParams.get("milestone")?.trim() || null,
-      kinds: TICKET_KINDS.filter((kind) => kinds.includes(kind)),
+      kinds: parseListParam(searchParams.get("kind"), TICKET_KINDS),
       q: searchParams.get("q") ?? "",
       ticket: searchParams.get("ticket")?.trim() || null,
-      status: isTicketStatus(status) ? status : "in_progress",
+      lane: isTicketStatus(lane) ? lane : "in_progress",
+      sort: parseSortParam(searchParams.get("sort")),
     }
   }, [searchParams])
 
@@ -68,10 +96,17 @@ export function useTicketParams() {
       }
       const query = next.toString()
       const href = query ? `${pathname}?${query}` : pathname
-      if (options.push) router.push(href, { scroll: false })
-      else router.replace(href, { scroll: false })
+      // The page never reads these params on the server (tickets and the
+      // detail sheet load on the client), so every write skips the router's
+      // server round trip. Next integrates the native History API with
+      // `useSearchParams` (docs/01-app/01-getting-started/
+      // 04-linking-and-navigating.md, "Native History API"). Going through
+      // the router would also let a debounced search write discard a pending
+      // project switch or ticket open.
+      if (options.push) window.history.pushState(null, "", href)
+      else window.history.replaceState(null, "", href)
     },
-    [pathname, router]
+    [pathname]
   )
 
   return { params, setParams }

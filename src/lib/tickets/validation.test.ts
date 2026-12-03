@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import {
   importSchema,
+  isCalendarDate,
   noteCreateSchema,
   projectCreateSchema,
   ticketCreateSchema,
@@ -96,6 +97,87 @@ describe("ticketPatchSchema", () => {
     expect(ticketPatchSchema.safeParse({ sort_order: -1 }).success).toBe(false)
     expect(ticketPatchSchema.safeParse({ sort_order: 1.5 }).success).toBe(false)
     expect(ticketPatchSchema.safeParse({ sort_order: 0 }).success).toBe(true)
+  })
+})
+
+describe("isCalendarDate", () => {
+  it.each(["2026-12-31", "2028-02-29", "2026-01-01"])("accepts %j", (value) => {
+    expect(isCalendarDate(value)).toBe(true)
+  })
+
+  it.each([
+    "2026-02-30",
+    "2027-02-29",
+    "2026-13-01",
+    "2026-00-10",
+    "2026-04-31",
+    "0000-01-01",
+    "2026-1-5",
+    "2026/01/05",
+    "2026-01-05T00:00:00Z",
+    "",
+  ])("rejects %j", (value) => {
+    expect(isCalendarDate(value)).toBe(false)
+  })
+})
+
+describe("priority and due_date", () => {
+  const base = { project: "CB", title: "x" }
+
+  it("are absent by default on create", () => {
+    const out = ticketCreateSchema.parse(base)
+    expect(out.priority).toBeUndefined()
+    expect(out.due_date).toBeUndefined()
+  })
+
+  it("normalise priority spelling and keep a valid date", () => {
+    const out = ticketCreateSchema.parse({ ...base, priority: " High ", due_date: "2026-12-31" })
+    expect(out.priority).toBe("high")
+    expect(out.due_date).toBe("2026-12-31")
+  })
+
+  it("reject an unknown priority and a date that is not on the calendar", () => {
+    expect(ticketCreateSchema.safeParse({ ...base, priority: "urgent" }).success).toBe(false)
+    expect(ticketCreateSchema.safeParse({ ...base, due_date: "2026-02-30" }).success).toBe(false)
+    expect(ticketCreateSchema.safeParse({ ...base, due_date: "31/12/2026" }).success).toBe(false)
+    expect(ticketCreateSchema.safeParse({ ...base, due_date: 20261231 }).success).toBe(false)
+    expect(ticketPatchSchema.safeParse({ priority: 3 }).success).toBe(false)
+    expect(ticketPatchSchema.safeParse({ due_date: "2026-02-30" }).success).toBe(false)
+  })
+
+  it("null and empty string clear both in a patch; absent stays undefined", () => {
+    expect(ticketPatchSchema.parse({ priority: null, due_date: null })).toMatchObject({
+      priority: null,
+      due_date: null,
+    })
+    expect(ticketPatchSchema.parse({ priority: "", due_date: " " })).toMatchObject({
+      priority: null,
+      due_date: null,
+    })
+    const out = ticketPatchSchema.parse({ title: "t" })
+    expect(out.priority).toBeUndefined()
+    expect(out.due_date).toBeUndefined()
+  })
+
+  it("are optional import fields", () => {
+    const out = importSchema.parse({
+      project: "CB",
+      tickets: [
+        { ref: "A", title: "a", priority: "Low", due_date: "2026-06-01" },
+        { ref: "B", title: "b" },
+      ],
+    })
+    expect(out.tickets[0]).toMatchObject({ priority: "low", due_date: "2026-06-01" })
+    expect(out.tickets[1].priority).toBeUndefined()
+    expect(
+      importSchema.safeParse({ project: "CB", tickets: [{ ref: "A", title: "a", due_date: "2026-02-30" }] })
+        .success
+    ).toBe(false)
+  })
+
+  it("priority is a csv filter on the list query", () => {
+    expect(ticketListQuerySchema.parse({ priority: "high, Medium" }).priority).toEqual(["high", "medium"])
+    expect(ticketListQuerySchema.safeParse({ priority: "high,urgent" }).success).toBe(false)
   })
 })
 

@@ -35,19 +35,22 @@ export function ProjectSwitcher({
   onNewProject,
 }: ProjectSwitcherProps) {
   return (
+    // The pull-left sits on the h1, not the button: a negative margin inside
+    // the h1 shrinks its fit-content width below the button's and truncates
+    // the title even with room to spare.
     <h1
       className={cn(
-        "min-w-0 font-semibold text-foreground",
+        "-ml-1.5 min-w-0 text-foreground",
         isPhone
-          ? "text-[17px] tracking-[-0.03em]"
-          : "text-[22px] tracking-[-0.035em]"
+          ? "text-[20px] font-bold tracking-[-0.035em]"
+          : "text-[26px] leading-[1.15] font-bold tracking-[-0.04em]"
       )}
     >
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            className="-ml-1.5 inline-flex max-w-full items-center gap-1 rounded-lg px-1.5 outline-none transition-colors duration-150 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 aria-expanded:bg-muted"
+            className="inline-flex max-w-full items-center gap-1 rounded-lg px-1.5 outline-none transition-colors duration-150 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 aria-expanded:bg-muted"
           >
             <span className="truncate">{title}</span>
             <ChevronDown
