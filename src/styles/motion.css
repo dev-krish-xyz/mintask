@@ -1,6 +1,5 @@
 /*
  * mintask motion tokens, keyframes and view transition rules.
- * Spec: docs/design/motion-spec.md (sections 1 and 3).
  *
  * Plain CSS on purpose (no @theme, no @apply), so it does not depend on being
  * processed as a Tailwind entry. Classes live in `@layer components` so

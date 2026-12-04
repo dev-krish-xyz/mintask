@@ -2,7 +2,6 @@ import { flushSync } from "react-dom"
 
 /**
  * Motion helpers shared by the home and tickets surfaces.
- * Spec: docs/design/motion-spec.md, section 3.2.
  */
 
 export const EASE_OUT = "cubic-bezier(0.23, 1, 0.32, 1)"

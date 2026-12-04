@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { EASE_IN_OUT, EASE_OUT, isKeyboardIntent, prefersReducedMotion } from "@/lib/motion"
 
 /**
- * Motion hooks. Spec: docs/design/motion-spec.md, section 3.4.
+ * Motion hooks.
  * Pure helpers are exported for unit tests.
  */
 
