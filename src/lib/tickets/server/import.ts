@@ -139,12 +139,13 @@ function sortCounters(rows: TicketRow[]) {
  * Imports tickets into a project by ref. New refs are created (status from
  * the payload, default backlog; kind default task); existing refs get only
  * the provided fields that differ, never the status. Re-running the same
- * payload reports every ticket unchanged.
+ * payload reports every ticket unchanged. A `model` is recorded on every
+ * created ticket and on every updated one (unchanged tickets keep theirs).
  */
 export async function importTickets(
   userId: string,
   input: ImportInput,
-  { dryRun }: { dryRun: boolean }
+  { dryRun, model = null }: { dryRun: boolean; model?: string | null }
 ): Promise<ImportResultDTO> {
   const db = getDb()
   const project = await requireProject(userId, input.project)
@@ -166,7 +167,9 @@ export async function importTickets(
     if (existing) {
       const changes = diff(plan, existing)
       const changed = Object.keys(changes).length > 0
-      if (changed) updates.push({ id: existing.id, changes })
+      if (changed) {
+        updates.push({ id: existing.id, changes: model ? { ...changes, model } : changes })
+      }
       actions.push(changed ? "updated" : "unchanged")
       continue
     }
@@ -189,6 +192,7 @@ export async function importTickets(
         parentId: plan.parentId ?? null,
         briefPath: item.brief_path ?? null,
         prUrl: item.pr_url ?? null,
+        model,
         sortOrder: item.sort_order ?? nextSort(status),
         doneAt: status === "done" ? new Date() : null,
       },

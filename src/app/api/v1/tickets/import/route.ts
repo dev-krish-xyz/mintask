@@ -3,6 +3,7 @@ import {
   IMPORT_MAX_BODY_BYTES,
   json,
   readBody,
+  readModel,
 } from "@/app/api/v1/_lib/handler"
 import { validationFailed } from "@/lib/tickets/server/errors"
 import { importTickets } from "@/lib/tickets/server/import"
@@ -17,8 +18,9 @@ function parseDryRun(value: string | null) {
 
 export const POST = apiHandler(async ({ request, principal }) => {
   const dryRun = parseDryRun(new URL(request.url).searchParams.get("dry_run"))
+  const model = readModel(request)
   const input = await readBody(request, importSchema, {
     maxBytes: IMPORT_MAX_BODY_BYTES,
   })
-  return json(await importTickets(principal.userId, input, { dryRun }))
+  return json(await importTickets(principal.userId, input, { dryRun, model }))
 })

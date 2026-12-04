@@ -35,7 +35,8 @@ function formatFullDate(iso: string) {
 
 /**
  * Grows a textarea with its content. `maxRows` caps the height; past it the
- * textarea scrolls.
+ * textarea scrolls. It re-measures when the window resizes, since the text can
+ * rewrap and the padding changes at the `md` breakpoint.
  */
 export function useAutoGrow(
   ref: RefObject<HTMLTextAreaElement | null>,
@@ -45,8 +46,13 @@ export function useAutoGrow(
   useLayoutEffect(() => {
     const element = ref.current
     if (!element || !enabled) return
-    element.style.height = "auto"
-    element.style.height = `${element.scrollHeight}px`
+    const fit = () => {
+      element.style.height = "auto"
+      element.style.height = `${element.scrollHeight}px`
+    }
+    fit()
+    window.addEventListener("resize", fit)
+    return () => window.removeEventListener("resize", fit)
   }, [ref, value, enabled])
 }
 
@@ -69,16 +75,29 @@ export function TicketNotes({ notes }: { notes: TicketNoteDTO[] }) {
         <li key={note.id} className="relative pb-4 pl-5 last:pb-0">
           <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
             {note.author === "me" ? (
-              <span className="text-[12px] font-medium text-foreground">You</span>
+              <span className="shrink-0 text-[12px] font-medium text-foreground">You</span>
             ) : (
-              <span className="inline-flex items-center gap-1 rounded-full bg-foreground/[0.06] px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+              <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-foreground/[0.06] px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
                 <Bot aria-hidden="true" className="size-3" />
                 <span className="sr-only">Agent</span>
                 {note.author}
               </span>
             )}
-            <span aria-hidden="true">·</span>
-            <time dateTime={note.created_at} title={formatFullDate(note.created_at)}>
+            {note.model ? (
+              <span
+                title={`Model: ${note.model}`}
+                className="min-w-0 truncate font-mono text-[11px]"
+              >
+                <span className="sr-only">Model </span>
+                {note.model}
+              </span>
+            ) : null}
+            <span aria-hidden="true" className="shrink-0">·</span>
+            <time
+              className="shrink-0 whitespace-nowrap"
+              dateTime={note.created_at}
+              title={formatFullDate(note.created_at)}
+            >
               {formatRelativeTime(note.created_at)}
             </time>
           </div>

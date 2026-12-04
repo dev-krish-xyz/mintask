@@ -25,6 +25,7 @@ function ticket(overrides: Partial<TicketDTO>): TicketDTO {
     parent: null,
     brief_path: null,
     pr_url: null,
+    model: null,
     sort_order: 0,
     created_at: "2026-12-01T00:00:00Z",
     updated_at: "2026-12-01T00:00:00Z",

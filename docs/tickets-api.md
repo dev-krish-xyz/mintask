@@ -36,6 +36,18 @@ Asking for another user's project or ticket returns `404`, exactly as if it did 
 - `due_date` is a calendar date written `YYYY-MM-DD`, with no time or time zone, or `null`.
   It must be a real date, so `2026-02-30` is rejected.
 
+## AI model header
+
+Writes can name the AI model that made them with the request header `X-Mintask-Model`, for example `X-Mintask-Model: claude-opus-5-5`.
+It works on `POST /api/v1/tickets`, `PATCH /api/v1/tickets/:id`, `POST /api/v1/tickets/:id/notes` and `POST /api/v1/tickets/import`.
+The value is 1 to 64 characters of letters, digits and `. _ : / @ + -`, starting with a letter or digit.
+Any other value fails with `422 validation_failed` and the message `X-Mintask-Model: use 1 to 64 characters: letters, digits and . _ : / @ + -, starting with a letter or digit`.
+Without the header, the write names no model.
+
+A note stores the model of its writer.
+A ticket's `model` is the model of its latest change that named one: a create, a patch, an import that created or updated it, or a note with a model.
+A write without a model, including any edit in the app, leaves the ticket's `model` as it was.
+
 ## Addressing tickets
 
 A ticket is addressed in a path in one of two ways:
@@ -91,6 +103,7 @@ Every error has this shape:
   "created_at": "2026-12-02T10:00:00.000Z",
   "updated_at": "2026-12-02T11:30:00.000Z",
   "done_at": null,
+  "model": "claude-opus-5-5",
   "progress": null,
   "child_count": 0,
   "note_count": 1
@@ -102,6 +115,7 @@ Every error has this shape:
 `child_count` is the number of direct children of any status, on every kind of ticket.
 `note_count` is the number of notes on the ticket.
 `done_at` is set when the status becomes `done` and cleared when it leaves `done`.
+`model` is the AI model of the ticket's latest change that named one, or `null` (see [AI model header](#ai-model-header)).
 
 ## Projects
 
@@ -165,7 +179,8 @@ Order: milestone in natural order (`M2` before `M10`, no milestone last), then `
 ### `GET /api/v1/tickets/:id`
 
 Returns `{ "ticket", "parent", "children", "notes" }`.
-`parent` is a ticket or `null`, `children` is a list of tickets in list order, and `notes` is a list of `{ "id", "author", "text", "created_at" }` oldest first.
+`parent` is a ticket or `null`, `children` is a list of tickets in list order, and `notes` is a list of `{ "id", "author", "model", "text", "created_at" }` oldest first.
+A note's `model` is the AI model that wrote it, or `null`.
 
 ### `POST /api/v1/tickets`
 
@@ -195,6 +210,7 @@ Ticket numbers are never reused, so `CB-12` stays unused after a delete.
 
 Body: `{ "text": "Opened PR, waiting on review." }`.
 The note's author is the API key's name (notes written in the app use `me`).
+With an `X-Mintask-Model` header, the note stores that model and the ticket's `model` becomes it too.
 Returns `201` with `{ "note": { ... } }`.
 
 ## Import

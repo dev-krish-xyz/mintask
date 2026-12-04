@@ -22,6 +22,7 @@ import {
   DescriptionField,
   DueDateProperty,
   isHttpUrl,
+  ModelProperty,
   OpenPrButton,
   PropertyMenu,
   sectionLabelClass,
@@ -213,6 +214,7 @@ export function TicketDetailSheet({
         id: tempId,
         author: "me",
         text,
+        model: null,
         created_at: new Date().toISOString(),
       }
       const countNote = (delta: number) => {
@@ -790,6 +792,12 @@ function TicketDetailBody({
           placeholder="Paste a pull request URL"
           trailing={isHttpUrl(ticket.pr_url) ? <OpenPrButton url={ticket.pr_url} /> : null}
           onCommit={(pr_url) => void commit({ pr_url })}
+        />
+
+        <ModelProperty
+          labelId={fieldId("model")}
+          labelClassName={labelClass}
+          model={ticket.model}
         />
       </div>
 

@@ -153,6 +153,9 @@ export const tickets = pgTable(
     ),
     briefPath: text("brief_path"),
     prUrl: text("pr_url"),
+    // AI model of the latest API change that named one (`X-Mintask-Model`),
+    // for example `claude-opus-5-5`. Changes without a model leave it alone.
+    model: text("model"),
     sortOrder: integer("sort_order").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -192,6 +195,10 @@ export const tickets = pgTable(
       "tickets_parent_not_self",
       sql`${table.parentId} is null or ${table.parentId} <> ${table.id}`
     ),
+    check(
+      "tickets_model_format",
+      sql`${table.model} is null or ${table.model} ~ '^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,63}$'`
+    ),
   ]
 )
 
@@ -204,11 +211,19 @@ export const ticketNotes = pgTable(
       .references(() => tickets.id, { onDelete: "cascade" }),
     author: text("author").notNull(),
     text: text("text").notNull(),
+    // AI model that wrote the note (`X-Mintask-Model`), or null.
+    model: text("model"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
   },
-  (table) => [index("ticket_notes_ticket_id_idx").on(table.ticketId)]
+  (table) => [
+    index("ticket_notes_ticket_id_idx").on(table.ticketId),
+    check(
+      "ticket_notes_model_format",
+      sql`${table.model} is null or ${table.model} ~ '^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,63}$'`
+    ),
+  ]
 )
 
 export const apiKeys = pgTable(

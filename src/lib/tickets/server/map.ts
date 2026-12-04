@@ -57,6 +57,7 @@ export function toTicketDTO(record: TicketRecord): TicketDTO {
       parentNumber === null ? null : formatTicketId(projectKey, parentNumber),
     brief_path: ticket.briefPath,
     pr_url: ticket.prUrl,
+    model: ticket.model,
     sort_order: ticket.sortOrder,
     created_at: iso(ticket.createdAt),
     updated_at: iso(ticket.updatedAt),
@@ -75,6 +76,7 @@ export function toTicketNoteDTO(row: TicketNoteRow): TicketNoteDTO {
     id: row.id,
     author: row.author,
     text: row.text,
+    model: row.model,
     created_at: iso(row.createdAt),
   }
 }

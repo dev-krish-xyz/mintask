@@ -78,7 +78,7 @@ describe.concurrent("tickets API", () => {
         [
           "id", "key", "project", "number", "ref", "kind", "title", "body", "status",
           "priority", "due_date",
-          "milestone", "parent_id", "parent", "brief_path", "pr_url", "sort_order",
+          "milestone", "parent_id", "parent", "brief_path", "pr_url", "model", "sort_order",
           "created_at", "updated_at", "done_at", "progress", "child_count", "note_count",
         ].sort()
       )
@@ -240,7 +240,7 @@ describe.concurrent("tickets API", () => {
       expect(asChild.json.parent?.key).toBe(parent.json.ticket.key)
       expect(asChild.json.ticket.parent).toBe(parent.json.ticket.key)
       expect(asChild.json.notes.map((n) => n.text)).toEqual(["first", "second", "third"])
-      expect(Object.keys(asChild.json.notes[0]).sort()).toEqual(["author", "created_at", "id", "text"])
+      expect(Object.keys(asChild.json.notes[0]).sort()).toEqual(["author", "created_at", "id", "model", "text"])
 
       const asParent = await api.getTicket(parent.json.ticket.key)
       expect(asParent.json.children.map((c) => c.title)).toEqual(["c1", "c2"])
@@ -568,6 +568,100 @@ describe.concurrent("tickets API", () => {
         ctx(t.json.ticket.key)
       )
       expectError(res, await readJson(res), 400, "bad_request")
+    })
+  })
+
+  describe("model (X-Mintask-Model)", () => {
+    const MODEL = "claude-opus-5-5"
+    let user: TestUser
+    let api: Client
+    let ai: Client
+    beforeAll(async () => {
+      ;({ user, api } = await setupGroup(["MD"]))
+      ai = client(user.key, { "x-mintask-model": MODEL })
+    })
+
+    it("create with the header records the model; without it, null", async () => {
+      const withModel = await ai.createTicket({ project: "MD", title: "By AI" })
+      expect(withModel.status).toBe(201)
+      expect(withModel.json.ticket.model).toBe(MODEL)
+      expect((await dbTicketById(withModel.json.ticket.id))?.model).toBe(MODEL)
+      const without = await api.createTicket({ project: "MD", title: "By hand" })
+      expect(without.json.ticket.model).toBeNull()
+    })
+
+    it("patch with the header sets the model; without it, leaves it alone", async () => {
+      const t = await api.createTicket({ project: "MD", title: "Patched" })
+      const key = t.json.ticket.key
+      const first = await ai.patchTicket(key, { status: "in_progress" })
+      expect(first.status).toBe(200)
+      expect(first.json.ticket.model).toBe(MODEL)
+      const other = client(user.key, { "x-mintask-model": "gpt-5.1" })
+      expect((await other.patchTicket(key, { title: "Again" })).json.ticket.model).toBe("gpt-5.1")
+      const plain = await api.patchTicket(key, { title: "By hand" })
+      expect(plain.json.ticket.model).toBe("gpt-5.1")
+    })
+
+    it("a note with the header stores it and updates the ticket, not updated_at", async () => {
+      const t = await api.createTicket({ project: "MD", title: "Noted" })
+      const key = t.json.ticket.key
+      const note = await ai.addNote(key, { text: "Started." })
+      expect(note.status).toBe(201)
+      expect(note.json.note.model).toBe(MODEL)
+      expect((await dbNotes(t.json.ticket.id))[0].model).toBe(MODEL)
+      const row = await dbTicketById(t.json.ticket.id)
+      expect(row?.model).toBe(MODEL)
+      expect(row?.updatedAt.toISOString()).toBe(t.json.ticket.updated_at)
+
+      const plain = await api.addNote(key, { text: "By hand." })
+      expect(plain.json.note.model).toBeNull()
+      expect((await dbTicketById(t.json.ticket.id))?.model).toBe(MODEL)
+    })
+
+    it("GET detail returns the model on the ticket and on each note", async () => {
+      const t = await ai.createTicket({ project: "MD", title: "Detail" })
+      const key = t.json.ticket.key
+      await ai.addNote(key, { text: "one" })
+      await api.addNote(key, { text: "two" })
+      const { status, json } = await api.getTicket(key)
+      expect(status).toBe(200)
+      expect(json.ticket.model).toBe(MODEL)
+      expect(json.notes.map((n: { model: string | null }) => n.model)).toEqual([MODEL, null])
+    })
+
+    it("422 for a malformed header on every write, and nothing is written", async () => {
+      const t = await api.createTicket({ project: "MD", title: "Guarded" })
+      const key = t.json.ticket.key
+      const project = (await dbProject(user.userId, "MD"))!
+      const before = await dbTickets(project.id)
+      for (const value of ["", "a".repeat(65), "bad model", "-x"]) {
+        const bad = client(user.key, { "x-mintask-model": value })
+        const results = [
+          await bad.createTicket({ project: "MD", title: "Nope" }),
+          await bad.patchTicket(key, { title: "Nope" }),
+          await bad.addNote(key, { text: "Nope" }),
+          await bad.importTickets({ project: "MD", tickets: [{ ref: "NOPE", title: "Nope" }] }),
+        ]
+        for (const r of results) {
+          expectError(r.res, r.json, 422, "validation_failed")
+          expect(r.json.error.message).toContain("X-Mintask-Model")
+        }
+      }
+      const after = await dbTickets(project.id)
+      expect(after).toHaveLength(before.length)
+      expect((await dbTicketById(t.json.ticket.id))?.title).toBe("Guarded")
+      expect(await dbNotes(t.json.ticket.id)).toHaveLength(0)
+      expect((await dbProject(user.userId, "MD"))!.ticketSeq).toBe(project.ticketSeq)
+    })
+
+    it("accepts the longest valid model, 64 characters", async () => {
+      const long = `a${"b".repeat(63)}`
+      const r = await client(user.key, { "x-mintask-model": long }).createTicket({
+        project: "MD",
+        title: "Long model",
+      })
+      expect(r.status).toBe(201)
+      expect(r.json.ticket.model).toBe(long)
     })
   })
 

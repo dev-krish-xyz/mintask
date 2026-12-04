@@ -344,6 +344,35 @@ export function DueDateProperty({
 }
 
 /**
+ * Model row: the AI model of the ticket's latest change that named one.
+ * Read-only plain text, sized and aligned like the editable rows' values.
+ * Renders nothing when no model is known.
+ */
+export function ModelProperty({
+  labelId,
+  labelClassName,
+  model,
+}: {
+  labelId: string
+  labelClassName: string
+  model: string | null
+}) {
+  if (!model) return null
+  return (
+    <>
+      <span id={labelId} className={labelClassName}>
+        Model
+      </span>
+      <span title={model} className="flex h-7 min-w-0 items-center">
+        <span className="truncate font-mono text-[13px] text-foreground">
+          {model}
+        </span>
+      </span>
+    </>
+  )
+}
+
+/**
  * The body: Markdown at rest; click (not on a link) or Enter swaps in the
  * raw text. Blur or Cmd/Ctrl+Enter saves and swaps back.
  */

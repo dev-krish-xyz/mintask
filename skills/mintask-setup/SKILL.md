@@ -90,7 +90,7 @@ JSON shapes:
 mt add "Fix login redirect" --project MT --kind bug --priority high \
   --milestone M2 --parent MT-2 --due 2026-12-20 --body "Steps to reproduce: ..."
 mt move MT-12 in_progress
-mt note MT-12 "Started. Plan: fix the redirect in proxy, then add a test."
+mt note MT-12 "Started. Plan: fix the redirect in proxy, then add a test." --model claude-opus-5-5
 mt edit MT-12 --priority medium --due 2026-12-24
 mt edit MT-12 --body "$(cat notes/MT-12.md)"  # replaces the whole body
 mt edit MT-12 --pr ""                         # an empty value clears an optional field
@@ -101,6 +101,9 @@ mt link MT-12 --pr https://github.com/org/repo/pull/42
 - `--parent` takes `MT-3`, `MT:M1` or a bare ref like `M1`.
 - `mt edit` needs at least one flag and cannot change status. Use `mt move` for status.
 - Quote every text value. Write a value that starts with a dash as `--body=-text`.
+- Always name your own model id on writes, so the board shows which model made each change.
+  Pass `--model claude-opus-5-5` to `mt add`, `move`, `edit`, `link`, `note` and `import`, or set `MINTASK_MODEL=claude-opus-5-5` once per session if your shell keeps env vars between commands.
+  Use your real model id, not the example.
 
 ### Plan many tickets at once
 
@@ -176,6 +179,7 @@ Update it at the moment each thing happens, not in a batch at the end.
   Three to six notes on a normal ticket is plenty.
 - **Don't fix outside work silently.** File it as its own ticket, so the board shows it.
 - **One ticket at a time.** Have at most one ticket `in_progress` at once, unless the user asked for parallel work.
+- **Name your model.** Every write in the table above carries your model id, through `MINTASK_MODEL` or `--model`.
 - **Check that updates land.** If an `mt` command fails, fix the cause (section 7) and retry once, then tell the user the board is out of date.
 
 ## 6. Writing good tickets and notes

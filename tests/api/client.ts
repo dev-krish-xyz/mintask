@@ -20,8 +20,12 @@ async function done(res: Response): Promise<Result> {
   return { res, status: res.status, json: await readJson(res) }
 }
 
-/** A tiny typed-ish client that calls the route handlers directly. */
-export function client(key: string | null) {
+/**
+ * A tiny typed-ish client that calls the route handlers directly. `headers`
+ * (for example `x-mintask-model`) go on ticket writes: create, patch, note
+ * and import.
+ */
+export function client(key: string | null, headers: Record<string, string> = {}) {
   return {
     listProjects: async () => done(await projectsGET(request("GET", "/api/v1/projects", key))),
     createProject: async (body: unknown) =>
@@ -50,13 +54,13 @@ export function client(key: string | null) {
     listTickets: async (query = "") =>
       done(await ticketsGET(request("GET", `/api/v1/tickets${query ? `?${query}` : ""}`, key))),
     createTicket: async (body: unknown) =>
-      done(await ticketsPOST(request("POST", "/api/v1/tickets", key, body))),
+      done(await ticketsPOST(request("POST", "/api/v1/tickets", key, body, headers))),
     getTicket: async (id: string) =>
       done(await ticketGET(request("GET", `/api/v1/tickets/${encodeURIComponent(id)}`, key), ctx(id))),
     patchTicket: async (id: string, body: unknown) =>
       done(
         await ticketPATCH(
-          request("PATCH", `/api/v1/tickets/${encodeURIComponent(id)}`, key, body),
+          request("PATCH", `/api/v1/tickets/${encodeURIComponent(id)}`, key, body, headers),
           ctx(id)
         )
       ),
@@ -67,14 +71,20 @@ export function client(key: string | null) {
     addNote: async (id: string, body: unknown) =>
       done(
         await notesPOST(
-          request("POST", `/api/v1/tickets/${encodeURIComponent(id)}/notes`, key, body),
+          request("POST", `/api/v1/tickets/${encodeURIComponent(id)}/notes`, key, body, headers),
           ctx(id)
         )
       ),
     importTickets: async (body: unknown, dryRun = false) =>
       done(
         await importPOST(
-          request("POST", `/api/v1/tickets/import${dryRun ? "?dry_run=1" : ""}`, key, body)
+          request(
+            "POST",
+            `/api/v1/tickets/import${dryRun ? "?dry_run=1" : ""}`,
+            key,
+            body,
+            headers
+          )
         )
       ),
   }

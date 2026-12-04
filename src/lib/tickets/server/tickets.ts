@@ -312,12 +312,20 @@ export async function getTicketDetail(
 }
 
 /**
+ * Options for a write. `model` is the AI model behind it (API callers only):
+ * a string records it on the ticket (and note); absent or null leaves the
+ * ticket's model as it was.
+ */
+export type WriteOptions = { model?: string | null }
+
+/**
  * Creates a ticket at the end of its status column. The project counter bump
  * and the insert are one statement, so concurrent creates get unique numbers.
  */
 export async function createTicket(
   userId: string,
-  input: TicketCreateInput
+  input: TicketCreateInput,
+  { model = null }: WriteOptions = {}
 ): Promise<TicketDTO> {
   const project = await requireProject(userId, input.project)
   const parentId = input.parent
@@ -337,7 +345,7 @@ export async function createTicket(
       insert into tickets (
         user_id, project_id, number, ref, kind, title, body, status,
         priority, due_date,
-        milestone, parent_id, brief_path, pr_url, sort_order, done_at
+        milestone, parent_id, brief_path, pr_url, model, sort_order, done_at
       )
       select
         ${userId}, ${project.id}::uuid, n.ticket_seq, ${ref}::text,
@@ -346,7 +354,7 @@ export async function createTicket(
         ${input.priority ?? null}::text, ${input.due_date ?? null}::date,
         ${input.milestone ?? null}::text,
         ${parentId}::uuid, ${input.brief_path ?? null}::text,
-        ${input.pr_url ?? null}::text,
+        ${input.pr_url ?? null}::text, ${model}::text,
         (
           select coalesce(max(t.sort_order) + 1, 0) from tickets t
           where t.project_id = ${project.id}::uuid
@@ -367,16 +375,19 @@ export async function createTicket(
 
 /**
  * Applies a PATCH. Absent fields are untouched and `null` clears. Status
- * changes maintain `done_at`; `updated_at` is always bumped.
+ * changes maintain `done_at`; `updated_at` is always bumped. A `model`
+ * replaces the ticket's model; without one it is left alone.
  */
 export async function updateTicket(
   userId: string,
   address: string,
-  patch: TicketPatchInput
+  patch: TicketPatchInput,
+  { model = null }: WriteOptions = {}
 ): Promise<TicketDTO> {
   const { ticket, projectKey } = await resolveRecord(userId, address)
   const set: PgUpdateSetSource<typeof tickets> = { updatedAt: sql`now()` }
 
+  if (model) set.model = model
   if (patch.title !== undefined) set.title = patch.title
   if (patch.kind !== undefined) set.kind = patch.kind
   if (patch.ref !== undefined) set.ref = patch.ref
@@ -428,18 +439,35 @@ export async function deleteTicket(
   return formatTicketId(projectKey, ticket.number)
 }
 
-/** Adds a note. `author` is `me` in the app, else the API key's name. */
+/**
+ * Adds a note. `author` is `me` in the app, else the API key's name. A
+ * `model` is stored on the note and, as the latest change, on the ticket, in
+ * one atomic batch; `updated_at` is not touched either way.
+ */
 export async function addNote(
   userId: string,
   address: string,
   text: string,
-  author: string
+  author: string,
+  { model = null }: WriteOptions = {}
 ): Promise<TicketNoteDTO> {
   const { ticket } = await resolveRecord(userId, address)
-  const [row] = await getDb()
+  const db = getDb()
+  const insert = db
     .insert(ticketNotes)
-    .values({ ticketId: ticket.id, text, author })
+    .values({ ticketId: ticket.id, text, author, model })
     .returning()
+  if (!model) {
+    const [row] = await insert
+    return toTicketNoteDTO(row)
+  }
+  const [[row]] = await db.batch([
+    insert,
+    db
+      .update(tickets)
+      .set({ model })
+      .where(and(eq(tickets.id, ticket.id), eq(tickets.userId, userId))),
+  ])
   return toTicketNoteDTO(row)
 }
 

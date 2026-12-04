@@ -9,6 +9,7 @@ import {
 } from "@/lib/tickets/server/errors"
 import { authenticateApiKey, type ApiKeyPrincipal } from "@/lib/tickets/server/keys"
 import type { ApiErrorCode } from "@/lib/tickets/types"
+import { modelSchema } from "@/lib/tickets/validation"
 
 /*
  * Shared plumbing for the `/api/v1` route handlers: Bearer-key auth, safe JSON
@@ -98,6 +99,21 @@ function formatIssues(error: z.ZodError) {
 export function validate<S extends z.ZodType>(schema: S, value: unknown): z.output<S> {
   const result = schema.safeParse(value)
   if (!result.success) throw validationFailed(formatIssues(result.error))
+  return result.data
+}
+
+/**
+ * The AI model named by the `X-Mintask-Model` header, or null when the header
+ * is absent. A present but malformed value (including empty) is refused with
+ * `422 validation_failed` before anything is written.
+ */
+export function readModel(request: Request): string | null {
+  const value = request.headers.get("x-mintask-model")
+  if (value === null) return null
+  const result = modelSchema.safeParse(value)
+  if (!result.success) {
+    throw validationFailed(`X-Mintask-Model: ${result.error.issues[0]?.message}`)
+  }
   return result.data
 }
 
