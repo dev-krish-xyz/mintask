@@ -15,6 +15,7 @@ import {
   Copy,
 } from "lucide-react"
 
+import { ModelBadge } from "@/components/tickets/model-badge"
 import { useAutoGrow } from "@/components/tickets/ticket-detail-notes"
 import { TicketDueDatePicker } from "@/components/tickets/ticket-due-date-picker"
 import { TicketMarkdown } from "@/components/tickets/ticket-markdown"
@@ -363,10 +364,14 @@ export function ModelProperty({
       <span id={labelId} className={labelClassName}>
         Model
       </span>
-      <span title={model} className="flex h-7 min-w-0 items-center">
-        <span className="truncate font-mono text-[13px] text-foreground">
-          {model}
-        </span>
+      <span className="flex h-7 min-w-0 items-center">
+        <ModelBadge
+          model={model}
+          srLabel={false}
+          className="gap-1.5"
+          logoClassName="size-3.5"
+          textClassName="text-[13px] text-foreground"
+        />
       </span>
     </>
   )

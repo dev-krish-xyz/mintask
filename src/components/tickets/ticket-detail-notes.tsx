@@ -3,6 +3,7 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from "react"
 import { ArrowUp, Bot } from "lucide-react"
 
+import { ModelBadge } from "@/components/tickets/model-badge"
 import { Button } from "@/components/ui/button"
 import type { TicketNoteDTO } from "@/lib/tickets/types"
 import { cn } from "@/lib/utils"
@@ -84,13 +85,11 @@ export function TicketNotes({ notes }: { notes: TicketNoteDTO[] }) {
               </span>
             )}
             {note.model ? (
-              <span
-                title={`Model: ${note.model}`}
-                className="min-w-0 truncate font-mono text-[11px]"
-              >
-                <span className="sr-only">Model </span>
-                {note.model}
-              </span>
+              <ModelBadge
+                model={note.model}
+                logoClassName="size-3"
+                textClassName="text-[11px]"
+              />
             ) : null}
             <span aria-hidden="true" className="shrink-0">·</span>
             <time

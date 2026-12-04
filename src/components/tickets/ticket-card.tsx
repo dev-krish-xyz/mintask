@@ -5,6 +5,7 @@ import { useSortable } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
 import { GitPullRequest, ListTree, MessageSquare } from "lucide-react"
 
+import { ModelBadge } from "@/components/tickets/model-badge"
 import {
   DueDateLabel,
   KIND_META,
@@ -94,11 +95,19 @@ export function TicketCard({
             <span className="sr-only">Has pull request</span>
           </span>
         ) : null}
+        {ticket.model ? (
+          <ModelBadge
+            model={ticket.model}
+            className="ml-auto max-w-[45%]"
+            logoClassName="size-3.5"
+            textClassName="text-[10.5px] text-muted-foreground"
+          />
+        ) : null}
         {progress ? (
           <ProgressRing
             done={progress.done}
             total={progress.total}
-            className="ml-auto"
+            className={ticket.model ? undefined : "ml-auto"}
           />
         ) : null}
       </div>
