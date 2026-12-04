@@ -13,9 +13,11 @@ import {
   KeyRound,
   ListFilter,
   Moon,
+  Pencil,
   Plus,
   Search,
   Sun,
+  Trash2,
 } from "lucide-react"
 import { useTheme } from "next-themes"
 
@@ -40,6 +42,7 @@ import {
   TicketTableView,
 } from "@/components/tickets/ticket-table-view"
 import {
+  useViewPanelSwap,
   VIEW_PANEL_ID,
   ViewTabs,
   viewTabId,
@@ -54,6 +57,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
+import { useSlidingIndicator, useSwapIn } from "@/hooks/use-motion"
 import type { TicketStatus } from "@/lib/tickets/status"
 import { cn } from "@/lib/utils"
 
@@ -66,6 +70,10 @@ type TicketsPhoneProps = TicketsViewProps & {
   /** Selected Board lane tab (`?lane=`), always one of `visibleStatuses`. */
   lane: TicketStatus
   onLaneChange: (lane: TicketStatus) => void
+  /** Active project, so a project switch can fade the view. */
+  projectId: string | null
+  /** The ticket just created, whose lane card plays its entrance once. */
+  enteringId: string | null
 }
 
 const noopSubscribe = () => () => {}
@@ -93,6 +101,9 @@ export function TicketsPhone(props: TicketsPhoneProps) {
     onRetry,
     onNewTicket,
     onNewProject,
+    onRenameProject,
+    onDeleteProject,
+    projectMenuRef,
     onOpenApiKeys,
     onOpenTicket,
     renderProjectTitle,
@@ -100,7 +111,20 @@ export function TicketsPhone(props: TicketsPhoneProps) {
     createdHiddenKey,
     onDismissCreatedHidden,
     onShowCreatedHidden,
+    projectId,
+    enteringId,
   } = props
+
+  const panelRef = useRef<HTMLDivElement>(null)
+  const lanePanelRef = useRef<HTMLDivElement>(null)
+  useViewPanelSwap(panelRef, projectId, view, phase)
+  // Content enters from the side of travel: a lane further right slides in from the right.
+  useSwapIn(lanePanelRef, lane, {
+    variant: (previous, next) =>
+      visibleStatuses.indexOf(next) > visibleStatuses.indexOf(previous)
+        ? "from-right"
+        : "from-left",
+  })
 
   const mounted = useSyncExternalStore(
     noopSubscribe,
@@ -146,6 +170,7 @@ export function TicketsPhone(props: TicketsPhoneProps) {
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
+              ref={projectMenuRef}
               type="button"
               variant="ghost"
               size="icon"
@@ -160,6 +185,22 @@ export function TicketsPhone(props: TicketsPhoneProps) {
               <Plus />
               New project
             </DropdownMenuItem>
+            {onRenameProject ? (
+              <DropdownMenuItem className={ITEM} onSelect={() => onRenameProject()}>
+                <Pencil />
+                Rename project…
+              </DropdownMenuItem>
+            ) : null}
+            {onDeleteProject ? (
+              <DropdownMenuItem
+                className={ITEM}
+                variant="destructive"
+                onSelect={() => onDeleteProject()}
+              >
+                <Trash2 />
+                Delete project…
+              </DropdownMenuItem>
+            ) : null}
             <DropdownMenuItem className={ITEM} onSelect={() => onOpenApiKeys?.()}>
               <KeyRound />
               API keys
@@ -180,7 +221,7 @@ export function TicketsPhone(props: TicketsPhoneProps) {
           <Button
             type="button"
             aria-label="New ticket"
-            className="size-9 rounded-full"
+            className="size-9 rounded-[10px]"
             onClick={() => onNewTicket?.(view === "board" ? lane : undefined)}
           >
             <Plus className="size-4" />
@@ -291,6 +332,7 @@ export function TicketsPhone(props: TicketsPhoneProps) {
       ) : (
         <div
           key={view}
+          ref={panelRef}
           id={VIEW_PANEL_ID}
           role="tabpanel"
           aria-labelledby={viewTabId(view)}
@@ -308,6 +350,7 @@ export function TicketsPhone(props: TicketsPhoneProps) {
                   onLaneChange={onLaneChange}
                 />
                 <div
+                  ref={lanePanelRef}
                   role="tabpanel"
                   id="ticket-lane-panel"
                   aria-labelledby={`ticket-lane-tab-${lane}`}
@@ -342,7 +385,10 @@ export function TicketsPhone(props: TicketsPhoneProps) {
                             ticket={ticket}
                             role="button"
                             tabIndex={0}
-                            className="cursor-pointer"
+                            className={cn(
+                              "cursor-pointer",
+                              enteringId === ticket.id && "mt-enter"
+                            )}
                             highlighted={highlightId === ticket.id}
                             onClick={() => onOpenTicket?.(ticket)}
                             onKeyDown={(event) => {
@@ -405,6 +451,8 @@ export function TicketsPhone(props: TicketsPhoneProps) {
   )
 }
 
+const LANE_PILL = "rounded-full bg-foreground/12"
+
 /** Board lane tabs: only the statuses the status filter allows. */
 function LaneTabs({
   lanes,
@@ -418,6 +466,7 @@ function LaneTabs({
   onLaneChange: (lane: TicketStatus) => void
 }) {
   const listRef = useRef<HTMLDivElement>(null)
+  const { indicatorRef, ready: indicatorReady } = useSlidingIndicator(listRef, lane)
 
   // Keep the selected tab in view, including on first load from the URL.
   useEffect(() => {
@@ -453,9 +502,20 @@ function LaneTabs({
       ref={listRef}
       role="tablist"
       aria-label="Status"
-      className="no-scrollbar flex shrink-0 gap-1 overflow-x-auto px-4 pb-3"
+      data-indicator-ready={indicatorReady ? "" : undefined}
+      className="no-scrollbar relative flex shrink-0 gap-1 overflow-x-auto px-4 pb-3"
       onKeyDown={onKeyDown}
     >
+      {/* One pill slides between lanes and scrolls with them; until it is measured, the selected tab draws its own. */}
+      <span
+        ref={indicatorRef}
+        aria-hidden="true"
+        className={cn(
+          LANE_PILL,
+          "pointer-events-none absolute top-0 left-0",
+          !indicatorReady && "invisible"
+        )}
+      />
       {statuses.map((item) => {
         const selected = item === lane
         return (
@@ -464,14 +524,16 @@ function LaneTabs({
             id={`ticket-lane-tab-${item}`}
             type="button"
             role="tab"
+            data-indicator-key={item}
             aria-selected={selected}
             aria-controls="ticket-lane-panel"
             tabIndex={selected ? 0 : -1}
             className={cn(
-              "relative inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium whitespace-nowrap transition-colors outline-none before:absolute before:inset-x-0 before:-inset-y-1 focus-visible:ring-2 focus-visible:ring-ring/50",
+              "relative z-10 inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium whitespace-nowrap transition-colors outline-none before:absolute before:inset-x-0 before:-inset-y-1 focus-visible:ring-2 focus-visible:ring-ring/50",
               selected
-                ? "bg-foreground/12 text-foreground"
-                : "text-foreground/70 hover:text-foreground"
+                ? "text-foreground"
+                : "text-foreground/70 hover:text-foreground",
+              selected && !indicatorReady && LANE_PILL
             )}
             onClick={() => select(item, false)}
           >

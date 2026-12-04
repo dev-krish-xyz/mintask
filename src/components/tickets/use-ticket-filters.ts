@@ -9,7 +9,7 @@ import type {
   TicketParamsPatch,
 } from "@/components/tickets/use-ticket-params"
 import { compareBoardOrder } from "@/hooks/use-tickets"
-import { todayKey } from "@/lib/dates"
+import { useToday } from "@/hooks/use-today"
 import { dueState } from "@/lib/tickets/due"
 import {
   listParam,
@@ -138,18 +138,19 @@ export function useTicketFilters(
   )
 
   /** Unfiltered counts for the header subtitle. */
+  const today = useToday()
   const counts = useMemo(() => {
-    const today = todayKey()
     let open = 0
     let overdue = 0
     for (const ticket of tickets) {
       if (ticket.status !== "done") open += 1
-      if (dueState(ticket.due_date, ticket.status, today) === "overdue") {
+      // `today` is "" until the client knows its clock: count nothing overdue.
+      if (today && dueState(ticket.due_date, ticket.status, today) === "overdue") {
         overdue += 1
       }
     }
     return { open, overdue }
-  }, [tickets])
+  }, [tickets, today])
 
   /** Clears every filter and the search; `extra` rides along in one URL write. */
   const clearFilters = useCallback(

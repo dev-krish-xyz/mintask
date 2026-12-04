@@ -144,11 +144,14 @@ export function TicketCard({
 export function SortableTicketCard({
   ticket,
   highlighted,
+  className,
   dragActive,
   onOpen,
 }: {
   ticket: TicketDTO
   highlighted?: boolean
+  /** Extra classes on the card, for example `mt-enter` on a new ticket. */
+  className?: string
   dragActive: boolean
   onOpen?: (ticket: TicketDTO) => void
 }) {
@@ -171,7 +174,11 @@ export function SortableTicketCard({
         {...listeners}
         tabIndex={0}
         style={{ transform: CSS.Translate.toString(transform), transition }}
-        className={cn("cursor-grab touch-manipulation", isDragging && "opacity-40")}
+        className={cn(
+          "cursor-grab touch-manipulation",
+          isDragging && "opacity-40",
+          className
+        )}
         onClick={() => onOpen?.(ticket)}
         onKeyDown={(event) => {
           listeners?.onKeyDown?.(event)

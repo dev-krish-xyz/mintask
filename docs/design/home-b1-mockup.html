@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Refined workspace</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&amp;family=Geist+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#5b21b6}a:hover{color:#4c1d95}
+.mt-nav{transition:background-color .15s ease}
+.mt-nav:hover{background:#f4f4f5}
+.mt-card{transition:box-shadow .2s ease, transform .2s ease}
+.mt-card:hover{box-shadow:0 1px 2px rgba(0,0,0,.05),0 10px 28px rgba(0,0,0,.07)}
+.mt-sub{transition:background-color .15s ease}
+.mt-sub:hover{background:#f6f6f7}
+.mt-ghost{transition:background-color .15s ease, border-color .15s ease}
+.mt-ghost:hover{background:#fafafa;border-color:rgba(0,0,0,.16)}
+.mt-btn:hover{background:#000}
+.mt-chip{transition:background-color .15s ease}
+.mt-chip:hover{background:#ececef}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #7c3aed;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 1000px; background: #ffffff; color: #1c1c1e; font-family: Geist, system-ui, sans-serif; display: flex; flex-wrap: wrap">
+
+  <aside aria-label="Sidebar" style="flex: 1 1 264px; max-width: 280px; box-sizing: border-box; padding: 20px 16px; border-right: 1px solid rgba(0,0,0,0.06); display: flex; flex-direction: column; gap: 20px; background: #fcfcfc">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 0 6px">
+      <span aria-hidden="true" style="width: 28px; height: 28px; border-radius: 8px; background: #1c1c1e; color: #fff; display: grid; place-items: center">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+      </span>
+      <span style="font-size: 16px; font-weight: 700; letter-spacing: -0.03em">mintask</span>
+    </div>
+
+    <label style="display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid rgba(0,0,0,0.08); background: #fff; color: #6b6b73">
+      <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Search</span>
+      <input placeholder="Search tasks and ideas" style="flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font: inherit; font-size: 13px; color: #1c1c1e">
+      <kbd style="font-family: 'Geist Mono', monospace; font-size: 11px; color: #6b6b73">⌘K</kbd>
+    </label>
+
+    <nav aria-label="Main" style="display: flex; flex-direction: column; gap: 2px">
+      <a href="#" class="mt-nav" aria-current="page" style="text-decoration: none; display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px; border-radius: 10px; background: #f0f0f2; color: #1c1c1e; font-size: 13.5px; font-weight: 600">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3.5" y="4.5" width="17" height="16" rx="3"/><path d="M3.5 9.5h17M8 3v3M16 3v3"/></svg>Today<span style="margin-left: auto; font-size: 12px; color: #52525b; font-variant-numeric: tabular-nums">{{openCount}}</span>
+      </a>
+      <a href="#" class="mt-nav" style="text-decoration: none; display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px; border-radius: 10px; color: #3f3f46; font-size: 13.5px; font-weight: 500">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16M15 4v10"/></svg>Tickets<span style="margin-left: auto; font-size: 12px; color: #6b6b73">10</span>
+      </a>
+      <a href="#" class="mt-nav" style="text-decoration: none; display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px; border-radius: 10px; color: #3f3f46; font-size: 13.5px; font-weight: 500">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>Ideas<span style="margin-left: auto; font-size: 12px; color: #6b6b73">5</span>
+      </a>
+    </nav>
+
+    <div style="padding: 14px 10px 10px; border-radius: 14px; border: 1px solid rgba(0,0,0,0.06); background: #fff">
+      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; padding: 0 2px">
+        <span style="font-size: 13px; font-weight: 650">December</span>
+        <div style="display: flex; gap: 2px">
+          <button type="button" class="mt-nav" aria-label="Previous month" style="width: 26px; height: 26px; border: 0; background: transparent; border-radius: 7px; color: #5f5f66; display: grid; place-items: center; cursor: pointer"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg></button>
+          <button type="button" class="mt-nav" aria-label="Next month" style="width: 26px; height: 26px; border: 0; background: transparent; border-radius: 7px; color: #5f5f66; display: grid; place-items: center; cursor: pointer"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg></button>
+        </div>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 2px; text-align: center">
+        <sc-for list="{{dow}}" as="w" hint-placeholder-count="7"><span style="font-size: 10.5px; font-weight: 500; color: #6b6b73; padding: 2px 0 4px">{{w}}</span></sc-for>
+        <sc-for list="{{cal}}" as="c" hint-placeholder-count="35"><span style="{{c.style}}">{{c.n}}<span aria-hidden="true" style="{{c.dot}}"></span></span></sc-for>
+      </div>
+    </div>
+
+    <nav aria-label="Recent days" style="display: flex; flex-direction: column; gap: 1px">
+      <span style="font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #6b6b73; padding: 0 10px 6px">Recent</span>
+      <sc-for list="{{recent}}" as="r" hint-placeholder-count="5">
+        <a href="#" class="mt-nav" style="{{r.style}}">
+          <span style="font-size: 13px; font-weight: 550; color: #27272a">{{r.day}}</span>
+          <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #52525b; font-variant-numeric: tabular-nums">{{r.pct}}
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" style="transform: rotate(-90deg)"><circle cx="8" cy="8" r="6" fill="none" stroke="#ececef" stroke-width="2.4"/><circle cx="8" cy="8" r="6" fill="none" stroke="{{r.ring}}" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="{{r.dash}}"/></svg>
+          </span>
+        </a>
+      </sc-for>
+    </nav>
+
+    <div style="margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 8px 6px 0; border-top: 1px solid rgba(0,0,0,0.06)">
+      <span aria-hidden="true" style="width: 28px; height: 28px; border-radius: 999px; background: #e4e4e7; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #3f3f46">K</span>
+      <span style="font-size: 13px; font-weight: 550">Krish</span>
+      <button type="button" class="mt-nav" aria-label="Switch theme" style="margin-left: auto; width: 30px; height: 30px; border: 0; border-radius: 8px; background: transparent; color: #5f5f66; display: grid; place-items: center; cursor: pointer"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+    </div>
+  </aside>
+
+  <main style="flex: 999 1 640px; min-width: 0; box-sizing: border-box; padding: 28px 36px 48px; display: flex; flex-direction: column; gap: 24px">
+    <header style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px">
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <span style="font-size: 13px; font-weight: 550; color: #5f5f66">Friday · Week 49</span>
+        <h1 style="margin: 0; font-size: 34px; line-height: 1.05; font-weight: 800; letter-spacing: -0.045em">4 December</h1>
+      </div>
+      <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
+        <button type="button" class="mt-ghost" style="height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(0,0,0,0.09); background: #fff; font: inherit; font-size: 13px; font-weight: 550; color: #27272a; display: inline-flex; align-items: center; gap: 7px; cursor: pointer"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2M3 12a9 9 0 0 1 15.5-6.2M21 4v5h-5M3 20v-5h5"/></svg>Carry over 2 from yesterday</button>
+        <button type="button" class="mt-btn" style="height: 36px; padding: 0 16px 0 12px; border-radius: 999px; border: 0; background: #1c1c1e; color: #fff; font: inherit; font-size: 13.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 7px; cursor: pointer"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>New task</button>
+      </div>
+    </header>
+
+    <section aria-label="Today at a glance" style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-radius: 18px; border: 1px solid rgba(0,0,0,0.07); box-shadow: 0 1px 2px rgba(0,0,0,0.04), 0 6px 20px rgba(0,0,0,0.035); overflow: hidden">
+      <div style="padding: 20px 22px; display: flex; align-items: center; gap: 16px">
+        <svg role="img" aria-label="{{pctLabel}}" width="60" height="60" viewBox="0 0 60 60" style="transform: rotate(-90deg); flex: none"><circle cx="30" cy="30" r="25" fill="none" stroke="#f1f1f3" stroke-width="6"/><circle cx="30" cy="30" r="25" fill="none" stroke="{{bigRing}}" stroke-width="6" stroke-linecap="round" stroke-dasharray="{{bigDash}}" style="transition: stroke-dasharray .35s ease"/></svg>
+        <div style="display: flex; flex-direction: column; gap: 2px">
+          <span style="font-size: 28px; font-weight: 800; letter-spacing: -0.04em; font-variant-numeric: tabular-nums">{{pct}}</span>
+          <span style="font-size: 12.5px; color: #5f5f66">{{doneTasks}} of {{totalTasks}} tasks done</span>
+        </div>
+      </div>
+      <div style="padding: 20px 22px; border-left: 1px solid rgba(0,0,0,0.06); display: flex; flex-direction: column; justify-content: center; gap: 12px">
+        <div style="display: flex; justify-content: space-between; align-items: baseline">
+          <span style="font-size: 28px; font-weight: 800; letter-spacing: -0.04em; font-variant-numeric: tabular-nums">{{doneSteps}}<span style="font-size: 16px; color: #6b6b73; font-weight: 650"> / {{totalSteps}}</span></span>
+          <span style="font-size: 12.5px; color: #5f5f66">steps</span>
+        </div>
+        <div aria-hidden="true" style="height: 6px; border-radius: 9px; background: #f1f1f3; overflow: hidden"><div style="{{stepBar}}"></div></div>
+      </div>
+      <div style="padding: 18px 22px; border-left: 1px solid rgba(0,0,0,0.06); display: flex; flex-direction: column; gap: 10px">
+        <div style="display: flex; justify-content: space-between; align-items: baseline"><span style="font-size: 12.5px; font-weight: 650">Last 6 weeks</span><span style="font-size: 12px; color: #6b6b73">5 day streak</span></div>
+        <div aria-hidden="true" style="display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 3px">
+          <sc-for list="{{heat}}" as="h" hint-placeholder-count="42"><span style="{{h}}"></span></sc-for>
+        </div>
+      </div>
+    </section>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start">
+      <section aria-label="Tasks" style="flex: 999 1 480px; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap">
+          <div role="tablist" aria-label="Filter tasks" style="display: inline-flex; gap: 2px; padding: 4px; border-radius: 12px; background: #f4f4f5">
+            <sc-for list="{{tabs}}" as="tb" hint-placeholder-count="3">
+              <button type="button" role="tab" aria-selected="{{tb.selected}}" onClick="{{tb.pick}}" style="{{tb.style}}">{{tb.label}} <span style="font-variant-numeric: tabular-nums; opacity: 0.6">{{tb.count}}</span></button>
+            </sc-for>
+          </div>
+          <span style="font-size: 12.5px; color: #6b6b73">Click a step to tick it off</span>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px">
+          <sc-for list="{{visible}}" as="t" hint-placeholder-count="4">
+            <article class="mt-card" style="padding: 16px 16px 10px; border-radius: 16px; background: #fff; border: 1px solid rgba(0,0,0,0.07); box-shadow: 0 1px 2px rgba(0,0,0,0.04), 0 4px 14px rgba(0,0,0,0.035); display: flex; flex-direction: column; gap: 12px">
+              <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px">
+                <h3 style="{{t.titleStyle}}">{{t.title}}</h3>
+                <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 550; color: #52525b; white-space: nowrap; font-variant-numeric: tabular-nums; padding-top: 2px">{{t.count}}
+                  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" style="transform: rotate(-90deg)"><circle cx="8" cy="8" r="6" fill="none" stroke="#ececef" stroke-width="2.2"/><circle cx="8" cy="8" r="6" fill="none" stroke="{{t.ring}}" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="{{t.dash}}" style="transition: stroke-dasharray .3s ease"/></svg>
+                </span>
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 1px; margin: 0 -6px">
+                <sc-for list="{{t.subs}}" as="s" hint-placeholder-count="2">
+                  <button type="button" class="mt-sub" role="checkbox" aria-checked="{{s.done}}" onClick="{{s.toggle}}" style="display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 6px; border: 0; border-radius: 8px; background: transparent; font: inherit; text-align: left; cursor: pointer">
+                    <span aria-hidden="true" style="{{s.box}}">
+                      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+                    </span>
+                    <span style="{{s.text}}">{{s.label}}</span>
+                  </button>
+                </sc-for>
+                <span style="display: flex; align-items: center; gap: 10px; padding: 7px 6px; font-size: 13px; color: #6b6b73">
+                  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 6v12M6 12h12"/></svg>Add a step
+                </span>
+              </div>
+            </article>
+          </sc-for>
+          <button type="button" class="mt-ghost" style="min-height: 120px; border-radius: 16px; border: 1.5px dashed rgba(0,0,0,0.12); background: transparent; font: inherit; color: #52525b; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; cursor: pointer">
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            <span style="font-size: 13.5px; font-weight: 550">New task</span>
+            <kbd style="font-family: 'Geist Mono', monospace; font-size: 11px; padding: 1px 6px; border-radius: 5px; border: 1px solid rgba(0,0,0,0.1); color: #6b6b73">N</kbd>
+          </button>
+        </div>
+      </section>
+
+      <section aria-label="Ideas" style="flex: 1 1 300px; max-width: 360px; box-sizing: border-box; padding: 16px; border-radius: 18px; background: #fafafa; border: 1px solid rgba(0,0,0,0.05); display: flex; flex-direction: column; gap: 12px">
+        <div style="display: flex; justify-content: space-between; align-items: center; padding: 0 2px">
+          <h2 style="margin: 0; font-size: 14px; font-weight: 700; letter-spacing: -0.01em">Ideas</h2>
+          <kbd style="font-family: 'Geist Mono', monospace; font-size: 11px; padding: 2px 6px; border-radius: 6px; border: 1px solid rgba(0,0,0,0.1); color: #5f5f66; background: #fff">⌘I</kbd>
+        </div>
+        <label style="display: block">
+          <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Capture an idea</span>
+          <input placeholder="What's on your mind?" style="width: 100%; box-sizing: border-box; height: 40px; padding: 0 12px; border-radius: 11px; border: 1px solid rgba(0,0,0,0.08); background: #fff; font: inherit; font-size: 13.5px; color: #1c1c1e">
+        </label>
+        <div role="group" aria-label="Filter ideas" style="display: flex; flex-wrap: wrap; gap: 6px">
+          <sc-for list="{{ideaTabs}}" as="it" hint-placeholder-count="4">
+            <button type="button" class="mt-chip" aria-pressed="{{it.selected}}" onClick="{{it.pick}}" style="{{it.style}}"><span aria-hidden="true" style="{{it.dot}}"></span>{{it.label}}</button>
+          </sc-for>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 8px">
+          <sc-for list="{{ideas}}" as="i" hint-placeholder-count="5">
+            <div style="padding: 12px; border-radius: 12px; background: #fff; border: 1px solid rgba(0,0,0,0.06); display: flex; flex-direction: column; gap: 8px">
+              <span style="font-size: 13.5px; font-weight: 550; line-height: 1.4">{{i.title}}</span>
+              <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #52525b"><span aria-hidden="true" style="{{i.dot}}"></span>{{i.label}}<span aria-hidden="true" style="color: #a1a1aa">·</span>{{i.time}}</span>
+            </div>
+          </sc-for>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1000}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = {
+      filter: 'open',
+      ideaFilter: 'All',
+      tasks: [
+        { title: 'Ship the board redesign', subs: [['List view grouped by status', true], ['Table view with sorting', true], ['Due date picker', true], ['Write release notes', false], ['Deploy to production', false]] },
+        { title: 'Own login', subs: [['Sign in and sign up pages', false], ['Import Clerk accounts', false]] },
+        { title: 'Refresh app icon', subs: [['Sharper Mac icon', true], ['Home screen icon', true]] },
+        { title: 'Review pull requests', subs: [['Search by ticket key', true], ['Progress card contrast', true], ['Phone table width', true]] },
+        { title: 'Plan next milestone', subs: [['Pick three outcomes', true], ['Write the brief', false]] }
+      ]
+    };
+  }
+  toggle(ti, si) {
+    const tasks = this.state.tasks.map((t, i) => i !== ti ? t : { ...t, subs: t.subs.map((s, j) => j !== si ? s : [s[0], !s[1]]) });
+    this.setState({ tasks });
+  }
+  renderVals() {
+    const C = 37.7, BIG = 157.1;
+    const ringFor = (p) => (p >= 1 ? '#10b981' : p >= 0.5 ? '#d97706' : '#7c3aed');
+    const { tasks, filter, ideaFilter } = this.state;
+
+    const all = tasks.map((t, ti) => {
+      const done = t.subs.filter((s) => s[1]).length, total = t.subs.length, p = total ? done / total : 0;
+      const complete = done === total;
+      return {
+        title: t.title, complete, done, total, count: done + '/' + total, ring: ringFor(p), dash: (C * p).toFixed(1) + ' ' + C,
+        titleStyle: 'margin:0;font-size:15.5px;line-height:1.3;font-weight:700;letter-spacing:-0.02em;' + (complete ? 'color:#8a8a92;' : 'color:#1c1c1e;'),
+        subs: t.subs.map(([label, d], si) => ({
+          label, done: d ? 'true' : 'false', toggle: () => this.toggle(ti, si),
+          box: 'width:16px;height:16px;flex:none;box-sizing:border-box;border-radius:5px;display:grid;place-items:center;' + (d ? 'background:#1c1c1e;border:1.5px solid #1c1c1e;' : 'background:#fff;border:1.5px solid #c4c4c9;'),
+          text: 'font-size:13.5px;line-height:1.35;' + (d ? 'color:#8a8a92;text-decoration:line-through;' : 'color:#27272a;')
+        }))
+      };
+    });
+    const open = all.filter((t) => !t.complete), closed = all.filter((t) => t.complete);
+    const visible = filter === 'open' ? open : filter === 'done' ? closed : all;
+    const tabs = [['open', 'Open', open.length], ['done', 'Done', closed.length], ['all', 'All', all.length]].map(([key, label, count]) => ({
+      label, count, selected: filter === key ? 'true' : 'false', pick: () => this.setState({ filter: key }),
+      style: 'border:0;cursor:pointer;font:inherit;padding:6px 13px;border-radius:9px;font-size:13px;' +
+        (filter === key ? 'background:#fff;color:#1c1c1e;font-weight:650;box-shadow:0 1px 2px rgba(0,0,0,0.08);' : 'background:transparent;color:#52525b;font-weight:500;')
+    }));
+
+    const doneSteps = all.reduce((a, t) => a + t.done, 0), totalSteps = all.reduce((a, t) => a + t.total, 0);
+    const p = all.length ? closed.length / all.length : 0;
+
+    const dow = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+    const dayP = { 1: 1, 2: 0.75, 3: 0.2, 4: p };
+    const cal = [];
+    for (let i = 0; i < 2; i++) cal.push({ n: '', style: 'height:30px', dot: 'display:none' });
+    for (let n = 1; n <= 31; n++) {
+      const today = n === 4, has = dayP[n] !== undefined;
+      cal.push({
+        n,
+        style: 'position:relative;height:30px;display:grid;place-items:center;font-size:12px;border-radius:999px;font-variant-numeric:tabular-nums;' +
+          (today ? 'background:#1c1c1e;color:#fff;font-weight:700;' : n < 4 ? 'color:#27272a;' : 'color:#52525b;'),
+        dot: has && !today ? 'position:absolute;bottom:2px;left:50%;margin-left:-2px;width:4px;height:4px;border-radius:9px;background:' + ringFor(dayP[n]) : 'display:none'
+      });
+    }
+    const recent = [['Today', p, true], ['Thursday 3', 0.2], ['Wednesday 2', 0.75], ['Tuesday 1', 1], ['Saturday 28 Nov', 0]].map(([day, rp, active]) => ({
+      day, pct: Math.round(rp * 100) + '%', ring: ringFor(rp), dash: (C * rp).toFixed(1) + ' ' + C,
+      style: 'text-decoration:none;display:flex;align-items:center;justify-content:space-between;height:34px;padding:0 10px;border-radius:9px;' + (active ? 'background:#f0f0f2;' : '')
+    }));
+
+    const levels = ['#f1f1f3', '#e4e4e7', '#c4b5fd', '#8b5cf6', '#5b21b6'];
+    const pattern = [0,1,0,2,0,0,1, 0,3,1,0,2,0,0, 1,0,0,2,3,0,1, 0,2,1,0,0,4,1, 2,0,3,1,0,2,0, 1,3,4,2,3,0,0];
+    const heat = pattern.map((l) => 'display:block;aspect-ratio:1;border-radius:3px;background:' + levels[l]);
+
+    const labels = { Saas: '#7c3aed', Project: '#0284c7', Article: '#d97706' };
+    const allIdeas = [
+      ['Agents hub', 'Saas', '3:04'], ['Built a SEO dashboard skill for Claude Code', 'Project', '2:36'],
+      ['Top 3 cheapest AI subscriptions and who gives most value', 'Article', '22:48'],
+      ['Taste and ideas when AI gives everyone the same output', 'Article', '2:28'], ['RemoteWork: run agents with the lid closed', 'Saas', '22:19']
+    ];
+    const ideas = allIdeas.filter((i) => ideaFilter === 'All' || i[1] === ideaFilter)
+      .map(([title, l, time]) => ({ title, label: l, time, dot: 'width:7px;height:7px;border-radius:9px;background:' + labels[l] }));
+    const ideaTabs = ['All', 'Saas', 'Project', 'Article'].map((key) => ({
+      label: key, selected: ideaFilter === key ? 'true' : 'false', pick: () => this.setState({ ideaFilter: key }),
+      dot: key === 'All' ? 'display:none' : 'width:7px;height:7px;border-radius:9px;background:' + labels[key],
+      style: 'display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px;border-radius:999px;font:inherit;font-size:12.5px;cursor:pointer;' +
+        (ideaFilter === key ? 'background:#1c1c1e;color:#fff;border:1px solid #1c1c1e;font-weight:600;' : 'background:#fff;color:#3f3f46;border:1px solid rgba(0,0,0,0.08);font-weight:500;')
+    }));
+
+    return {
+      dow, cal, recent, heat, tabs, visible, ideas, ideaTabs,
+      openCount: open.length, doneTasks: closed.length, totalTasks: all.length,
+      pct: Math.round(p * 100) + '%', pctLabel: Math.round(p * 100) + ' percent of tasks done',
+      bigRing: ringFor(p), bigDash: (BIG * p).toFixed(1) + ' ' + BIG,
+      doneSteps, totalSteps,
+      stepBar: 'height:100%;border-radius:9px;background:#1c1c1e;transition:width .3s ease;width:' + (totalSteps ? Math.round((doneSteps / totalSteps) * 100) : 0) + '%'
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -17,6 +17,12 @@ export type ProjectDTO = {
   created_at: string
 }
 
+/** What `DELETE /projects/:key` removed: the project key and its ticket count. */
+export type ProjectDeleteResultDTO = {
+  deleted: string
+  tickets: number
+}
+
 export type TicketDTO = {
   id: string
   /** Display id, for example `CB-12`. */
@@ -92,6 +98,7 @@ export type ApiErrorCode =
   | "conflict"
   | "validation_failed"
   | "payload_too_large"
+  | "confirmation_required"
   | "internal"
 
 export type ApiErrorBody = {

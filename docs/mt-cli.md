@@ -84,6 +84,30 @@ $ mt project add CB "CitedBy"
 CB  CitedBy
 ```
 
+### mt project rename KEY NAME
+
+Renames a project.
+Only the name changes: the key, and so every ticket id, stays the same.
+
+```sh
+$ mt project rename CB "CitedBy web"
+CB  CitedBy web
+```
+
+### mt project delete KEY
+
+Deletes a project with all of its tickets and their notes.
+This can't be undone.
+On a terminal, `mt` asks for confirmation first.
+Pass `--yes` to skip the question.
+When not on a terminal, `--yes` is required.
+`mt` also sends the `X-Confirm-Project` header that the API requires for a project delete.
+
+```sh
+$ mt project delete CB --yes
+deleted CB and 12 tickets
+```
+
 ### mt list
 
 Lists tickets, in milestone order.

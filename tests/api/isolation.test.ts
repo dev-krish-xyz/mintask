@@ -112,6 +112,18 @@ describe("ownership isolation", () => {
     expect(project?.ticketSeq).toBe(1)
   })
 
+  it("A cannot rename or delete B's project: 404, and B's data is untouched", async () => {
+    for (const key of ["BX", "bx"]) {
+      const rename = await apiA.renameProject(key, { name: "Hijacked" })
+      expectError(rename.res, rename.json, 404, "not_found")
+      const del = await apiA.deleteProject(key)
+      expectError(del.res, del.json, 404, "not_found")
+    }
+    expect(await dbProject(b.userId, "BX")).toMatchObject({ id: bProjectId, name: "B project" })
+    expect(await dbTickets(bProjectId)).toHaveLength(1)
+    expect(await dbNotes(bTicket.id)).toHaveLength(1)
+  })
+
   it("both users can own a project with the same key, with independent numbering", async () => {
     const created = await apiA.createProject({ key: "bx", name: "A's BX" })
     expect(created.status).toBe(201)
@@ -127,5 +139,18 @@ describe("ownership isolation", () => {
 
     const listA = await apiA.listTickets("project=BX")
     expect(listA.json.tickets.map((t) => t.title)).toEqual(["A ticket"])
+  })
+
+  it("renaming and deleting A's BX leaves B's BX alone", async () => {
+    expect((await apiA.renameProject("BX", { name: "A renamed" })).status).toBe(200)
+    expect(await dbProject(b.userId, "BX")).toMatchObject({ name: "B project" })
+
+    const del = await apiA.deleteProject("BX")
+    expect(del.json).toEqual({ deleted: "BX", tickets: 1 })
+    expect(await dbProject(a.userId, "BX")).toBeNull()
+    expect(await dbProject(b.userId, "BX")).toMatchObject({ id: bProjectId })
+    expect(await dbTickets(bProjectId)).toHaveLength(1)
+    expect(await dbNotes(bTicket.id)).toHaveLength(1)
+    expect((await apiB.getTicket("BX-1")).json.ticket.title).toBe("B secret")
   })
 })

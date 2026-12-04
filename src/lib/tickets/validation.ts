@@ -127,9 +127,24 @@ const parentSchema = z.preprocess(
   z.string().trim().min(1).max(80).nullable().optional()
 )
 
+const projectNameSchema = z
+  .string()
+  .trim()
+  .min(1, "Name is required")
+  .max(LIMITS.projectName)
+
 export const projectCreateSchema = z.object({
   key: projectKeySchema,
-  name: z.string().trim().min(1, "Name is required").max(LIMITS.projectName),
+  name: projectNameSchema,
+})
+
+/**
+ * Renaming changes the name only. The key is permanent (ticket ids like CB-12
+ * are built from it), so a body that tries to send `key` is refused rather
+ * than silently ignored.
+ */
+export const projectRenameSchema = z.strictObject({
+  name: projectNameSchema,
 })
 
 export const ticketCreateSchema = z.object({
@@ -245,6 +260,7 @@ export const apiKeyCreateSchema = z.object({
 })
 
 export type ProjectCreateInput = z.infer<typeof projectCreateSchema>
+export type ProjectRenameInput = z.infer<typeof projectRenameSchema>
 export type TicketCreateInput = z.infer<typeof ticketCreateSchema>
 export type TicketPatchInput = z.infer<typeof ticketPatchSchema>
 export type NoteCreateInput = z.infer<typeof noteCreateSchema>

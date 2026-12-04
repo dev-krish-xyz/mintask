@@ -9,7 +9,12 @@ import {
   listApiKeys,
   revokeApiKey,
 } from "@/lib/tickets/server/keys"
-import { createProject, listProjects } from "@/lib/tickets/server/projects"
+import {
+  createProject,
+  deleteProject,
+  listProjects,
+  renameProject,
+} from "@/lib/tickets/server/projects"
 import {
   addNote,
   createTicket,
@@ -22,6 +27,7 @@ import {
 import type {
   ApiErrorCode,
   ApiKeyDTO,
+  ProjectDeleteResultDTO,
   ProjectDTO,
   TicketDTO,
   TicketDetailDTO,
@@ -31,6 +37,8 @@ import {
   apiKeyCreateSchema,
   noteCreateSchema,
   projectCreateSchema,
+  projectKeySchema,
+  projectRenameSchema,
   statusSchema,
   ticketCreateSchema,
   ticketListQuerySchema,
@@ -107,6 +115,29 @@ export async function createProjectAction(
 ): Promise<TicketActionResult<ProjectDTO>> {
   return run("createProject", (userId) =>
     createProject(userId, projectCreateSchema.parse(input))
+  )
+}
+
+/** Changes the project's name; its key never changes. */
+export async function renameProjectAction(
+  key: string,
+  input: z.input<typeof projectRenameSchema>
+): Promise<TicketActionResult<ProjectDTO>> {
+  return run("renameProject", (userId) =>
+    renameProject(
+      userId,
+      projectKeySchema.parse(key),
+      projectRenameSchema.parse(input)
+    )
+  )
+}
+
+/** Deletes the project with its tickets and notes; returns what went. */
+export async function deleteProjectAction(
+  key: string
+): Promise<TicketActionResult<ProjectDeleteResultDTO>> {
+  return run("deleteProject", (userId) =>
+    deleteProject(userId, projectKeySchema.parse(key), { via: "action" })
   )
 }
 

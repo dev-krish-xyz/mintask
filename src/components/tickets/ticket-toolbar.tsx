@@ -1,12 +1,13 @@
 "use client"
 
-import { useRef, type KeyboardEvent } from "react"
+import { useRef, type KeyboardEvent, type RefObject } from "react"
 import { ListFilter, Search } from "lucide-react"
 
 import { FilterChips, FilterMenuItems } from "@/components/tickets/ticket-filters"
 import {
   TICKET_VIEWS,
   VIEW_LABELS,
+  type TicketsPhase,
   type TicketsView,
   type TicketsViewProps,
 } from "@/components/tickets/tickets-view"
@@ -17,6 +18,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
+import {
+  useSlidingIndicator,
+  useSwapIn,
+  type SwapVariant,
+} from "@/hooks/use-motion"
 import { cn } from "@/lib/utils"
 
 /** The region the view tabs control; Board, List and Table render inside. */
@@ -25,6 +31,34 @@ export const VIEW_PANEL_ID = "tickets-view-panel"
 export function viewTabId(view: TicketsView) {
   return `tickets-view-tab-${view}`
 }
+
+const SWAP_KEY_SEPARATOR = "\n"
+
+function viewPanelSwapVariant(previous: string, next: string): SwapVariant {
+  const previousView = previous.split(SWAP_KEY_SEPARATOR)[1]
+  const nextView = next.split(SWAP_KEY_SEPARATOR)[1]
+  return previousView !== nextView ? "rise" : "fade"
+}
+
+/**
+ * Motion spec sections 2.4 and 2.5: the view panel fades and rises 4px on a
+ * view switch, and only fades on a project switch or when the skeleton is
+ * replaced by the loaded view.
+ */
+export function useViewPanelSwap(
+  panelRef: RefObject<HTMLElement | null>,
+  projectId: string | null,
+  view: TicketsView,
+  phase: TicketsPhase
+) {
+  const key = [projectId ?? "", view, phase === "ready" ? "ready" : "waiting"].join(
+    SWAP_KEY_SEPARATOR
+  )
+  useSwapIn(panelRef, key, { variant: viewPanelSwapVariant, duration: 200 })
+}
+
+const SELECTED_PILL =
+  "rounded-[9px] bg-card shadow-[0_1px_2px_oklch(0_0_0/0.08)] ring-1 ring-black/[0.04] dark:bg-white/[0.11] dark:shadow-none dark:ring-white/10"
 
 /**
  * Board, List, Table switcher (spec section 5.1): a tablist with roving
@@ -40,6 +74,7 @@ export function ViewTabs({
   tabClassName?: string
 }) {
   const listRef = useRef<HTMLDivElement>(null)
+  const { indicatorRef, ready: indicatorReady } = useSlidingIndicator(listRef, view)
 
   function select(next: TicketsView) {
     if (next !== view) onViewChange(next)
@@ -75,12 +110,23 @@ export function ViewTabs({
       ref={listRef}
       role="tablist"
       aria-label="View"
+      data-indicator-ready={indicatorReady ? "" : undefined}
       className={cn(
-        "inline-flex h-9 items-center gap-0.5 rounded-[12px] bg-foreground/[0.05] p-1 dark:bg-white/[0.06]",
+        "relative inline-flex h-9 items-center gap-0.5 rounded-[13px] bg-foreground/[0.05] p-1 dark:bg-white/[0.06]",
         className
       )}
       onKeyDown={onKeyDown}
     >
+      {/* One pill slides between tabs; until it is measured, the selected tab draws its own. */}
+      <span
+        ref={indicatorRef}
+        aria-hidden="true"
+        className={cn(
+          SELECTED_PILL,
+          "pointer-events-none absolute top-0 left-0",
+          !indicatorReady && "invisible"
+        )}
+      />
       {TICKET_VIEWS.map((item) => {
         const selected = item === view
         return (
@@ -89,14 +135,16 @@ export function ViewTabs({
             id={viewTabId(item)}
             type="button"
             role="tab"
+            data-indicator-key={item}
             aria-selected={selected}
             aria-controls={VIEW_PANEL_ID}
             tabIndex={selected ? 0 : -1}
             className={cn(
-              "h-7 rounded-[9px] px-3.5 text-[13px] font-medium transition-colors duration-150 ease-out outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+              "relative z-10 h-7 rounded-[9px] px-3.5 text-[13px] font-medium transition-colors duration-150 ease-out outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
               selected
-                ? "bg-card text-foreground shadow-[0_1px_2px_oklch(0_0_0/0.08)] ring-1 ring-black/[0.04] dark:bg-white/[0.11] dark:shadow-none dark:ring-white/10"
+                ? "text-foreground"
                 : "text-muted-foreground hover:text-foreground",
+              selected && !indicatorReady && SELECTED_PILL,
               tabClassName
             )}
             onClick={() => select(item)}

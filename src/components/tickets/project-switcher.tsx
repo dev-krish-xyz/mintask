@@ -1,6 +1,7 @@
 "use client"
 
 import { ChevronDown, Plus } from "lucide-react"
+import type { Ref } from "react"
 
 import {
   DropdownMenu,
@@ -23,6 +24,8 @@ type ProjectSwitcherProps = {
   isPhone: boolean
   onSelect: (key: string) => void
   onNewProject: () => void
+  /** The title button, so the page can move focus to it (after a project delete). */
+  triggerRef?: Ref<HTMLButtonElement>
 }
 
 /** The header title as a project menu (spec sections 4 and 9). */
@@ -33,6 +36,7 @@ export function ProjectSwitcher({
   isPhone,
   onSelect,
   onNewProject,
+  triggerRef,
 }: ProjectSwitcherProps) {
   return (
     // The pull-left sits on the h1, not the button: a negative margin inside
@@ -49,6 +53,7 @@ export function ProjectSwitcher({
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button
+            ref={triggerRef}
             type="button"
             className="inline-flex max-w-full items-center gap-1 rounded-lg px-1.5 outline-none transition-colors duration-150 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 aria-expanded:bg-muted"
           >

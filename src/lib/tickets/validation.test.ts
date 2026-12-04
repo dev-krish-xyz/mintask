@@ -4,11 +4,34 @@ import {
   importSchema,
   isCalendarDate,
   noteCreateSchema,
+  LIMITS,
   projectCreateSchema,
+  projectRenameSchema,
   ticketCreateSchema,
   ticketListQuerySchema,
   ticketPatchSchema,
 } from "@/lib/tickets/validation"
+
+describe("projectRenameSchema", () => {
+  it("trims the name", () => {
+    expect(projectRenameSchema.parse({ name: "  Mintask  " })).toEqual({ name: "Mintask" })
+  })
+
+  it.each([{}, { name: "" }, { name: "   " }, { name: 3 }])("rejects %j", (body) => {
+    expect(projectRenameSchema.safeParse(body).success).toBe(false)
+  })
+
+  it("applies the same length limit as create", () => {
+    const max = "x".repeat(LIMITS.projectName)
+    expect(projectRenameSchema.safeParse({ name: max }).success).toBe(true)
+    expect(projectRenameSchema.safeParse({ name: `${max}x` }).success).toBe(false)
+    expect(projectCreateSchema.safeParse({ key: "CB", name: `${max}x` }).success).toBe(false)
+  })
+
+  it("refuses a key, which cannot change", () => {
+    expect(projectRenameSchema.safeParse({ name: "New", key: "ZZ" }).success).toBe(false)
+  })
+})
 
 describe("projectCreateSchema", () => {
   it("upper-cases the key", () => {

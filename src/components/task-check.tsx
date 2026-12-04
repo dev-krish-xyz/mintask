@@ -23,7 +23,9 @@ export function TaskCheck({
       aria-label={label}
       onClick={onToggle}
       className={cn(
-        "mt-0.5 flex shrink-0 items-center justify-center rounded-full border-[1.5px] transition-[background-color,border-color,transform,color] duration-200 ease-out",
+        "relative mt-0.5 flex shrink-0 items-center justify-center rounded-full border-[1.5px] transition-[background-color,border-color,transform,color] duration-200 ease-out",
+        // 44px hit area on touch; the visual circle stays small.
+        "pointer-coarse:after:absolute pointer-coarse:after:-inset-3.5",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-2 focus-visible:ring-offset-background",
         "active:scale-90",
         size === "md" ? "size-5" : "size-[18px]",

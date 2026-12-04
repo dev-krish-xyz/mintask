@@ -63,13 +63,6 @@ export function getMonthGrid(year: number, month: number): (string | null)[] {
 
 export const WEEKDAYS = ["S", "M", "T", "W", "T", "F", "S"] as const
 
-export function formatMonthYearFromKey(key: string): string {
-  return parseDateKey(key).toLocaleDateString(undefined, {
-    month: "long",
-    year: "numeric",
-  })
-}
-
 export function addDaysToKey(key: string, days: number): string {
   const date = parseDateKey(key)
   date.setDate(date.getDate() + days)
@@ -82,12 +75,9 @@ export function startOfWeekKey(key: string): string {
   return toDateKey(date)
 }
 
-export function getWeekKeys(key: string): string[] {
-  const start = startOfWeekKey(key)
-  return Array.from({ length: 7 }, (_, index) => addDaysToKey(start, index))
-}
-
 export function getScrollableDayKeys(selected: string, today = todayKey()): string[] {
+  // An invalid key parses to NaN, and the loop below would never end.
+  if (!isDateKey(selected) || !isDateKey(today)) return []
   let start = addDaysToKey(today, -60)
   let end = addDaysToKey(today, 45)
   if (selected < start) start = selected
@@ -105,21 +95,6 @@ export function formatWeekdayShort(key: string): string {
     .toLocaleDateString(undefined, { weekday: "short" })
     .slice(0, 3)
     .toUpperCase()
-}
-
-export function getHeatmapWeeks(endKey: string, weekCount = 5): string[][] {
-  const start = addDaysToKey(startOfWeekKey(endKey), -(weekCount - 1) * 7)
-  const weeks: string[][] = []
-
-  for (let week = 0; week < weekCount; week += 1) {
-    const days: string[] = []
-    for (let day = 0; day < 7; day += 1) {
-      days.push(addDaysToKey(start, week * 7 + day))
-    }
-    weeks.push(days)
-  }
-
-  return weeks
 }
 
 export function formatHeatmapRange(startKey: string, endKey: string): string {

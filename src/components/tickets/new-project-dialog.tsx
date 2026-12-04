@@ -168,14 +168,14 @@ export function NewProjectDialog({
             <Button
               type="button"
               variant="ghost"
-              className="h-8 rounded-full"
+              className="h-8 rounded-[10px]"
               onClick={() => onOpenChange(false)}
             >
               Cancel
             </Button>
             <Button
               type="submit"
-              className="h-8 rounded-full px-3.5"
+              className="h-8 rounded-[10px] px-3.5"
               disabled={!valid || saving || conflictKey === key}
             >
               {saving ? "Creating…" : "Create project"}

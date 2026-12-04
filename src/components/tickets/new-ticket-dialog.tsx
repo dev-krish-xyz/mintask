@@ -302,14 +302,14 @@ export function NewTicketDialog({
           <Button
             type="button"
             variant="ghost"
-            className="ml-auto h-8 rounded-full"
+            className="ml-auto h-8 rounded-[10px]"
             onClick={() => onOpenChange(false)}
           >
             Cancel
           </Button>
           <Button
             type="button"
-            className="h-8 rounded-full px-3.5"
+            className="h-8 rounded-[10px] px-3.5"
             disabled={!canCreate}
             onClick={() => void create(false)}
           >

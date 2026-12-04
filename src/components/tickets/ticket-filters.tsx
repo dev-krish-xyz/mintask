@@ -365,7 +365,7 @@ export function FilterChips({
             size="icon-sm"
             data-chip-remove=""
             aria-label={`Remove ${chip.facet} filter`}
-            className="size-7 shrink-0 rounded-[9px] text-muted-foreground hover:text-foreground"
+            className="size-7 shrink-0 rounded-[8px] text-muted-foreground hover:text-foreground"
             onClick={() => {
               pendingFocus.current = index
               chip.onRemove()

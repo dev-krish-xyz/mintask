@@ -63,10 +63,13 @@ function wrap<P, Args extends unknown[]>(
   }
 }
 
-/** The route pattern (`/api/v1/tickets/:id`), never the caller's ticket id. */
+/**
+ * The route pattern (`/api/v1/tickets/:id`, `/api/v1/projects/:id`), never
+ * the caller's ticket id or project key.
+ */
 function routePattern(request: Request) {
   return new URL(request.url).pathname.replace(
-    /^(\/api\/v1\/tickets\/)(?!import$)[^/]+/,
+    /^(\/api\/v1\/(?:tickets\/(?!import$)|projects\/))[^/]+/,
     "$1:id"
   )
 }

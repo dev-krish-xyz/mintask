@@ -42,6 +42,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { EASE_OUT } from "@/lib/motion"
 import type { TicketStatus } from "@/lib/tickets/status"
 import type { TicketDTO } from "@/lib/tickets/types"
 import { cn } from "@/lib/utils"
@@ -84,6 +85,12 @@ export type TicketBoardProps = {
   projectEmpty: boolean
   filtersActive: boolean
   highlightId?: string | null
+  /**
+   * The ticket just created, whose card plays `mt-enter` once. Set only on
+   * creation, never derived from lane contents, so a card dragged to another
+   * lane does not replay its entrance.
+   */
+  enteringId?: string | null
   /** Called after a drop that changed status or position. */
   onMove: (ticketId: string, status: TicketStatus, visibleIds: string[]) => void
   /** Told when a drag starts and ends, so background refreshes can wait. */
@@ -106,6 +113,7 @@ export function TicketBoard({
   projectEmpty,
   filtersActive,
   highlightId = null,
+  enteringId = null,
   onMove,
   onDragActiveChange,
   onOpenTicket,
@@ -316,6 +324,7 @@ export function TicketBoard({
             }
             dragActive={activeId !== null}
             highlightId={highlightId}
+            enteringId={enteringId}
             onOpenTicket={onOpenTicket}
             onNewTicket={onNewTicketInStatus}
             onShowOnly={
@@ -331,7 +340,9 @@ export function TicketBoard({
         ))}
       </div>
       <DragOverlay
-        dropAnimation={reducedMotion ? null : { duration: 150, easing: "ease" }}
+        dropAnimation={
+          reducedMotion ? null : { duration: 200, easing: EASE_OUT }
+        }
       >
         {activeTicket ? (
           <TicketCard ticket={activeTicket} className={ticketOverlayClass} />
@@ -350,6 +361,7 @@ function Lane({
   emptyText,
   dragActive,
   highlightId,
+  enteringId,
   onOpenTicket,
   onNewTicket,
   onShowOnly,
@@ -360,6 +372,7 @@ function Lane({
   emptyText: string
   dragActive: boolean
   highlightId: string | null
+  enteringId: string | null
   onOpenTicket?: (ticket: TicketDTO) => void
   onNewTicket?: (status: TicketStatus) => void
   onShowOnly?: () => void
@@ -379,7 +392,7 @@ function Lane({
       ref={setNodeRef}
       aria-labelledby={headingId}
       className={cn(
-        "flex min-h-0 flex-col rounded-[14px] transition-colors duration-150 ease-out",
+        "flex min-h-0 flex-col rounded-[16px] transition-colors duration-150 ease-out",
         targeted &&
           "bg-foreground/[0.035] ring-1 ring-foreground/10 dark:bg-white/[0.035]"
       )}
@@ -460,6 +473,7 @@ function Lane({
                 key={ticket.id}
                 ticket={ticket}
                 highlighted={highlightId === ticket.id}
+                className={enteringId === ticket.id ? "mt-enter" : undefined}
                 dragActive={dragActive}
                 onOpen={onOpenTicket}
               />

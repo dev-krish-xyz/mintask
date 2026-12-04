@@ -21,6 +21,11 @@ export const VIEW_LABELS: Record<TicketsView, string> = {
 export type TicketsP2Callbacks = {
   onNewTicket?: (status?: TicketStatus) => void
   onNewProject?: () => void
+  /** Rename or delete the active project; absent when there is none. */
+  onRenameProject?: () => void
+  onDeleteProject?: () => void
+  /** The header's "More" menu button; focus returns here after a dialog it opened. */
+  projectMenuRef?: RefObject<HTMLButtonElement | null>
   onOpenApiKeys?: () => void
   onOpenTicket?: (ticket: TicketDTO) => void
   onNewTicketInStatus?: (status: TicketStatus) => void

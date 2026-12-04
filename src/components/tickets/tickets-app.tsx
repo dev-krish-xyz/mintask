@@ -1,11 +1,17 @@
 "use client"
 
+import "@/styles/motion.css"
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 
 import { ApiKeysDialog } from "@/components/tickets/api-keys-dialog"
 import { NewProjectDialog } from "@/components/tickets/new-project-dialog"
 import { NewTicketDialog } from "@/components/tickets/new-ticket-dialog"
+import {
+  DeleteProjectDialog,
+  RenameProjectDialog,
+} from "@/components/tickets/project-manage-dialogs"
 import { ProjectSwitcher } from "@/components/tickets/project-switcher"
 import { TicketDetailSheet } from "@/components/tickets/ticket-detail-sheet"
 import { focusFiltersButton } from "@/components/tickets/ticket-states"
@@ -23,6 +29,7 @@ import {
 } from "@/components/tickets/use-ticket-params"
 import { useMobileLayout } from "@/hooks/use-mobile-layout"
 import { useProjectTickets, useTicketProjects } from "@/hooks/use-tickets"
+import { installInputModality, isKeyboardIntent } from "@/lib/motion"
 import { defaultNewTicketStatus } from "@/lib/tickets/filters"
 import type { TicketStatus } from "@/lib/tickets/status"
 import type { ProjectDTO, TicketDTO } from "@/lib/tickets/types"
@@ -32,6 +39,8 @@ const LAST_PROJECT_KEY = "mintask:tickets:last-project"
 const HIGHLIGHT_MS = 1200
 /** How long to look for a new card to render (URL update, phone tab switch). */
 const HIGHLIGHT_FIND_MS = 3000
+/** How long a new card keeps `mt-enter`: its 200ms entrance plus slack. */
+const ENTERING_MS = 400
 
 function readLastProject() {
   if (typeof window === "undefined") return null
@@ -51,6 +60,10 @@ export function TicketsApp() {
   const isPhone = useMobileLayout()
   const { params, setParams } = useTicketParams()
   const projectsState = useTicketProjects()
+
+  // Keyboard actions skip motion (motion spec 3.2). After hydration, so the
+  // server HTML never carries the attribute.
+  useEffect(() => installInputModality(), [])
 
   const [lastProject] = useState(readLastProject)
   const activeProject = useMemo(() => {
@@ -72,7 +85,7 @@ export function TicketsApp() {
     }
   }, [activeProject])
 
-  const ticketsState = useProjectTickets(activeProject?.key ?? null)
+  const ticketsState = useProjectTickets(activeProject)
   const { tickets, move, applyTicket, removeTicket, adjustNoteCount } =
     ticketsState
 
@@ -169,6 +182,15 @@ export function TicketsApp() {
   const [highlight, setHighlight] = useState<{ id: string; key: string } | null>(
     null
   )
+  // The card of a ticket just created plays its entrance once (motion spec
+  // 2.4). Set only on creation, never derived from lane contents, so a card
+  // dragged to another lane does not replay it.
+  const [enteringId, setEnteringId] = useState<string | null>(null)
+  useEffect(() => {
+    if (!enteringId) return
+    const timer = window.setTimeout(() => setEnteringId(null), ENTERING_MS)
+    return () => window.clearTimeout(timer)
+  }, [enteringId])
 
   // A new ticket the filters hide, so the board can say where it went.
   const [createdHidden, setCreatedHidden] = useState<{
@@ -216,7 +238,11 @@ export function TicketsApp() {
         return
       }
       if (switchLane) setParams(lanePatch)
-      if (visible) setHighlight({ id: ticket.id, key: ticket.key })
+      if (visible) {
+        setHighlight({ id: ticket.id, key: ticket.key })
+        // Keyboard-created tickets appear at once, like every keyboard action.
+        if (!isKeyboardIntent()) setEnteringId(ticket.id)
+      }
     },
     [applyTicket, matchesFilters, phoneBoard, lane, setParams]
   )
@@ -282,9 +308,10 @@ export function TicketsApp() {
     [tickets]
   )
 
-  // Project switcher and New project.
+  // Project switcher and New project. A null key (after the last project is
+  // deleted) clears the param, which shows the "no projects" state.
   const onSelectProject = useCallback(
-    (key: string) => {
+    (key: string | null) => {
       setQuery("")
       setCreatedHidden(null)
       setParams({
@@ -317,6 +344,99 @@ export function TicketsApp() {
     [addProject, onSelectProject]
   )
 
+  // Rename and Delete act on the active project, snapshotted when the dialog
+  // opens: while it fades out after a delete, it still names the deleted
+  // project (not the next one) and stays mounted even if none is left.
+  // `session` remounts each dialog so every open starts fresh.
+  const [manageProject, setManageProject] = useState<{
+    dialog: "rename" | "delete" | null
+    session: number
+    project: ProjectDTO | null
+    /** The delete dialog's ticket count, frozen when it closes. */
+    closedCount: number | null
+    /** Where focus goes once the dialog has closed. */
+    returnFocus: "menu" | "switcher"
+  }>({ dialog: null, session: 0, project: null, closedCount: null, returnFocus: "menu" })
+  const projectMenuRef = useRef<HTMLButtonElement>(null)
+  const switcherRef = useRef<HTMLButtonElement>(null)
+  const openManageDialog = useCallback(
+    (dialog: "rename" | "delete") => {
+      if (!activeProject) return
+      setManageProject((previous) => ({
+        dialog,
+        session: previous.session + 1,
+        project: activeProject,
+        closedCount: null,
+        returnFocus: "menu",
+      }))
+    },
+    [activeProject]
+  )
+  const onRenameProject = useCallback(() => openManageDialog("rename"), [openManageDialog])
+  const onDeleteProject = useCallback(() => openManageDialog("delete"), [openManageDialog])
+  // Live while the dialog is open (the active project cannot change under a
+  // modal), frozen once it closes so the count does not flicker as it fades.
+  const liveDeleteCount =
+    phase === "ready" &&
+    manageProject.project &&
+    activeProject?.id === manageProject.project.id
+      ? tickets.length
+      : null
+  const deleteCount =
+    manageProject.dialog === "delete" ? liveDeleteCount : manageProject.closedCount
+  const onManageOpenChange = useCallback(
+    (open: boolean) => {
+      if (open) return
+      setManageProject((previous) => ({
+        ...previous,
+        dialog: null,
+        closedCount: liveDeleteCount,
+      }))
+    },
+    [liveDeleteCount]
+  )
+  const onManageCloseAutoFocus = useCallback(
+    (event: Event) => {
+      const target =
+        manageProject.returnFocus === "switcher"
+          ? (switcherRef.current ?? projectMenuRef.current)
+          : projectMenuRef.current
+      if (!target) return
+      event.preventDefault()
+      target.focus()
+    },
+    [manageProject.returnFocus]
+  )
+  const { replaceProject, removeProject } = projectsState
+  const onProjectRenamed = useCallback(
+    (project: ProjectDTO) => {
+      replaceProject(project)
+      setManageProject((previous) => ({ ...previous, dialog: null }))
+    },
+    [replaceProject]
+  )
+  const onProjectDeleted = useCallback(
+    (key: string) => {
+      const next =
+        projectsState.projects.find((project) => project.key !== key) ?? null
+      removeProject(key)
+      setManageProject((previous) => ({
+        ...previous,
+        dialog: null,
+        closedCount: liveDeleteCount,
+        returnFocus: "switcher",
+      }))
+      try {
+        if (next) window.localStorage.setItem(LAST_PROJECT_KEY, next.key)
+        else window.localStorage.removeItem(LAST_PROJECT_KEY)
+      } catch {
+        // Storage can be unavailable (private mode); the URL still works.
+      }
+      onSelectProject(next?.key ?? null)
+    },
+    [projectsState.projects, removeProject, onSelectProject, liveDeleteCount]
+  )
+
   const [apiKeysOpen, setApiKeysOpen] = useState(false)
   const onOpenApiKeys = useCallback(() => setApiKeysOpen(true), [])
 
@@ -330,6 +450,7 @@ export function TicketsApp() {
         isPhone={isPhone}
         onSelect={onSelectProject}
         onNewProject={onNewProject}
+        triggerRef={switcherRef}
       />
     ),
     [projects, projectKey, isPhone, onSelectProject, onNewProject]
@@ -340,6 +461,9 @@ export function TicketsApp() {
     onNewTicket,
     onNewTicketInStatus: onNewTicket,
     onNewProject,
+    onRenameProject: activeProject ? onRenameProject : undefined,
+    onDeleteProject: activeProject ? onDeleteProject : undefined,
+    projectMenuRef,
     onOpenApiKeys,
     renderProjectTitle,
   }
@@ -427,6 +551,27 @@ export function TicketsApp() {
         onOpenChange={onNewProjectOpenChange}
         onCreated={onProjectCreated}
       />
+      {manageProject.project ? (
+        <>
+          <RenameProjectDialog
+            key={`rename-${manageProject.session}`}
+            open={manageProject.dialog === "rename"}
+            onOpenChange={onManageOpenChange}
+            onCloseAutoFocus={onManageCloseAutoFocus}
+            project={manageProject.project}
+            onRenamed={onProjectRenamed}
+          />
+          <DeleteProjectDialog
+            key={`delete-${manageProject.session}`}
+            open={manageProject.dialog === "delete"}
+            onOpenChange={onManageOpenChange}
+            onCloseAutoFocus={onManageCloseAutoFocus}
+            project={manageProject.project}
+            ticketCount={deleteCount}
+            onDeleted={onProjectDeleted}
+          />
+        </>
+      ) : null}
       <ApiKeysDialog open={apiKeysOpen} onOpenChange={setApiKeysOpen} />
     </>
   )
@@ -436,6 +581,8 @@ export function TicketsApp() {
       <>
         <TicketsPhone
           {...view}
+          projectId={activeProject?.id ?? null}
+          enteringId={enteringId}
           lane={lane}
           onLaneChange={(next) => setParams({ lane: next })}
         />
@@ -448,6 +595,8 @@ export function TicketsApp() {
     <>
       <TicketsDesktop
         {...view}
+        projectId={activeProject?.id ?? null}
+        enteringId={enteringId}
         moveError={moveError}
         onDismissMoveError={onDismissMoveError}
         onMove={onMove}

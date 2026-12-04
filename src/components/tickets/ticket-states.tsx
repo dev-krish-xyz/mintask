@@ -89,7 +89,7 @@ export function PhoneSkeleton() {
         {[0, 1, 2].map((index) => (
           <div
             key={index}
-            className="h-9 w-24 shrink-0 animate-pulse rounded-full bg-foreground/[0.06] motion-reduce:animate-none"
+            className="h-9 w-24 shrink-0 animate-pulse rounded-[10px] bg-foreground/[0.06] motion-reduce:animate-none"
           />
         ))}
       </div>
@@ -142,7 +142,7 @@ export function LoadError({ onRetry }: { onRetry: () => void }) {
       <Button
         type="button"
         variant="outline"
-        className="mt-6 h-8 rounded-full px-3.5"
+        className="mt-6 h-8 rounded-[10px] px-3.5"
         onClick={onRetry}
       >
         <RotateCw />
@@ -160,7 +160,7 @@ export function NoProjects({ onNewProject }: { onNewProject?: () => void }) {
     >
       <Button
         type="button"
-        className="mt-6 h-8 rounded-full px-3.5"
+        className="mt-6 h-8 rounded-[10px] px-3.5"
         onClick={onNewProject}
       >
         <Plus />
@@ -179,7 +179,7 @@ export function NoTickets({ onNewTicket }: { onNewTicket?: () => void }) {
     >
       <Button
         type="button"
-        className="mt-6 h-8 rounded-full px-3.5"
+        className="mt-6 h-8 rounded-[10px] px-3.5"
         onClick={onNewTicket}
       >
         <Plus />
@@ -226,6 +226,48 @@ export function focusFiltersButton() {
 }
 
 const CREATED_HIDDEN_MS = 6000
+/** Banner close duration (--mt-dur-exit) plus a frame, before its text empties. */
+const BANNER_EXIT_MS = 160
+
+/**
+ * The banner key to render: the current one, or the last one while the
+ * banner plays its close, so the text does not vanish before it collapses.
+ */
+function useClosingKey(key: string | null): string | null {
+  const [last, setLast] = useState(key)
+  // Adjusting state during render, as React recommends over an effect.
+  if (key !== null && key !== last) setLast(key)
+
+  useEffect(() => {
+    if (key !== null || last === null) return
+    const timer = window.setTimeout(() => setLast(null), BANNER_EXIT_MS)
+    return () => window.clearTimeout(timer)
+  }, [key, last])
+
+  return key ?? last
+}
+
+/**
+ * Banner open and close (motion spec section 2.4): the height grows from
+ * 0fr to 1fr while the content fades and drops 4px. Closing is shorter.
+ * Reduced motion keeps the fade and switches the height at once; keyboard
+ * actions are instant. Closed content is inert so focus cannot reach it.
+ */
+function BannerReveal({ open, children }: { open: boolean; children: ReactNode }) {
+  return (
+    <div
+      data-open={open ? "" : undefined}
+      inert={!open}
+      className="group/banner grid grid-rows-[0fr] transition-[grid-template-rows] duration-(--mt-dur-exit) ease-(--mt-ease-out) data-open:grid-rows-[1fr] data-open:duration-(--mt-dur-base) motion-reduce:transition-none [[data-mt-input=keyboard]_&]:transition-none"
+    >
+      <div className="min-h-0 overflow-hidden">
+        <div className="-translate-y-1 opacity-0 transition-[opacity,translate] duration-(--mt-dur-exit) ease-(--mt-ease-out) group-data-open/banner:translate-y-0 group-data-open/banner:opacity-100 group-data-open/banner:duration-(--mt-dur-base) motion-reduce:translate-y-0 [[data-mt-input=keyboard]_&]:transition-none">
+          {children}
+        </div>
+      </div>
+    </div>
+  )
+}
 
 /**
  * "Created CB-12, hidden by filters" note, shown when a new ticket does not
@@ -239,35 +281,44 @@ export function CreatedHiddenBanner({
   onDismiss,
   className,
 }: {
-  /** Null renders only the empty live region. */
+  /** Null closes the note and leaves only the empty live region. */
   ticketKey: string | null
   onClearFilters: () => void
   onDismiss: () => void
   className?: string
 }) {
+  const shownKey = useClosingKey(ticketKey)
+  const open = ticketKey !== null
+
   return (
     <div role="status" className="shrink-0">
-      {ticketKey ? (
-        // Keyed so each new ticket starts with a fresh timer and pause state.
-        <CreatedHiddenNote
-          key={ticketKey}
-          ticketKey={ticketKey}
-          onClearFilters={onClearFilters}
-          onDismiss={onDismiss}
-          className={className}
-        />
-      ) : null}
+      <BannerReveal open={open}>
+        {shownKey ? (
+          // Keyed so each new ticket starts with a fresh timer and pause state.
+          <CreatedHiddenNote
+            key={shownKey}
+            ticketKey={shownKey}
+            open={open}
+            onClearFilters={onClearFilters}
+            onDismiss={onDismiss}
+            className={className}
+          />
+        ) : null}
+      </BannerReveal>
     </div>
   )
 }
 
 function CreatedHiddenNote({
   ticketKey,
+  open,
   onClearFilters,
   onDismiss,
   className,
 }: {
   ticketKey: string
+  /** False while the note plays its close; its timer stops. */
+  open: boolean
   onClearFilters: () => void
   onDismiss: () => void
   className?: string
@@ -277,10 +328,10 @@ function CreatedHiddenNote({
   const paused = hovered || focused
 
   useEffect(() => {
-    if (paused) return
+    if (paused || !open) return
     const timer = window.setTimeout(onDismiss, CREATED_HIDDEN_MS)
     return () => window.clearTimeout(timer)
-  }, [paused, onDismiss])
+  }, [paused, open, onDismiss])
 
   const dismiss = () => {
     onDismiss()
@@ -291,7 +342,7 @@ function CreatedHiddenNote({
   return (
     <div
       className={cn(
-        "mb-3 flex items-center gap-2 rounded-[10px] bg-foreground/[0.06] py-1.5 pr-1.5 pl-3 text-[12.5px] text-foreground",
+        "mb-3 flex items-center gap-2 rounded-[12px] bg-foreground/[0.06] py-1.5 pr-1.5 pl-3 text-[12.5px] text-foreground",
         className
       )}
       onPointerEnter={() => setHovered(true)}
@@ -310,7 +361,7 @@ function CreatedHiddenNote({
         type="button"
         variant="ghost"
         size="xs"
-        className="rounded-full"
+        className="rounded-[6px]"
         onClick={onClearFilters}
       >
         Clear filters
@@ -320,7 +371,7 @@ function CreatedHiddenNote({
         variant="ghost"
         size="icon-xs"
         aria-label="Dismiss"
-        className="rounded-full text-muted-foreground hover:text-foreground"
+        className="rounded-[6px] text-muted-foreground hover:text-foreground"
         onClick={dismiss}
       >
         <X />
@@ -329,37 +380,49 @@ function CreatedHiddenNote({
   )
 }
 
-/** "Couldn't move CB-12" banner. Closes on X or after 6 seconds. */
+/**
+ * "Couldn't move CB-12" banner. Closes on X or after 6 seconds. Always
+ * mounted, so it can open and close smoothly and the alert region exists
+ * before its text arrives.
+ */
 export function MoveFailedBanner({
   ticketKey,
   onDismiss,
 }: {
-  ticketKey: string
+  /** Null closes the banner. */
+  ticketKey: string | null
   onDismiss: () => void
 }) {
+  const shownKey = useClosingKey(ticketKey)
+  const open = ticketKey !== null
+
   useEffect(() => {
+    if (ticketKey === null) return
     const timer = window.setTimeout(onDismiss, 6000)
     return () => window.clearTimeout(timer)
   }, [ticketKey, onDismiss])
 
   return (
-    <div
-      role="alert"
-      className="mb-3 flex shrink-0 items-center gap-2 rounded-[10px] bg-destructive/10 px-3 py-2 text-[12.5px] text-destructive"
-    >
-      <span className="min-w-0 flex-1">
-        Couldn&apos;t move {ticketKey}. It&apos;s back where it was.
-      </span>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-xs"
-        aria-label="Dismiss"
-        className="rounded-full text-destructive hover:bg-destructive/10 hover:text-destructive"
-        onClick={onDismiss}
-      >
-        <X />
-      </Button>
+    <div role="alert" className="shrink-0">
+      <BannerReveal open={open}>
+        {shownKey ? (
+          <div className="mb-3 flex items-center gap-2 rounded-[14px] bg-destructive/10 px-3 py-2 text-[12.5px] text-destructive">
+            <span className="min-w-0 flex-1">
+              Couldn&apos;t move {shownKey}. It&apos;s back where it was.
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-label="Dismiss"
+              className="rounded-[6px] text-destructive hover:bg-destructive/10 hover:text-destructive"
+              onClick={onDismiss}
+            >
+              <X />
+            </Button>
+          </div>
+        ) : null}
+      </BannerReveal>
     </div>
   )
 }

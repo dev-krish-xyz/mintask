@@ -1,45 +1,31 @@
 "use client"
 
-import { useMemo, useState } from "react"
-import Link from "next/link"
-import {
-  Ellipsis,
-  Import,
-  Pencil,
-  PenLine,
-  Plus,
-  Search,
-  SquareKanban,
-  Trash2,
-} from "lucide-react"
+import { useLayoutEffect, useMemo, useRef, useState } from "react"
+import { Plus, Search, X } from "lucide-react"
 
 import { UserMenu } from "@/components/auth/user-menu"
-import { DayProgressCard } from "@/components/day-progress"
-import { EditableTitle } from "@/components/editable-title"
-import { IdeasList } from "@/components/ideas-list"
+import { HomeMoreMenu, HomeTitle, outlinePill } from "@/components/home/home-header"
+import { focusRing, hairline } from "@/components/home/home-styles"
+import { HomeSummary } from "@/components/home/home-summary"
+import { IdeasPanel } from "@/components/home/ideas-panel"
+import { RecentDays } from "@/components/home/recent-days"
+import { SidebarCalendar } from "@/components/home/sidebar-calendar"
+import { TaskGrid } from "@/components/home/task-grid"
 import { MobileTabBar, type MobileTab } from "@/components/mobile-tab-bar"
-import { MonthCalendar } from "@/components/month-calendar"
-import { MonthHeatmap } from "@/components/month-heatmap"
-import { TaskBoard } from "@/components/task-board"
-import { ThemeToggle } from "@/components/theme-toggle"
-import { Button } from "@/components/ui/button"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
+import { ThemeMenuItem } from "@/components/theme-toggle"
 import { Input } from "@/components/ui/input"
 import { WeekStrip } from "@/components/week-strip"
-import { WorkspaceList } from "@/components/workspace-list"
-import { formatLongDate, formatWeekday, todayKey } from "@/lib/dates"
-import { surfaceClass } from "@/lib/surface"
+import { holdsItem } from "@/components/home/home-filters"
+import { useSwapIn } from "@/hooks/use-motion"
+import { todayKey } from "@/lib/dates"
+import type { IdeaLabel } from "@/lib/idea-labels"
 import type { Idea, Task, Workspace } from "@/lib/tasks"
 import { cn } from "@/lib/utils"
-import type { IdeaLabel } from "@/lib/idea-labels"
 
 type MobileAppProps = {
   ready: boolean
+  /** Today's date key, or "" while the client clock is not known yet. */
+  today: string
   workspaces: Workspace[]
   activeDate: string
   isToday: boolean
@@ -63,13 +49,23 @@ type MobileAppProps = {
   onToggleSubtask: (taskId: string, subtaskId: string) => void
   onDeleteSubtask: (taskId: string, subtaskId: string) => void
   onReorderSubtasks: (taskId: string, activeId: string, overId: string) => void
+  onAddIdea: (text: string, label: IdeaLabel | null) => void
   onUpdateIdea: (id: string, text: string) => void
   onUpdateIdeaLabel: (id: string, label: IdeaLabel | null) => void
   onDeleteIdea: (id: string) => void
 }
 
+const card = cn(
+  "rounded-2xl border bg-card shadow-[0_1px_2px_oklch(0_0_0/0.04),0_6px_20px_oklch(0_0_0/0.035)] dark:shadow-[inset_0_1px_0_oklch(1_0_0/0.07)]",
+  "border-black/[0.07] dark:border-white/10"
+)
+
+const iconButton = cn(outlinePill, "h-11 w-11 justify-center")
+
+/** Phone home: header, week strip, tab content and a docked tab bar. */
 export function MobileApp({
   ready,
+  today,
   workspaces,
   activeDate,
   isToday,
@@ -93,6 +89,7 @@ export function MobileApp({
   onToggleSubtask,
   onDeleteSubtask,
   onReorderSubtasks,
+  onAddIdea,
   onUpdateIdea,
   onUpdateIdeaLabel,
   onDeleteIdea,
@@ -102,20 +99,44 @@ export function MobileApp({
   const [query, setQuery] = useState("")
   const [editingTitle, setEditingTitle] = useState(false)
 
+  // A tab switch starts the new tab at the top, then fades it in. Tapping the
+  // active tab keeps the key, so nothing fades.
+  const mainRef = useRef<HTMLElement | null>(null)
+  const lastTab = useRef(tab)
+  useLayoutEffect(() => {
+    if (lastTab.current === tab) return
+    lastTab.current = tab
+    if (mainRef.current) mainRef.current.scrollTop = 0
+  }, [tab])
+  useSwapIn(mainRef, tab, { variant: "fade" })
+
+  // A day picked on the Today tab fades and rises the day's content. The key is
+  // blank on other tabs, so arriving on Today (for example from the calendar)
+  // plays only the tab fade, never both.
+  const todayRef = useRef<HTMLDivElement | null>(null)
+  useSwapIn(todayRef, tab === "today" ? activeDate : "", { variant: "rise" })
+
   const visibleTasks = useMemo(() => {
     const needle = query.trim().toLowerCase()
     if (!needle) return tasks
     return tasks.filter(
       (task) =>
+        // The task (or step) being edited stays, so a new one never hides mid-edit.
+        holdsItem(task, editingId) ||
         task.title.toLowerCase().includes(needle) ||
         task.subtasks.some((subtask) =>
           subtask.title.toLowerCase().includes(needle)
         )
     )
-  }, [query, tasks])
+  }, [editingId, query, tasks])
+
+  function closeSearch() {
+    setSearchOpen(false)
+    setQuery("")
+  }
 
   function handleTabChange(next: MobileTab) {
-    setSearchOpen(false)
+    closeSearch()
     if (next === "today" && tab === "today") {
       onSelectDate(todayKey())
     }
@@ -125,244 +146,197 @@ export function MobileApp({
   function handleSelectDate(date: string) {
     onSelectDate(date)
     setTab("today")
-    setSearchOpen(false)
-    setQuery("")
+    closeSearch()
     setEditingTitle(false)
   }
 
   function handleAdd() {
     setTab("today")
-    setSearchOpen(false)
+    closeSearch()
     if (workspace) onNewTask()
     else onNewWorkspace()
   }
 
-  const defaultTitle = activeDate ? formatWeekday(activeDate) : ""
-  const showCustomTitle =
-    Boolean(workspace) &&
-    (editingTitle || (workspace?.title && workspace.title !== defaultTitle))
+  const taskActions = {
+    onRename: onRenameTask,
+    onToggle: onToggleTask,
+    onDelete: onDeleteTask,
+    onAddSubtask,
+    onRenameSubtask,
+    onToggleSubtask,
+    onDeleteSubtask,
+    onReorderSubtasks,
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
-      <header className="flex shrink-0 items-center gap-2.5 px-4 pt-3 pb-2">
-        <UserMenu
-          align="start"
-          className="relative after:absolute after:-inset-1.5 after:content-['']"
-        />
-        <p className="min-w-0 flex-1 text-[17px] font-semibold tracking-[-0.03em] text-foreground">
-          mintask
-        </p>
-        <Button
-          asChild
-          variant="ghost"
-          size="icon"
-          className="rounded-full text-muted-foreground hover:text-foreground"
-        >
-          <Link href="/tickets" aria-label="Tickets">
-            <SquareKanban />
-          </Link>
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label={searchOpen ? "Close search" : "Search tasks"}
-          aria-pressed={searchOpen}
-          className="rounded-full text-muted-foreground hover:text-foreground"
-          onClick={() => {
-            setTab("today")
-            setSearchOpen((open) => {
-              if (open) setQuery("")
-              return !open
-            })
+      <header className="mx-auto flex w-full max-w-[640px] shrink-0 items-center gap-3 px-4 pt-3 pb-2">
+        <HomeTitle
+          workspace={ready ? workspace : null}
+          activeDate={activeDate}
+          editingTitle={editingTitle}
+          onEditingTitleChange={(editing) => {
+            if (editing) setTab("today")
+            setEditingTitle(editing)
           }}
-        >
-          <Search />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label="Quick note"
-          className="rounded-full text-muted-foreground hover:text-foreground"
-          onClick={onOpenNotes}
-        >
-          <PenLine />
-        </Button>
+          onRename={onRenameWorkspace}
+          className="flex-1 gap-1"
+          titleClassName="truncate text-[clamp(21px,6.8vw,28px)] leading-[1.1] font-extrabold tracking-[-0.04em]"
+        />
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            aria-label={workspace ? "New task" : "New workspace"}
+            onClick={handleAdd}
+            className={cn(
+              "grid size-11 shrink-0 place-items-center rounded-[10px] bg-foreground text-background shadow-[0_4px_14px_oklch(0_0_0/0.16)] transition-[background-color,scale] hover:bg-foreground/90 active:scale-95 motion-reduce:transition-none",
+              focusRing
+            )}
+          >
+            <Plus aria-hidden="true" className="size-5" strokeWidth={2.2} />
+          </button>
+          <HomeMoreMenu
+            workspace={ready ? workspace : null}
+            onStartRename={() => {
+              setTab("today")
+              setEditingTitle(true)
+            }}
+            onOpenNotes={onOpenNotes}
+            onOpenSync={onOpenSync}
+            onDelete={onDeleteWorkspace}
+            extraActions={[
+              {
+                label: searchOpen ? "Close search" : "Search tasks",
+                icon: Search,
+                onSelect: () => {
+                  if (searchOpen) {
+                    closeSearch()
+                    return
+                  }
+                  setTab("today")
+                  setSearchOpen(true)
+                },
+              },
+            ]}
+            triggerClassName={iconButton}
+          >
+            <ThemeMenuItem />
+          </HomeMoreMenu>
+          <UserMenu
+            align="end"
+            className="relative after:absolute after:-inset-1.5 after:content-['']"
+          />
+        </div>
       </header>
 
-      <div className="relative min-h-0 flex-1">
-        {tab === "today" ? (
-          <div className="flex h-full min-h-0 flex-col">
-            <div className="shrink-0 px-3 pb-1">
-              <WeekStrip
-                selectedDate={activeDate}
-                workspaces={workspaces}
-                onSelectDate={handleSelectDate}
-              />
-            </div>
+      {tab === "today" ? (
+        <div className="shrink-0 px-3 pb-1">
+          <WeekStrip
+            today={today}
+            selectedDate={activeDate}
+            workspaces={workspaces}
+            onSelectDate={handleSelectDate}
+          />
+        </div>
+      ) : null}
 
-            <div className="flex shrink-0 items-center gap-2 px-4 pt-2 pb-3">
-              <div className="min-w-0 flex-1">
-                <h1 className="truncate text-[18px] font-semibold tracking-[-0.03em] text-foreground">
-                  {activeDate ? formatLongDate(activeDate) : "mintask"}
-                </h1>
-                {workspace && showCustomTitle ? (
-                  <EditableTitle
-                    value={workspace.title}
-                    editing={editingTitle}
-                    onEditingChange={setEditingTitle}
-                    onChange={onRenameWorkspace}
-                    onEmptyCommit={() => setEditingTitle(false)}
-                    placeholder="Workspace"
-                    className="mt-0.5 text-[13px] text-muted-foreground"
+      <main ref={mainRef} className="no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <div className="mx-auto flex w-full max-w-[640px] min-w-0 flex-col gap-4 px-4 pt-3 pb-6">
+          {tab === "today" ? (
+            <div ref={todayRef} className="flex min-w-0 flex-col gap-4">
+              {searchOpen ? (
+                <div className="flex items-center gap-2">
+                  <Input
+                    autoFocus
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    placeholder="Search this day"
+                    aria-label="Search this day"
+                    className="h-11 min-w-0 flex-1 rounded-full px-4 text-[15px]"
                   />
-                ) : null}
-              </div>
-              <ThemeToggle />
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
+                  <button
                     type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label="Day actions"
-                    className="rounded-full text-muted-foreground hover:text-foreground"
+                    aria-label="Close search"
+                    onClick={closeSearch}
+                    className={iconButton}
                   >
-                    <Ellipsis />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="min-w-44">
-                  <DropdownMenuItem onClick={onOpenSync}>
-                    <Import />
-                    Sync unfinished
-                  </DropdownMenuItem>
-                  {workspace ? (
-                    <>
-                      <DropdownMenuItem
-                        onClick={() => {
-                          setEditingTitle(true)
-                        }}
-                      >
-                        <Pencil />
-                        Rename workspace
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        variant="destructive"
-                        onClick={onDeleteWorkspace}
-                      >
-                        <Trash2 />
-                        Delete workspace
-                      </DropdownMenuItem>
-                    </>
-                  ) : null}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
+                    <X aria-hidden="true" className="size-4" />
+                  </button>
+                </div>
+              ) : null}
 
-            {searchOpen ? (
-              <div className="shrink-0 px-4 pb-3">
-                <Input
-                  autoFocus
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  placeholder="Search this day"
-                  aria-label="Search this day"
-                  className="h-9 rounded-full px-3.5"
-                />
-              </div>
-            ) : null}
-
-            {ready && workspace ? (
-              <div className="shrink-0 px-4 pb-3">
-                <DayProgressCard tasks={tasks} label="Overall progress" />
-              </div>
-            ) : null}
-
-            <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-24">
               {!ready ? (
                 <LoadingState />
               ) : workspace ? (
-                tasks.length > 0 ? (
-                  visibleTasks.length > 0 ? (
-                    <TaskBoard
-                      tasks={visibleTasks}
-                      variant="cards"
-                      editingId={editingId}
-                      onEditingIdChange={onEditingIdChange}
-                      onRename={onRenameTask}
-                      onToggle={onToggleTask}
-                      onDelete={onDeleteTask}
-                      onAddSubtask={onAddSubtask}
-                      onRenameSubtask={onRenameSubtask}
-                      onToggleSubtask={onToggleSubtask}
-                      onDeleteSubtask={onDeleteSubtask}
-                      onReorderSubtasks={onReorderSubtasks}
-                    />
-                  ) : (
+                <>
+                  <HomeSummary
+                    tasks={tasks}
+                    workspaces={workspaces}
+                    today={today}
+                    variant="compact"
+                  />
+                  {tasks.length > 0 && visibleTasks.length === 0 ? (
                     <p className="px-2 py-6 text-center text-[13px] text-muted-foreground">
                       No tasks match “{query.trim()}”.
                     </p>
-                  )
-                ) : (
-                  <EmptyTasks onCreate={onNewTask} />
-                )
+                  ) : null}
+                  {/* Stays mounted while nothing matches, so its tab and held
+                      cards survive a search typo. */}
+                  <div hidden={tasks.length > 0 && visibleTasks.length === 0}>
+                    <TaskGrid
+                      tasks={visibleTasks}
+                      scopeKey={workspace.id}
+                      columns="single"
+                      showHint={false}
+                      editingId={editingId}
+                      onEditingIdChange={onEditingIdChange}
+                      onCreate={handleAdd}
+                      {...taskActions}
+                    />
+                  </div>
+                </>
               ) : (
                 <EmptyWorkspace isToday={isToday} onCreate={onNewWorkspace} />
               )}
             </div>
-          </div>
-        ) : null}
+          ) : null}
 
-        {tab === "calendar" ? (
-          <div className="no-scrollbar h-full min-h-0 overflow-y-auto overscroll-contain px-4 pb-24">
-            <div className={cn(surfaceClass, "px-4 py-4")}>
-              <MonthCalendar
+          {tab === "calendar" ? (
+            <SidebarCalendar
+              touch
+              today={today}
+              selectedDate={activeDate}
+              workspaces={workspaces}
+              onSelectDate={handleSelectDate}
+            />
+          ) : null}
+
+          {tab === "workspaces" ? (
+            <div className={cn("rounded-2xl border bg-card px-1.5 pt-3.5 pb-1.5", hairline)}>
+              <RecentDays
+                touch
+                today={today}
                 selectedDate={activeDate}
                 workspaces={workspaces}
                 onSelectDate={handleSelectDate}
               />
             </div>
-            <MonthHeatmap
-              selectedDate={activeDate}
-              workspaces={workspaces}
-              onSelectDate={handleSelectDate}
-              className="mt-3"
-            />
-          </div>
-        ) : null}
+          ) : null}
 
-        {tab === "workspaces" ? (
-          <div className="flex h-full min-h-0 flex-col px-4 pb-24">
-            <WorkspaceList
-              selectedDate={activeDate}
-              workspaces={workspaces}
-              onSelectDate={handleSelectDate}
-            />
-          </div>
-        ) : null}
-
-        {tab === "ideas" ? (
-          <div className="flex h-full min-h-0 flex-col px-4 pb-24">
-            <IdeasList
+          {tab === "ideas" ? (
+            <IdeasPanel
               ideas={ideas}
+              onAdd={onAddIdea}
               onUpdate={onUpdateIdea}
               onUpdateLabel={onUpdateIdeaLabel}
               onDelete={onDeleteIdea}
               onCapture={onOpenNotes}
-              scrollable
-              className="min-h-0 flex-1"
             />
-          </div>
-        ) : null}
+          ) : null}
+        </div>
+      </main>
 
-        <MobileTabBar
-          tab={tab}
-          onTabChange={handleTabChange}
-          onAdd={handleAdd}
-          addLabel={workspace ? "New task" : "New workspace"}
-        />
-      </div>
+      <MobileTabBar tab={tab} onTabChange={handleTabChange} />
     </div>
   )
 }
@@ -377,61 +351,53 @@ function EmptyWorkspace({
   return (
     <div
       className={cn(
-        surfaceClass,
-        "flex min-h-[220px] flex-col items-center justify-center px-6 py-10 text-center"
+        card,
+        "flex min-h-[240px] flex-col items-center justify-center px-6 py-10 text-center"
       )}
     >
-      <p className="text-[17px] font-semibold tracking-[-0.025em] text-foreground">
+      <p className="text-[17px] font-bold tracking-[-0.025em] text-foreground">
         {isToday ? "Start today's workspace" : "Create a workspace"}
       </p>
-      <p className="mt-1.5 max-w-[280px] text-[13px] leading-relaxed text-muted-foreground">
+      <p className="mt-1.5 max-w-[280px] text-[13.5px] leading-relaxed text-muted-foreground">
         A workspace holds the tasks for this day. Ideas live in one shared
         vault.
       </p>
-      <Button
+      <button
         type="button"
         onClick={onCreate}
-        className="mt-6 h-8 rounded-full px-3.5"
+        className={cn(
+          "mt-6 inline-flex h-11 items-center gap-[7px] rounded-[10px] bg-foreground pr-5 pl-4 text-[14px] font-semibold text-background transition-colors hover:bg-foreground/90",
+          focusRing
+        )}
       >
-        <Plus />
-        New Workspace
-      </Button>
+        <Plus aria-hidden="true" className="size-4" />
+        New workspace
+      </button>
     </div>
   )
 }
 
-function EmptyTasks({ onCreate }: { onCreate: () => void }) {
-  return (
-    <div
-      className={cn(
-        surfaceClass,
-        "flex min-h-[180px] flex-col items-center justify-center px-6 py-10 text-center"
-      )}
-    >
-      <p className="text-[15px] font-semibold tracking-[-0.025em] text-foreground">
-        No tasks yet
-      </p>
-      <p className="mt-1.5 max-w-[250px] text-[13px] leading-relaxed text-muted-foreground">
-        Add a task and break it into sub-tasks when the work needs it.
-      </p>
-      <Button
-        type="button"
-        onClick={onCreate}
-        className="mt-6 h-8 rounded-full px-3.5"
-      >
-        <Plus />
-        New Task
-      </Button>
-    </div>
-  )
-}
+const pulse = "animate-pulse motion-reduce:animate-none"
 
 function LoadingState() {
   return (
-    <div className="flex flex-col gap-3" aria-hidden="true">
-      <div className={cn(surfaceClass, "h-[104px] animate-pulse bg-card")} />
-      <div className={cn(surfaceClass, "h-[140px] animate-pulse bg-muted/30")} />
-      <div className={cn(surfaceClass, "h-[140px] animate-pulse bg-muted/20")} />
+    <div className="flex flex-col gap-4" aria-hidden="true">
+      <div className={cn(card, "grid grid-cols-2 overflow-hidden")}>
+        <div className="flex items-center gap-3 p-4">
+          <div className={cn(pulse, "size-11 rounded-full bg-foreground/[0.07]")} />
+          <div className="flex flex-col gap-2">
+            <div className={cn(pulse, "h-5 w-12 rounded-md bg-foreground/[0.08]")} />
+            <div className={cn(pulse, "h-3 w-16 rounded bg-foreground/[0.05]")} />
+          </div>
+        </div>
+        <div className={cn("flex flex-col justify-center gap-3 border-l p-4", hairline)}>
+          <div className={cn(pulse, "h-5 w-14 rounded-md bg-foreground/[0.08]")} />
+          <div className={cn(pulse, "h-1.5 rounded-full bg-foreground/[0.07]")} />
+        </div>
+      </div>
+      <div className={cn(pulse, "h-9 w-48 rounded-xl bg-foreground/[0.05]")} />
+      <div className={cn(card, pulse, "h-[150px]")} />
+      <div className={cn(card, pulse, "h-[120px]")} />
     </div>
   )
 }

@@ -106,13 +106,14 @@ function writeConfig(url, key) {
 
 // ---------------------------------------------------------------- http
 
-async function api(cfg, method, apiPath, body, { inLogin = false } = {}) {
+async function api(cfg, method, apiPath, body, { inLogin = false, headers = {} } = {}) {
   if (!cfg.key) fail("no API key (set MINTASK_API_KEY or run mt login)")
   secret = cfg.key
 
   const init = {
     method,
     headers: {
+      ...headers,
       authorization: `Bearer ${cfg.key}`,
       "content-type": "application/json",
       accept: "application/json",
@@ -384,6 +385,48 @@ const COMMANDS = {
       const data = await api(cfg(), "POST", "/projects", { key, name })
       const p = data.project ?? {}
       return { json: data, lines: [`${dash(p.key)}  ${oneLine(p.name)}`] }
+    },
+  },
+
+  "project rename": {
+    usage: "mt project rename KEY NAME",
+    desc: "Rename a project; its key and ticket ids stay the same",
+    options: {},
+    args: [2, 2, "a project key and the new name, for example: mt project rename CB \"CitedBy web\""],
+    async run({ cfg, positionals: [key, name] }) {
+      if (!PROJECT_KEY.test(key)) fail(`invalid project key '${key}' (use 2 to 6 letters)`)
+      if (!name.trim()) fail("project name cannot be empty")
+      const data = await api(cfg(), "PATCH", `/projects/${key.toUpperCase()}`, { name })
+      const p = data.project ?? {}
+      return { json: data, lines: [`${dash(p.key)}  ${oneLine(p.name)}`] }
+    },
+  },
+
+  "project delete": {
+    usage: "mt project delete KEY [--yes]",
+    desc: "Delete a project with all of its tickets and notes",
+    options: {
+      yes: { type: "boolean", desc: "Skip the confirmation (required when not on a terminal)" },
+    },
+    args: [1, 1, "a project key, for example: mt project delete CB --yes"],
+    async run({ cfg, values, positionals: [key] }) {
+      if (!PROJECT_KEY.test(key)) fail(`invalid project key '${key}' (use 2 to 6 letters)`)
+      const upper = key.toUpperCase()
+      const config = cfg()
+      if (!values.yes) {
+        if (!process.stdin.isTTY) fail("refusing to delete without --yes when not on a terminal")
+        const answer = await ask(`Delete project ${upper} and all of its tickets and notes? This can't be undone. [y/N] `)
+        if (!/^y(es)?$/i.test(answer.trim())) fail("not deleted")
+      }
+      // The server refuses a project delete unless the key is repeated here.
+      const data = await api(config, "DELETE", `/projects/${upper}`, undefined, {
+        headers: { "x-confirm-project": upper },
+      })
+      const count = Number(data.tickets ?? 0)
+      return {
+        json: data,
+        lines: [`deleted ${dash(data.deleted)} and ${count} ${count === 1 ? "ticket" : "tickets"}`],
+      }
     },
   },
 
@@ -712,9 +755,11 @@ function globalHelp() {
 function resolveCommand(argv) {
   const [first, second] = argv
   if (first === "project") {
-    if (second === "add") return ["project add", argv.slice(2)]
+    if (second === "add" || second === "rename" || second === "delete") {
+      return [`project ${second}`, argv.slice(2)]
+    }
     if (second === undefined || second === "--help" || second === "-h") return ["project add", ["--help"]]
-    fail(`unknown command 'project ${second}' (did you mean mt project add?)`)
+    fail(`unknown command 'project ${second}' (use mt project add, rename or delete)`)
   }
   if (!Object.hasOwn(COMMANDS, first)) fail(`unknown command '${first}' (run mt --help)`)
   return [first, argv.slice(1)]

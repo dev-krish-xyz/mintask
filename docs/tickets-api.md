@@ -64,6 +64,7 @@ Every error has this shape:
 | 409 | `conflict` | A project key or ticket ref is already taken, or you already have 20 active keys. |
 | 413 | `payload_too_large` | The request body is larger than 1 MB (4 MB for import). |
 | 422 | `validation_failed` | The input breaks a rule; the message names the field. |
+| 428 | `confirmation_required` | A project delete without a matching `X-Confirm-Project` header. |
 | 500 | `internal` | Something went wrong on the server. |
 
 ## Ticket object
@@ -114,6 +115,34 @@ Body: `{ "key": "CB", "name": "CitedBy" }`.
 The key is upper-cased.
 A key is permanent once created, because ticket ids are built from it.
 Returns `201` with `{ "project": { ... } }`, or `409` if the key is taken.
+
+### `PATCH /api/v1/projects/:key`
+
+Renames a project.
+`:key` is the project key, matched without regard to case.
+Body: `{ "name": "CitedBy web" }`, with the same name rules as create (1 to 80 characters after trimming).
+Only the name changes.
+The key is permanent, so a body that includes `key` (or any other field) is refused with `422`.
+Returns `{ "project": { ... } }`.
+
+### `DELETE /api/v1/projects/:key`
+
+Deletes a project together with all of its tickets and their notes.
+This can't be undone.
+The request must repeat the key in the header `X-Confirm-Project: CB` (matched without regard to case).
+Without it, or with a different key, the server answers `428` with code `confirmation_required` and deletes nothing.
+This keeps a stray or guessed request, for example from an agent, from wiping a project.
+
+```sh
+curl -X DELETE https://<host>/api/v1/projects/CB \
+  -H "Authorization: Bearer $MINTASK_API_KEY" \
+  -H "X-Confirm-Project: CB"
+```
+
+Returns `{ "deleted": "CB", "tickets": 12 }`, where `tickets` is how many tickets went with it.
+After a delete, the key is free again, and a new project with that key starts numbering at 1.
+
+Both return `422` when `:key` is not a valid key (2 to 6 letters), and `404` when you have no project with that key, including when another user owns one with the same key.
 
 ## Tickets
 

@@ -228,7 +228,7 @@ function ApiKeysPanel() {
             <p className="text-[12.5px] font-medium text-foreground">
               New key for {shown.name}
             </p>
-            <div className="mt-2 flex items-center gap-2 rounded-lg bg-card px-2.5 py-2 ring-1 ring-black/[0.05] dark:ring-white/10">
+            <div className="mt-2 flex items-center gap-2 rounded-[14px] bg-card px-2.5 py-2 ring-1 ring-black/[0.05] dark:ring-white/10">
               <code className="min-w-0 flex-1 font-mono text-[12.5px] break-all text-foreground select-all">
                 {shown.key}
               </code>
@@ -237,7 +237,7 @@ function ApiKeysPanel() {
                 type="button"
                 variant="outline"
                 size="sm"
-                className="shrink-0 rounded-full"
+                className="shrink-0 rounded-[6px]"
                 onClick={() => void copy()}
               >
                 {copied ? <Check /> : <Copy />}

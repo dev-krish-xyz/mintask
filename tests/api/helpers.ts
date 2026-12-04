@@ -95,6 +95,8 @@ export type ApiBody = TicketDetailDTO &
     projects: ProjectDTO[]
     project: ProjectDTO
     note: TicketNoteDTO
+    /** DELETE /projects/:key: the removed key; `deleted` on tickets is the id. */
+    deleted: string
   }
 
 export async function readJson(res: Response) {

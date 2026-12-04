@@ -1,3 +1,7 @@
+import {
+  DELETE as projectDELETE,
+  PATCH as projectPATCH,
+} from "@/app/api/v1/projects/[id]/route"
 import { GET as projectsGET, POST as projectsPOST } from "@/app/api/v1/projects/route"
 import { POST as importPOST } from "@/app/api/v1/tickets/import/route"
 import { POST as notesPOST } from "@/app/api/v1/tickets/[id]/notes/route"
@@ -22,6 +26,27 @@ export function client(key: string | null) {
     listProjects: async () => done(await projectsGET(request("GET", "/api/v1/projects", key))),
     createProject: async (body: unknown) =>
       done(await projectsPOST(request("POST", "/api/v1/projects", key, body))),
+    renameProject: async (projectKey: string, body: unknown) =>
+      done(
+        await projectPATCH(
+          request("PATCH", `/api/v1/projects/${encodeURIComponent(projectKey)}`, key, body),
+          ctx(projectKey)
+        )
+      ),
+    /** Sends `X-Confirm-Project: projectKey` unless `confirm` says otherwise (`null` omits it). */
+    deleteProject: async (projectKey: string, confirm: string | null = projectKey) =>
+      done(
+        await projectDELETE(
+          request(
+            "DELETE",
+            `/api/v1/projects/${encodeURIComponent(projectKey)}`,
+            key,
+            undefined,
+            confirm === null ? {} : { "x-confirm-project": confirm }
+          ),
+          ctx(projectKey)
+        )
+      ),
     listTickets: async (query = "") =>
       done(await ticketsGET(request("GET", `/api/v1/tickets${query ? `?${query}` : ""}`, key))),
     createTicket: async (body: unknown) =>

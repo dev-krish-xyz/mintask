@@ -197,33 +197,70 @@ export function useTicketProjects() {
     )
   }, [])
 
+  /** Swaps in a project the server just renamed (same id and key). */
+  const replaceProject = useCallback((project: ProjectDTO) => {
+    setResult((previous) =>
+      previous && previous.ok
+        ? {
+            ...previous,
+            projects: previous.projects.map((item) =>
+              item.id === project.id ? project : item
+            ),
+          }
+        : previous
+    )
+  }, [])
+
+  /** Drops a project the server just deleted. */
+  const removeProject = useCallback((key: string) => {
+    setResult((previous) =>
+      previous && previous.ok
+        ? {
+            ...previous,
+            projects: previous.projects.filter((item) => item.key !== key),
+          }
+        : previous
+    )
+  }, [])
+
   return {
     status,
     projects: status === "ready" && result ? result.projects : EMPTY_PROJECTS,
     reload,
     addProject,
+    replaceProject,
+    removeProject,
   }
 }
 
 type TicketsResult = {
+  /** The project row id: a project deleted and recreated with the same key gets a new one. */
+  projectId: string
   key: string
   attempt: number
   ok: boolean
   tickets: TicketDTO[]
 }
 
-/** Every ticket in one project, with optimistic board moves. */
-export function useProjectTickets(projectKey: string | null) {
+/**
+ * Every ticket in one project, with optimistic board moves. The cache is keyed
+ * by project id as well as key, so a recreated project never shows the
+ * deleted one's cards.
+ */
+export function useProjectTickets(project: Pick<ProjectDTO, "id" | "key"> | null) {
+  const projectKey = project?.key ?? null
+  const projectId = project?.id ?? null
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState<TicketsResult | null>(null)
 
   useEffect(() => {
-    if (!projectKey) return
+    if (!projectKey || !projectId) return
     let cancelled = false
     listTicketsAction({ project: projectKey })
       .then((response) => {
         if (cancelled) return
         setResult({
+          projectId,
           key: projectKey,
           attempt,
           ok: response.ok,
@@ -232,16 +269,20 @@ export function useProjectTickets(projectKey: string | null) {
       })
       .catch(() => {
         if (!cancelled) {
-          setResult({ key: projectKey, attempt, ok: false, tickets: [] })
+          setResult({ projectId, key: projectKey, attempt, ok: false, tickets: [] })
         }
       })
     return () => {
       cancelled = true
     }
-  }, [projectKey, attempt])
+  }, [projectKey, projectId, attempt])
 
   const status: LoadStatus =
-    !projectKey || !result || result.key !== projectKey || result.attempt !== attempt
+    !projectKey ||
+    !result ||
+    result.projectId !== projectId ||
+    result.key !== projectKey ||
+    result.attempt !== attempt
       ? "loading"
       : result.ok
         ? "ready"

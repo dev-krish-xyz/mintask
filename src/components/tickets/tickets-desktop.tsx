@@ -1,7 +1,16 @@
 "use client"
 
+import { useRef } from "react"
 import Link from "next/link"
-import { ChevronLeft, CirclePlus, Ellipsis, KeyRound, Plus } from "lucide-react"
+import {
+  ChevronLeft,
+  CirclePlus,
+  Ellipsis,
+  KeyRound,
+  Pencil,
+  Plus,
+  Trash2,
+} from "lucide-react"
 
 import { ThemeToggle } from "@/components/theme-toggle"
 import { TicketBoard } from "@/components/tickets/ticket-board"
@@ -22,6 +31,7 @@ import {
 } from "@/components/tickets/ticket-table-view"
 import {
   TicketToolbar,
+  useViewPanelSwap,
   VIEW_PANEL_ID,
   viewTabId,
 } from "@/components/tickets/ticket-toolbar"
@@ -39,9 +49,14 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { useSwapIn } from "@/hooks/use-motion"
 import type { TicketStatus } from "@/lib/tickets/status"
 
 type TicketsDesktopProps = TicketsViewProps & {
+  /** Active project, so a project switch can fade the header and the view. */
+  projectId: string | null
+  /** The ticket just created, whose board card plays its entrance once. */
+  enteringId: string | null
   moveError: string | null
   onDismissMoveError: () => void
   onMove: (ticketId: string, status: TicketStatus, visibleIds: string[]) => void
@@ -68,6 +83,9 @@ export function TicketsDesktop(props: TicketsDesktopProps) {
     onStatusesChange,
     onNewTicket,
     onNewProject,
+    onRenameProject,
+    onDeleteProject,
+    projectMenuRef,
     onOpenApiKeys,
     onOpenTicket,
     onNewTicketInStatus,
@@ -78,7 +96,14 @@ export function TicketsDesktop(props: TicketsDesktopProps) {
     createdHiddenKey,
     onDismissCreatedHidden,
     onShowCreatedHidden,
+    projectId,
+    enteringId,
   } = props
+
+  const titleRef = useRef<HTMLDivElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
+  useSwapIn(titleRef, projectId ?? "", { variant: "fade", duration: 200 })
+  useViewPanelSwap(panelRef, projectId, view, phase)
 
   const visibleCount = Object.values(lanes).reduce(
     (total, lane) => total + lane.length,
@@ -112,9 +137,11 @@ export function TicketsDesktop(props: TicketsDesktopProps) {
             <TooltipContent>Today</TooltipContent>
           </Tooltip>
 
-          <div className="min-w-0">
+          <div ref={titleRef} className="min-w-0">
             {title === null ? (
-              <div className="py-1">
+              // One line of the 26px / 1.15 title, so the toolbar below does
+              // not shift when the real title replaces the skeleton.
+              <div className="flex h-[1.15em] items-center text-[26px]">
                 <TitleSkeleton />
               </div>
             ) : renderProjectTitle && phase !== "no-projects" ? (
@@ -136,6 +163,7 @@ export function TicketsDesktop(props: TicketsDesktopProps) {
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
+                ref={projectMenuRef}
                 type="button"
                 variant="ghost"
                 size="icon"
@@ -150,6 +178,21 @@ export function TicketsDesktop(props: TicketsDesktopProps) {
                 <Plus />
                 New project
               </DropdownMenuItem>
+              {onRenameProject ? (
+                <DropdownMenuItem onSelect={() => onRenameProject()}>
+                  <Pencil />
+                  Rename project…
+                </DropdownMenuItem>
+              ) : null}
+              {onDeleteProject ? (
+                <DropdownMenuItem
+                  variant="destructive"
+                  onSelect={() => onDeleteProject()}
+                >
+                  <Trash2 />
+                  Delete project…
+                </DropdownMenuItem>
+              ) : null}
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={() => onOpenApiKeys?.()}>
                 <KeyRound />
@@ -163,7 +206,7 @@ export function TicketsDesktop(props: TicketsDesktopProps) {
               <TooltipTrigger asChild>
                 <Button
                   type="button"
-                  className="h-9 gap-1.5 rounded-full pr-4 pl-3 text-[13.5px] font-medium"
+                  className="h-9 gap-[7px] rounded-[10px] border border-transparent pr-3.5 pl-3 text-[13.5px] font-[550]"
                   onClick={() => onNewTicket?.()}
                 >
                   <CirclePlus className="size-4" />
@@ -178,9 +221,7 @@ export function TicketsDesktop(props: TicketsDesktopProps) {
 
       <TicketToolbar {...props} />
 
-      {moveError ? (
-        <MoveFailedBanner ticketKey={moveError} onDismiss={onDismissMoveError} />
-      ) : null}
+      <MoveFailedBanner ticketKey={moveError} onDismiss={onDismissMoveError} />
       <CreatedHiddenBanner
         ticketKey={createdHiddenKey}
         onClearFilters={onShowCreatedHidden}
@@ -203,6 +244,7 @@ export function TicketsDesktop(props: TicketsDesktopProps) {
         // Keyed by view so switching starts the new view at the top.
         <div
           key={view}
+          ref={panelRef}
           id={VIEW_PANEL_ID}
           role="tabpanel"
           aria-labelledby={viewTabId(view)}
@@ -247,6 +289,7 @@ export function TicketsDesktop(props: TicketsDesktopProps) {
               projectEmpty={projectEmpty}
               filtersActive={filtersActive}
               highlightId={highlightId}
+              enteringId={enteringId}
               onMove={onMove}
               onDragActiveChange={onDragActiveChange}
               onOpenTicket={onOpenTicket}

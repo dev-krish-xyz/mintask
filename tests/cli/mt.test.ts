@@ -268,9 +268,11 @@ describe("mt cli", () => {
       expect(r.code, cmd).toBe(0)
       expect(r.stdout, cmd).toMatch(new RegExp(`^usage: mt ${cmd}`))
     }
-    const pa = await mt(["project", "add", "--help"], { key: null })
-    expect(pa.code).toBe(0)
-    expect(pa.stdout).toMatch(/^usage: mt project add/)
+    for (const sub of ["add", "rename", "delete"]) {
+      const pa = await mt(["project", sub, "--help"], { key: null })
+      expect(pa.code, sub).toBe(0)
+      expect(pa.stdout, sub).toMatch(new RegExp(`^usage: mt project ${sub}`))
+    }
   })
 
   it("errors exit 1 with one stderr line and empty stdout", async () => {
@@ -288,6 +290,39 @@ describe("mt cli", () => {
     expectFail(await mt(["show", `${projectKey}-1`]), /.+/)
     expect(await ok(["show", `${projectKey}-2`])).toMatch(/^parent +-$/m)
     expect(await ok(["rm", `${projectKey}-3`, "--yes"])).toBe(`deleted ${projectKey}-3\n`)
+  })
+
+  it("project rename keeps the key; project delete needs --yes off a TTY and removes the tickets", async () => {
+    const key = `${projectKey.slice(0, 4)}Z`
+    await ok(["project", "add", key, "Short lived"])
+    await ok(["add", "first", "--project", key])
+    await ok(["add", "second", "--project", key])
+
+    expect(await ok(["project", "rename", key.toLowerCase(), "Renamed project"])).toBe(
+      `${key}  Renamed project\n`
+    )
+    expect(await ok(["projects"])).toMatch(new RegExp(`^${key} +Renamed project$`, "m"))
+    expect(await ok(["show", `${key}-1`])).toContain("first")
+    expectFail(await mt(["project", "rename", key, "   "]), /name cannot be empty/)
+    expectFail(await mt(["project", "rename", "NOPEQ", "x"]), /not found/)
+
+    expectFail(await mt(["project", "delete", key]), /--yes/)
+    expect(await ok(["projects"])).toContain(key)
+    // The server itself refuses a delete without X-Confirm-Project; mt sends it.
+    const raw = await fetch(`${SERVER}/api/v1/projects/${key}`, {
+      method: "DELETE",
+      headers: { authorization: `Bearer ${user.key}` },
+      signal: AbortSignal.timeout(10_000),
+    })
+    expect(raw.status).toBe(428)
+    expect(((await raw.json()) as { error: { code: string } }).error.code).toBe("confirmation_required")
+    expect(await ok(["projects"])).toContain(key)
+    expect(await ok(["project", "delete", key, "--yes"])).toBe(`deleted ${key} and 2 tickets\n`)
+    expect(await ok(["projects"])).not.toContain(key)
+    expectFail(await mt(["show", `${key}-1`]), /.+/)
+    expectFail(await mt(["project", "delete", key, "--yes"]), /not found/)
+    expectFail(await mt(["project", "delete", "x1", "--yes"]), /invalid project key/)
+    expectFail(await mt(["project", "nope"]), /unknown command 'project nope'/)
   })
 
   it("an unreachable URL gives a clear one-line message", async () => {
