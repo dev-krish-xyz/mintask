@@ -30,9 +30,12 @@ import {
   TicketTableView,
 } from "@/components/tickets/ticket-table-view"
 import {
-  TicketToolbar,
+  ToolbarChips,
+  ToolbarSearch,
+  toolbarState,
   useViewPanelSwap,
   VIEW_PANEL_ID,
+  ViewTabs,
   viewTabId,
 } from "@/components/tickets/ticket-toolbar"
 import type { TicketsViewProps } from "@/components/tickets/tickets-view"
@@ -72,6 +75,7 @@ export function TicketsDesktop(props: TicketsDesktopProps) {
     subtitle,
     projectEmpty,
     view,
+    onViewChange,
     lanes,
     visibleStatuses,
     filtersActive,
@@ -103,6 +107,9 @@ export function TicketsDesktop(props: TicketsDesktopProps) {
 
   const titleRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
+  // Chip removal falls back to the Filters button when no chip is left.
+  const filtersButtonRef = useRef<HTMLButtonElement>(null)
+  const { showToolbar, showSearch } = toolbarState(props)
   useSwapIn(titleRef, projectId ?? "", { variant: "fade", duration: 200 })
   useViewPanelSwap(panelRef, projectId, view, phase)
 
@@ -129,29 +136,68 @@ export function TicketsDesktop(props: TicketsDesktopProps) {
     // A size container, so Board lanes can cap their height at 100cqh.
     <div className="flex h-full min-h-0 w-full flex-col overflow-auto overscroll-contain px-6 pb-4 [container-type:size]">
       <div className="sticky left-0 shrink-0">
-        <header className="mt-5 mb-5 flex w-full min-w-0 shrink-0 items-start justify-between gap-4">
-          <div ref={titleRef} className="min-w-0">
+        {/*
+          One grid, so each control renders once. The subtitle ("7 open") sits
+          on the title's baseline, so the title block is one line and every
+          control centres on it. Below a 1200px page (72rem of
+          content inside px-6) the toolbar is a second row: title and actions,
+          then tabs and search. From 1200px it all sits on one line, in Tab
+          order: title, tabs, search, Filters, then the actions.
+        */}
+        <header
+          className={cn(
+            "mt-5 grid w-full min-w-0 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4",
+            showToolbar
+              ? "mb-4 gap-y-5 [grid-template-areas:'title_actions'_'tabs_search'] @min-[72rem]:grid-cols-[minmax(0,max-content)_auto_minmax(0,1fr)_auto_auto_auto] @min-[72rem]:gap-x-3 @min-[72rem]:[grid-template-areas:'title_tabs_._search_divider_actions']"
+              : "mb-5 [grid-template-areas:'title_actions']"
+          )}
+        >
+          <div
+            ref={titleRef}
+            className="flex min-w-0 items-baseline gap-2 [grid-area:title]"
+          >
             {title === null ? (
-              // One line of the text-6 title (26px line), so the toolbar below
-              // does not shift when the real title replaces the skeleton.
-              <div className="flex h-[26px] items-center text-6">
+              // One line of the text-6 title (26px line), so the header does
+              // not change height when the real title replaces the skeleton.
+              // On the wide one-line header the tabs follow the title's
+              // width, so they move with the project name.
+              <div className="flex h-[26px] items-center self-center text-6">
                 <TitleSkeleton />
               </div>
             ) : renderProjectTitle && phase !== "no-projects" ? (
               renderProjectTitle(title)
             ) : (
-              <h1 className="truncate text-6 font-bold text-foreground">
+              <h1 className="min-w-0 truncate text-6 font-bold text-foreground">
                 {title}
               </h1>
             )}
             {subtitle ? (
-              <p className="mt-1 text-4 text-muted-foreground">
+              <p className="shrink-0 text-4 whitespace-nowrap text-muted-foreground">
                 {subtitle}
               </p>
             ) : null}
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
+          {showToolbar ? (
+            <ViewTabs
+              view={view}
+              onViewChange={onViewChange}
+              className="justify-self-start [grid-area:tabs] @min-[72rem]:ml-3"
+            />
+          ) : null}
+          <ToolbarSearch
+            {...props}
+            filtersButtonRef={filtersButtonRef}
+            className="justify-self-end [grid-area:search]"
+          />
+          {showSearch ? (
+            <span
+              aria-hidden="true"
+              className="hidden h-5 w-px bg-border [grid-area:divider] @min-[72rem]:block"
+            />
+          ) : null}
+
+          <div className="flex shrink-0 items-center gap-1.5 justify-self-end [grid-area:actions]">
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
@@ -226,7 +272,11 @@ export function TicketsDesktop(props: TicketsDesktopProps) {
           </div>
         </header>
 
-        <TicketToolbar {...props} />
+        <ToolbarChips
+          {...props}
+          filtersButtonRef={filtersButtonRef}
+          className="mb-3"
+        />
 
         <MoveFailedBanner ticketKey={moveError} onDismiss={onDismissMoveError} />
         <CreatedHiddenBanner

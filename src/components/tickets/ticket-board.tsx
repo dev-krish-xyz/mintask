@@ -30,7 +30,11 @@ import {
   TicketCard,
   ticketOverlayClass,
 } from "@/components/tickets/ticket-card"
-import { BOARD_STATUSES, STATUS_META } from "@/components/tickets/ticket-meta"
+import {
+  BOARD_STATUSES,
+  STATUS_META,
+  StatusIcon,
+} from "@/components/tickets/ticket-meta"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -419,6 +423,7 @@ function Lane({
             : "bg-background"
         )}
       >
+        <StatusIcon status={status} />
         <h2
           id={headingId}
           className="truncate text-4 font-medium text-foreground"

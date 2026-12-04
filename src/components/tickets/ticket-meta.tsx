@@ -121,6 +121,74 @@ export function StatusDot({
   )
 }
 
+const STATUS_ICON_COLOR: Record<TicketStatus, string> = {
+  backlog: "text-zinc-400 dark:text-zinc-500",
+  todo: "text-sky-500 dark:text-sky-400",
+  in_progress: "text-violet-500 dark:text-violet-400",
+  in_review: "text-amber-500 dark:text-amber-400",
+  done: "text-emerald-500 dark:text-emerald-400",
+}
+
+/**
+ * Board column title icon: a 14px circle that fills as work moves along
+ * (dashed, empty, half, three quarters, checked), in the status colour, so
+ * the shape alone tells the stage. Ring r=5.5 with a 1.5 stroke; the pie
+ * (r=3) keeps a clear gap inside it so it never reads as the task icon's
+ * centre dot.
+ */
+export function StatusIcon({
+  status,
+  className,
+}: {
+  status: TicketStatus
+  className?: string
+}) {
+  const ring = (
+    <circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+  )
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 14 14"
+      className={cn("size-3.5 shrink-0", STATUS_ICON_COLOR[status], className)}
+    >
+      {status === "backlog" ? (
+        <circle
+          cx="7"
+          cy="7"
+          r="5.5"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeDasharray="2.16 2.16"
+          transform="rotate(-80 7 7)"
+        />
+      ) : status === "done" ? (
+        <>
+          <circle cx="7" cy="7" r="6.25" fill="currentColor" />
+          <path
+            d="M4.6 7.2 6.3 8.8 9.4 5.5"
+            fill="none"
+            className="stroke-background"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      ) : (
+        <>
+          {ring}
+          {status === "in_progress" ? (
+            <path d="M7 7V4a3 3 0 0 1 0 6Z" fill="currentColor" />
+          ) : status === "in_review" ? (
+            <path d="M7 7V4a3 3 0 1 1-3 3Z" fill="currentColor" />
+          ) : null}
+        </>
+      )}
+    </svg>
+  )
+}
+
 /** Accepts a ticket's priority (null means none) or a filter value. */
 export function PriorityDot({
   priority,
