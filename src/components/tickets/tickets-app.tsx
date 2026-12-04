@@ -320,6 +320,7 @@ export function TicketsApp() {
         priority: null,
         milestone: null,
         kind: null,
+        model: null,
         q: null,
         ticket: null,
       })

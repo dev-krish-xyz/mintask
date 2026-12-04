@@ -371,5 +371,16 @@ describe.concurrent("import", () => {
     const after = new Map((await state(key)).rows.map((row) => [row.ref, row.model]))
     expect(after.get("A")).toBe("gpt-5.1")
     expect(after.get("C")).toBeNull()
+
+    // models collects every model in first-seen order; writes without one keep it.
+    const models = new Map((await state(key)).rows.map((row) => [row.ref, row.models]))
+    expect(models.get("A")).toEqual(["claude-opus-5-5", "gpt-5.1"])
+    expect(models.get("B")).toEqual(["claude-opus-5-5"])
+    expect(models.get("C")).toEqual([])
+
+    // A repeated model is not added twice.
+    await second.importTickets({ project: key, tickets: [{ ref: "A", title: "Alpha 4" }] })
+    const repeated = (await state(key)).rows.find((row) => row.ref === "A")
+    expect(repeated?.models).toEqual(["claude-opus-5-5", "gpt-5.1"])
   })
 })

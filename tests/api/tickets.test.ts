@@ -67,6 +67,7 @@ describe.concurrent("tickets API", () => {
         parent: null,
         brief_path: null,
         pr_url: null,
+        models: [],
         done_at: null,
         progress: null,
         priority: null,
@@ -78,7 +79,8 @@ describe.concurrent("tickets API", () => {
         [
           "id", "key", "project", "number", "ref", "kind", "title", "body", "status",
           "priority", "due_date",
-          "milestone", "parent_id", "parent", "brief_path", "pr_url", "model", "sort_order",
+          "milestone", "parent_id", "parent", "brief_path", "pr_url", "model", "models",
+          "sort_order",
           "created_at", "updated_at", "done_at", "progress", "child_count", "note_count",
         ].sort()
       )
@@ -652,6 +654,43 @@ describe.concurrent("tickets API", () => {
       expect((await dbTicketById(t.json.ticket.id))?.title).toBe("Guarded")
       expect(await dbNotes(t.json.ticket.id)).toHaveLength(0)
       expect((await dbProject(user.userId, "MD"))!.ticketSeq).toBe(project.ticketSeq)
+    })
+
+    it("models collects every model in first-seen order, without duplicates", async () => {
+      const created = await ai.createTicket({ project: "MD", title: "Many models" })
+      expect(created.json.ticket.models).toEqual([MODEL])
+      expect((await dbTicketById(created.json.ticket.id))?.models).toEqual([MODEL])
+      const key = created.json.ticket.key
+
+      const other = client(user.key, { "x-mintask-model": "gpt-5.1" })
+      const second = await other.patchTicket(key, { title: "Second model" })
+      expect(second.json.ticket.models).toEqual([MODEL, "gpt-5.1"])
+
+      // A model already in the list is not added again, and keeps its place.
+      const again = await ai.patchTicket(key, { status: "in_progress" })
+      expect(again.json.ticket.model).toBe(MODEL)
+      expect(again.json.ticket.models).toEqual([MODEL, "gpt-5.1"])
+
+      // A write without a model leaves models as they were.
+      const plain = await api.patchTicket(key, { title: "By hand" })
+      expect(plain.json.ticket.models).toEqual([MODEL, "gpt-5.1"])
+      await api.addNote(key, { text: "By hand." })
+      expect((await dbTicketById(created.json.ticket.id))?.models).toEqual([MODEL, "gpt-5.1"])
+    })
+
+    it("a note's model joins its ticket's models; app tickets start empty", async () => {
+      const t = await api.createTicket({ project: "MD", title: "Noted models" })
+      expect(t.json.ticket.models).toEqual([])
+      const key = t.json.ticket.key
+      await client(user.key, { "x-mintask-model": "gemini-3-pro" }).addNote(key, { text: "Hi." })
+      await ai.addNote(key, { text: "Hello." })
+      await ai.addNote(key, { text: "Again." })
+      const { json } = await api.getTicket(key)
+      expect(json.ticket.model).toBe(MODEL)
+      expect(json.ticket.models).toEqual(["gemini-3-pro", MODEL])
+      const row = await dbTicketById(t.json.ticket.id)
+      expect(row?.models).toEqual(["gemini-3-pro", MODEL])
+      expect(row?.updatedAt.toISOString()).toBe(t.json.ticket.updated_at)
     })
 
     it("accepts the longest valid model, 64 characters", async () => {

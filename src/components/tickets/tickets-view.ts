@@ -1,6 +1,10 @@
 import type { ReactNode, RefObject } from "react"
 
-import type { PriorityFilter, TicketSort } from "@/lib/tickets/filters"
+import type {
+  ModelFilterOption,
+  PriorityFilter,
+  TicketSort,
+} from "@/lib/tickets/filters"
 import type { TicketKind, TicketStatus } from "@/lib/tickets/status"
 import type { TicketDTO } from "@/lib/tickets/types"
 
@@ -53,10 +57,14 @@ export type TicketsViewProps = TicketsP2Callbacks & {
   priorities: PriorityFilter[]
   milestone: string | null
   kinds: TicketKind[]
+  /** Selected model short names ("Opus 5.5"); empty means all. */
+  models: string[]
+  /** Model filter choices, most-used first; empty when no ticket has a model. */
+  modelOptions: ModelFilterOption[]
   query: string
-  /** Any of status, priority, kind, milestone or search is set. */
+  /** Any of status, priority, kind, model, milestone or search is set. */
   filtersActive: boolean
-  /** How many menu facets (status, priority, kind, milestone) are set. */
+  /** How many menu facets (status, priority, kind, model, milestone) are set. */
   menuFilterCount: number
   /** Table only; null means board order. */
   sort: TicketSort | null
@@ -67,6 +75,7 @@ export type TicketsViewProps = TicketsP2Callbacks & {
   onPrioritiesChange: (priorities: PriorityFilter[]) => void
   onKindsChange: (kinds: TicketKind[]) => void
   onToggleKind: (kind: TicketKind) => void
+  onModelsChange: (models: string[]) => void
   onMilestoneChange: (milestone: string | null) => void
   onClearFilters: () => void
   highlightId: string | null

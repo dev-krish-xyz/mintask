@@ -58,6 +58,7 @@ export function toTicketDTO(record: TicketRecord): TicketDTO {
     brief_path: ticket.briefPath,
     pr_url: ticket.prUrl,
     model: ticket.model,
+    models: ticket.models ?? [],
     sort_order: ticket.sortOrder,
     created_at: iso(ticket.createdAt),
     updated_at: iso(ticket.updatedAt),

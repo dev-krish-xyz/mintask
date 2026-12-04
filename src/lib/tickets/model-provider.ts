@@ -115,12 +115,25 @@ function geminiShortName(model: string) {
   return words.map(capitalize).join(" ")
 }
 
+const shortNames = new Map<string, string>()
+
 /**
  * The short name people use for a model, like "Opus 5.5", "GPT-5.1 Codex"
  * or "Gemini 2.5 Pro". The provider logo carries the brand, so Claude names
  * drop it. Unknown models keep their id unchanged.
  */
 export function modelShortName(model: string): string {
+  // Board filters call this for every model on every ticket; a project only
+  // ever has a handful of distinct ids, so the cache stays tiny.
+  let name = shortNames.get(model)
+  if (name === undefined) {
+    name = computeShortName(model)
+    shortNames.set(model, name)
+  }
+  return name
+}
+
+function computeShortName(model: string): string {
   const provider = modelProvider(model)
   const name =
     provider === "anthropic"

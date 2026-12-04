@@ -47,6 +47,8 @@ Without the header, the write names no model.
 A note stores the model of its writer.
 A ticket's `model` is the model of its latest change that named one: a create, a patch, an import that created or updated it, or a note with a model.
 A write without a model, including any edit in the app, leaves the ticket's `model` as it was.
+A ticket's `models` lists every model that ever made such a change to it, each once, in the order they first appeared.
+A write with a model already in the list leaves the list as it was, and so does a write without a model.
 
 ## Addressing tickets
 
@@ -104,6 +106,7 @@ Every error has this shape:
   "updated_at": "2026-12-02T11:30:00.000Z",
   "done_at": null,
   "model": "claude-opus-5-5",
+  "models": ["gpt-5.1", "claude-opus-5-5"],
   "progress": null,
   "child_count": 0,
   "note_count": 1
@@ -116,6 +119,7 @@ Every error has this shape:
 `note_count` is the number of notes on the ticket.
 `done_at` is set when the status becomes `done` and cleared when it leaves `done`.
 `model` is the AI model of the ticket's latest change that named one, or `null` (see [AI model header](#ai-model-header)).
+`models` is every AI model that ever changed the ticket or wrote a note on it, first seen first, without duplicates; it is `[]` when none has.
 
 ## Projects
 
@@ -210,7 +214,7 @@ Ticket numbers are never reused, so `CB-12` stays unused after a delete.
 
 Body: `{ "text": "Opened PR, waiting on review." }`.
 The note's author is the API key's name (notes written in the app use `me`).
-With an `X-Mintask-Model` header, the note stores that model and the ticket's `model` becomes it too.
+With an `X-Mintask-Model` header, the note stores that model, the ticket's `model` becomes it too, and it joins the ticket's `models` if it is not there yet.
 Returns `201` with `{ "note": { ... } }`.
 
 ## Import

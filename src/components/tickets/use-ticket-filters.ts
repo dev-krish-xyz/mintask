@@ -14,6 +14,7 @@ import { dueState } from "@/lib/tickets/due"
 import {
   listParam,
   matchesTicketFilters,
+  modelFilterOptions,
   sortParam,
   toggleListValue,
   type PriorityFilter,
@@ -40,6 +41,8 @@ type FilterViewProps = Pick<
   | "priorities"
   | "milestone"
   | "kinds"
+  | "models"
+  | "modelOptions"
   | "query"
   | "filtersActive"
   | "menuFilterCount"
@@ -50,6 +53,7 @@ type FilterViewProps = Pick<
   | "onPrioritiesChange"
   | "onKindsChange"
   | "onToggleKind"
+  | "onModelsChange"
   | "onMilestoneChange"
   | "onClearFilters"
 >
@@ -82,19 +86,27 @@ export function useTicketFilters(
     return () => window.clearTimeout(timer)
   }, [query, params.q, setParams])
 
-  const { milestone, kinds, statuses, priorities } = params
+  const { milestone, kinds, models, statuses, priorities } = params
   const normalizedQuery = query.trim().toLowerCase()
   const menuFilterCount = [
     statuses.length > 0,
     priorities.length > 0,
     kinds.length > 0,
+    models.length > 0,
     milestone !== null,
   ].filter(Boolean).length
   const filtersActive = menuFilterCount > 0 || normalizedQuery !== ""
 
   const filters = useMemo<TicketFilters>(
-    () => ({ statuses, priorities, kinds, milestone, query: normalizedQuery }),
-    [statuses, priorities, kinds, milestone, normalizedQuery]
+    () => ({
+      statuses,
+      priorities,
+      kinds,
+      models,
+      milestone,
+      query: normalizedQuery,
+    }),
+    [statuses, priorities, kinds, models, milestone, normalizedQuery]
   )
   /** True when the ticket would show under the current filters and search. */
   const matchesFilters = useCallback(
@@ -137,6 +149,12 @@ export function useTicketFilters(
     [tickets]
   )
 
+  /** Model choices from the unfiltered tickets, plus any selected name. */
+  const modelOptions = useMemo(
+    () => modelFilterOptions(tickets, models),
+    [tickets, models]
+  )
+
   /** Unfiltered counts for the header subtitle. */
   const today = useToday()
   const counts = useMemo(() => {
@@ -161,6 +179,7 @@ export function useTicketFilters(
         priority: null,
         milestone: null,
         kind: null,
+        model: null,
         q: null,
         ...extra,
       })
@@ -183,6 +202,10 @@ export function useTicketFilters(
   const onToggleKind = useCallback(
     (kind: TicketKind) => onKindsChange(toggleListValue(kinds, kind, TICKET_KINDS)),
     [kinds, onKindsChange]
+  )
+  const onModelsChange = useCallback(
+    (next: string[]) => setParams({ model: listParam(next) }),
+    [setParams]
   )
   const onMilestoneChange = useCallback(
     (value: string | null) => setParams({ milestone: value }),
@@ -207,6 +230,8 @@ export function useTicketFilters(
     priorities,
     milestone,
     kinds,
+    models,
+    modelOptions,
     query,
     filtersActive,
     menuFilterCount,
@@ -217,6 +242,7 @@ export function useTicketFilters(
     onPrioritiesChange,
     onKindsChange,
     onToggleKind,
+    onModelsChange,
     onMilestoneChange,
     onClearFilters,
   }

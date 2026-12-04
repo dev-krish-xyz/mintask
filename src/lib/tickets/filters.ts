@@ -3,6 +3,7 @@ import type {
   TicketPriority,
   TicketStatus,
 } from "@/lib/tickets/status"
+import { modelShortName } from "@/lib/tickets/model-provider"
 import type { TicketDTO } from "@/lib/tickets/types"
 
 /*
@@ -30,6 +31,11 @@ export type TicketFilters = {
   statuses: readonly TicketStatus[]
   priorities: readonly PriorityFilter[]
   kinds: readonly TicketKind[]
+  /**
+   * Model short names ("Opus 5.5"); a ticket matches when any model that
+   * touched it has one of these short names.
+   */
+  models: readonly string[]
   milestone: string | null
   /** Trimmed, lower-cased search text; empty means no search. */
   query: string
@@ -37,7 +43,7 @@ export type TicketFilters = {
 
 export function matchesTicketFilters(
   ticket: TicketDTO,
-  { statuses, priorities, kinds, milestone, query }: TicketFilters
+  { statuses, priorities, kinds, models, milestone, query }: TicketFilters
 ) {
   if (statuses.length > 0 && !statuses.includes(ticket.status)) return false
   if (
@@ -47,6 +53,12 @@ export function matchesTicketFilters(
     return false
   }
   if (kinds.length > 0 && !kinds.includes(ticket.kind)) return false
+  if (
+    models.length > 0 &&
+    !ticket.models.some((model) => models.includes(modelShortName(model)))
+  ) {
+    return false
+  }
   if (milestone === NO_MILESTONE && ticket.milestone !== null) return false
   if (milestone && milestone !== NO_MILESTONE && ticket.milestone !== milestone) {
     return false
@@ -86,6 +98,52 @@ export function parseListParam<T extends string>(
   if (!value) return []
   const parts = new Set(value.split(",").map((part) => part.trim()))
   return allowed.filter((item) => parts.has(item))
+}
+
+/** Parses a comma list of free-text values: trimmed, no empties, deduped. */
+export function parseFreeListParam(value: string | null): string[] {
+  if (!value) return []
+  return [
+    ...new Set(value.split(",").map((part) => part.trim()).filter(Boolean)),
+  ]
+}
+
+export type ModelFilterOption = {
+  /** Short name, the value the filter holds ("Opus 5.5"). */
+  name: string
+  /** A raw model id with this short name, for the provider logo. */
+  model: string
+  /** How many tickets this model touched. */
+  count: number
+}
+
+/**
+ * Model filter choices: each short name across `tickets`, most tickets
+ * first, then by name. A `selected` name no ticket has still shows, so it
+ * can be cleared.
+ */
+export function modelFilterOptions(
+  tickets: readonly TicketDTO[],
+  selected: readonly string[]
+): ModelFilterOption[] {
+  const options = new Map<string, ModelFilterOption>()
+  for (const ticket of tickets) {
+    const seen = new Set<string>()
+    for (const model of ticket.models) {
+      const name = modelShortName(model)
+      if (seen.has(name)) continue
+      seen.add(name)
+      const option = options.get(name)
+      if (option) option.count += 1
+      else options.set(name, { name, model, count: 1 })
+    }
+  }
+  for (const name of selected) {
+    if (!options.has(name)) options.set(name, { name, model: name, count: 0 })
+  }
+  return [...options.values()].sort(
+    (a, b) => b.count - a.count || a.name.localeCompare(b.name)
+  )
 }
 
 /** Adds or removes `value`, keeping `order`. */

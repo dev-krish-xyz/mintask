@@ -32,6 +32,7 @@ import {
   type ProjectRow,
   type TicketRecord,
 } from "@/lib/tickets/server/map"
+import { appendModel } from "@/lib/tickets/server/models"
 import { requireProject } from "@/lib/tickets/server/projects"
 import { compareBoardTickets, compareTickets } from "@/lib/tickets/sort"
 import { isTicketStatus, type TicketStatus } from "@/lib/tickets/status"
@@ -345,7 +346,8 @@ export async function createTicket(
       insert into tickets (
         user_id, project_id, number, ref, kind, title, body, status,
         priority, due_date,
-        milestone, parent_id, brief_path, pr_url, model, sort_order, done_at
+        milestone, parent_id, brief_path, pr_url, model, models, sort_order,
+        done_at
       )
       select
         ${userId}, ${project.id}::uuid, n.ticket_seq, ${ref}::text,
@@ -355,6 +357,7 @@ export async function createTicket(
         ${input.milestone ?? null}::text,
         ${parentId}::uuid, ${input.brief_path ?? null}::text,
         ${input.pr_url ?? null}::text, ${model}::text,
+        ${model ? sql`array[${model}::text]` : sql`'{}'::text[]`},
         (
           select coalesce(max(t.sort_order) + 1, 0) from tickets t
           where t.project_id = ${project.id}::uuid
@@ -376,7 +379,8 @@ export async function createTicket(
 /**
  * Applies a PATCH. Absent fields are untouched and `null` clears. Status
  * changes maintain `done_at`; `updated_at` is always bumped. A `model`
- * replaces the ticket's model; without one it is left alone.
+ * replaces the ticket's model and joins its `models` if new; without one both
+ * are left alone.
  */
 export async function updateTicket(
   userId: string,
@@ -387,7 +391,10 @@ export async function updateTicket(
   const { ticket, projectKey } = await resolveRecord(userId, address)
   const set: PgUpdateSetSource<typeof tickets> = { updatedAt: sql`now()` }
 
-  if (model) set.model = model
+  if (model) {
+    set.model = model
+    set.models = appendModel(model)
+  }
   if (patch.title !== undefined) set.title = patch.title
   if (patch.kind !== undefined) set.kind = patch.kind
   if (patch.ref !== undefined) set.ref = patch.ref
@@ -441,8 +448,9 @@ export async function deleteTicket(
 
 /**
  * Adds a note. `author` is `me` in the app, else the API key's name. A
- * `model` is stored on the note and, as the latest change, on the ticket, in
- * one atomic batch; `updated_at` is not touched either way.
+ * `model` is stored on the note and, as the latest change, on the ticket (and
+ * in its `models` if new), in one atomic batch; `updated_at` is not touched
+ * either way.
  */
 export async function addNote(
   userId: string,
@@ -465,7 +473,7 @@ export async function addNote(
     insert,
     db
       .update(tickets)
-      .set({ model })
+      .set({ model, models: appendModel(model) })
       .where(and(eq(tickets.id, ticket.id), eq(tickets.userId, userId))),
   ])
   return toTicketNoteDTO(row)

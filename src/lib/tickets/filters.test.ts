@@ -4,6 +4,8 @@ import {
   defaultNewTicketStatus,
   listParam,
   matchesTicketFilters,
+  modelFilterOptions,
+  parseFreeListParam,
   parseListParam,
   parseSortParam,
   PRIORITY_FILTERS,
@@ -32,6 +34,7 @@ function ticket(overrides: Partial<TicketDTO>): TicketDTO {
     brief_path: null,
     pr_url: null,
     model: null,
+    models: [],
     sort_order: 0,
     created_at: "2026-12-01T00:00:00Z",
     updated_at: "2026-12-01T00:00:00Z",
@@ -47,6 +50,7 @@ const none: TicketFilters = {
   statuses: [],
   priorities: [],
   kinds: [],
+  models: [],
   milestone: null,
   query: "",
 }
@@ -83,6 +87,33 @@ describe("matchesTicketFilters", () => {
     )
   })
 
+  it("filters by model short name across id forms", () => {
+    const direct = ticket({ models: ["claude-opus-5-5"] })
+    const gateway = ticket({ models: ["llama-3", "anthropic/claude-opus-5-5"] })
+    const other = ticket({ models: ["llama-3"] })
+    const untouched = ticket({})
+    const filters = { ...none, models: ["Opus 5.5"] }
+    expect(matchesTicketFilters(direct, filters)).toBe(true)
+    expect(matchesTicketFilters(gateway, filters)).toBe(true)
+    expect(matchesTicketFilters(other, filters)).toBe(false)
+    expect(matchesTicketFilters(untouched, filters)).toBe(false)
+    // Values inside the facet are OR.
+    const either = { ...none, models: ["Opus 5.5", "llama-3"] }
+    expect(matchesTicketFilters(other, either)).toBe(true)
+    expect(matchesTicketFilters(untouched, either)).toBe(false)
+    // Empty selection means no filter.
+    expect(matchesTicketFilters(untouched, none)).toBe(true)
+  })
+
+  it("ANDs the model facet with the others", () => {
+    const t = ticket({ status: "done", models: ["claude-opus-5-5"] })
+    const filters = { ...none, models: ["Opus 5.5"] }
+    expect(matchesTicketFilters(t, { ...filters, statuses: ["done"] })).toBe(true)
+    expect(matchesTicketFilters(t, { ...filters, statuses: ["todo"] })).toBe(
+      false
+    )
+  })
+
   it("searches key, title and body", () => {
     const t = ticket({ body: "Session cookie expires" })
     expect(matchesTicketFilters(t, { ...none, query: "cb-1" })).toBe(true)
@@ -114,6 +145,52 @@ describe("list params", () => {
   it("writes null for an empty list", () => {
     expect(listParam([])).toBeNull()
     expect(listParam(["a", "b"])).toBe("a,b")
+  })
+
+  it("parses free-text lists: trimmed, no empties, deduped", () => {
+    expect(parseFreeListParam(" Opus 5.5,,GPT-5.1 Codex , Opus 5.5,")).toEqual([
+      "Opus 5.5",
+      "GPT-5.1 Codex",
+    ])
+    expect(parseFreeListParam(" , ")).toEqual([])
+    expect(parseFreeListParam(null)).toEqual([])
+  })
+
+  it("round-trips model names through the URL", () => {
+    const search = new URLSearchParams()
+    search.set("model", listParam(["Opus 5.5", "GPT-5.1 Codex"])!)
+    const parsed = new URLSearchParams(search.toString())
+    expect(parseFreeListParam(parsed.get("model"))).toEqual([
+      "Opus 5.5",
+      "GPT-5.1 Codex",
+    ])
+  })
+})
+
+describe("modelFilterOptions", () => {
+  it("groups ids by short name and counts tickets", () => {
+    const options = modelFilterOptions(
+      [
+        ticket({ models: ["claude-opus-5-5", "anthropic/claude-opus-5-5"] }),
+        ticket({ models: ["llama-3"] }),
+        ticket({ models: ["anthropic/claude-opus-5-5", "llama-3"] }),
+        ticket({ models: ["alpaca"] }),
+        ticket({}),
+      ],
+      []
+    )
+    expect(options).toEqual([
+      { name: "llama-3", model: "llama-3", count: 2 },
+      { name: "Opus 5.5", model: "claude-opus-5-5", count: 2 },
+      { name: "alpaca", model: "alpaca", count: 1 },
+    ])
+  })
+
+  it("keeps a selected name no ticket has", () => {
+    expect(modelFilterOptions([ticket({})], ["Gone 1"])).toEqual([
+      { name: "Gone 1", model: "Gone 1", count: 0 },
+    ])
+    expect(modelFilterOptions([ticket({})], [])).toEqual([])
   })
 })
 

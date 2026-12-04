@@ -306,7 +306,7 @@ export function TicketsPhone(props: TicketsPhoneProps) {
               sideOffset={6}
               className="max-h-[min(70dvh,34rem)] w-[min(18rem,calc(100vw-2rem))]"
             >
-              <FilterMenuItems {...props} milestoneInline itemClassName={ITEM} />
+              <FilterMenuItems {...props} inlineLists itemClassName={ITEM} />
             </DropdownMenuContent>
           </DropdownMenu>
         </div>

@@ -156,6 +156,9 @@ export const tickets = pgTable(
     // AI model of the latest API change that named one (`X-Mintask-Model`),
     // for example `claude-opus-5-5`. Changes without a model leave it alone.
     model: text("model"),
+    // Every AI model that ever changed the ticket or wrote a note on it, in
+    // first-seen order, without duplicates. Writes without a model leave it.
+    models: text("models").array().notNull().default(sql`'{}'::text[]`),
     sortOrder: integer("sort_order").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

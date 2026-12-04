@@ -46,6 +46,8 @@ export type TicketDTO = {
   pr_url: string | null
   /** AI model of the latest change that named one, for example `claude-opus-5-5`. */
   model: string | null
+  /** Every AI model that changed the ticket or wrote a note on it, first seen first. */
+  models: string[]
   sort_order: number
   created_at: string
   updated_at: string

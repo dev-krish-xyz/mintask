@@ -14,6 +14,7 @@ import {
   validationFailed,
 } from "@/lib/tickets/server/errors"
 import type { ProjectRow, TicketRow } from "@/lib/tickets/server/map"
+import { appendModel } from "@/lib/tickets/server/models"
 import { requireProject } from "@/lib/tickets/server/projects"
 import type { TicketStatus } from "@/lib/tickets/status"
 import type { ImportAction, ImportResultDTO } from "@/lib/tickets/types"
@@ -140,7 +141,8 @@ function sortCounters(rows: TicketRow[]) {
  * the payload, default backlog; kind default task); existing refs get only
  * the provided fields that differ, never the status. Re-running the same
  * payload reports every ticket unchanged. A `model` is recorded on every
- * created ticket and on every updated one (unchanged tickets keep theirs).
+ * created ticket and on every updated one, and joins their `models` if new
+ * (unchanged tickets keep theirs).
  */
 export async function importTickets(
   userId: string,
@@ -193,6 +195,7 @@ export async function importTickets(
         briefPath: item.brief_path ?? null,
         prUrl: item.pr_url ?? null,
         model,
+        models: model ? [model] : [],
         sortOrder: item.sort_order ?? nextSort(status),
         doneAt: status === "done" ? new Date() : null,
       },
@@ -267,6 +270,7 @@ async function writeBatch(
       ...changes,
       updatedAt: sql`now()`,
     }
+    if (changes.model) set.models = appendModel(changes.model)
     statements.push(
       db
         .update(tickets)
