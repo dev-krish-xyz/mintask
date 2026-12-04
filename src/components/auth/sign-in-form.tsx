@@ -21,13 +21,24 @@ import { redirectQuery } from "@/components/auth/params"
 import { PasswordField } from "@/components/auth/password-field"
 import { authClient } from "@/lib/auth/client"
 
-export type SignInNotice = "reset" | "verified" | "google-failed" | "google-unlinked"
+export type SignInNotice =
+  | "reset"
+  | "verified"
+  | "google-failed"
+  | "google-unlinked"
+  | "google-unlinked-no-email"
+  | "google-no-account"
 
 const NOTICES: Record<SignInNotice, Banner> = {
   reset: { tone: "notice", message: "Password updated. Sign in with your new password." },
   verified: { tone: "notice", message: "Email verified. Sign in to continue." },
   "google-failed": { tone: "error", message: COPY.googleFailed },
   "google-unlinked": { tone: "error", message: COPY.googleUnlinked },
+  "google-unlinked-no-email": { tone: "error", message: COPY.googleUnlinkedNoEmail },
+  "google-no-account": {
+    tone: "error",
+    message: "There's no mintask account for that Google account, and sign-ups are closed.",
+  },
 }
 
 /** Starts the Google redirect. Null means the browser is on its way to Google. */
@@ -48,12 +59,23 @@ export function googleFailureBanner(failure: AuthFailure): Banner {
 type SignInFormProps = {
   redirectTo: string
   showGoogle: boolean
+  /** False when this server cannot send email, so password reset is off. */
+  showForgotPassword: boolean
+  /** False when sign-ups are closed. */
+  showSignUp: boolean
   notice: SignInNotice | null
   /** Where to send the URL once on-load params have been read, or null. */
   cleanUrl: string | null
 }
 
-export function SignInForm({ redirectTo, showGoogle, notice, cleanUrl }: SignInFormProps) {
+export function SignInForm({
+  redirectTo,
+  showGoogle,
+  showForgotPassword,
+  showSignUp,
+  notice,
+  cleanUrl,
+}: SignInFormProps) {
   const router = useRouter()
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
@@ -109,7 +131,7 @@ export function SignInForm({ redirectTo, showGoogle, notice, cleanUrl }: SignInF
       setPassword("")
       setBanner({
         tone: "error",
-        message: (
+        message: showForgotPassword ? (
           <>
             That email and password don&apos;t match. Try again or{" "}
             <Link href="/forgot-password" onClick={rememberEmail} className={bannerLinkClass}>
@@ -117,6 +139,8 @@ export function SignInForm({ redirectTo, showGoogle, notice, cleanUrl }: SignInF
             </Link>
             .
           </>
+        ) : (
+          "That email and password don't match. Try again."
         ),
       })
       passwordRef.current?.focus()
@@ -169,13 +193,15 @@ export function SignInForm({ redirectTo, showGoogle, notice, cleanUrl }: SignInF
           error={errors.password}
           inputRef={passwordRef}
         />
-        <Link
-          href="/forgot-password"
-          onClick={rememberEmail}
-          className="-mt-1 self-end rounded-sm py-1 text-[13px] text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
-        >
-          Forgot password?
-        </Link>
+        {showForgotPassword ? (
+          <Link
+            href="/forgot-password"
+            onClick={rememberEmail}
+            className="-mt-1 self-end rounded-sm py-1 text-[13px] text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            Forgot password?
+          </Link>
+        ) : null}
         <SubmitButton pending={pending === "email"} pendingLabel="Signing in…" className="mt-2">
           Sign in
         </SubmitButton>
@@ -186,12 +212,14 @@ export function SignInForm({ redirectTo, showGoogle, notice, cleanUrl }: SignInF
           <GoogleButton pending={pending === "google"} onClick={onGoogle} />
         </>
       ) : null}
-      <AuthFooter>
-        New to mintask?{" "}
-        <Link href={`/sign-up${redirectQuery(redirectTo)}`} className={footerLinkClass}>
-          Create an account
-        </Link>
-      </AuthFooter>
+      {showSignUp ? (
+        <AuthFooter>
+          New to mintask?{" "}
+          <Link href={`/sign-up${redirectQuery(redirectTo)}`} className={footerLinkClass}>
+            Create an account
+          </Link>
+        </AuthFooter>
+      ) : null}
     </>
   )
 }

@@ -75,6 +75,18 @@ export function BackToSignIn() {
   )
 }
 
+/** A screen this server has turned off, such as sign-up or password reset. */
+export function AuthUnavailable({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <>
+      <AuthTitle>{title}</AuthTitle>
+      <AuthBody>
+        <p>{children}</p>
+      </AuthBody>
+    </>
+  )
+}
+
 /** The email in body copy: readable, and long addresses wrap instead of overflowing. */
 export function EmailText({ children }: { children: ReactNode }) {
   return <span className="font-medium break-all text-foreground">{children}</span>

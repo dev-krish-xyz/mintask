@@ -83,11 +83,36 @@ Plan: `docs/auth-migration-plan.md` (approved by Krish 2026-12-03, including new
 - Accepted: footer text links on phone are 17 to 20px tall (spec allows it).
 - Board findings (phone Table width, lane fade, phone tap targets, Return/⌘Return in the dialog, possible NULL `ref`) were sent to `mintask-55`, which owns that code.
 
+## Production cleanup (2026-12-04, Krish's request)
+
+- Krish keeps only his own account (`user_3Ih9...`, 20 workspaces, 63 tasks, 117 subtasks, 30 ideas) and wants Clerk removed.
+- Backup Neon branch `backup-before-user-cleanup-2026-12-04` (`br-fragrant-hat-...`) made from production `main` first.
+- Deleted on production: the other 7 users' 11 workspaces (with 8 tasks) and 7 ideas, in one transaction. Krish's rows unchanged.
+- Their Clerk accounts still exist until the Clerk app is closed; only Krish will be imported, so `scripts/import-clerk-users.mjs` is no longer needed for production (one row is created by hand).
+- Branch `tickets` was pushed to origin by `mintask-55` at Krish's request.
+
+- Production schema pushed (rehearsed on a throwaway copy first; existing tables and data identical before and after): auth tables plus projects, tickets, ticket_notes, api_keys. Krish's data unchanged (20 workspaces, 63 tasks, 117 subtasks, 30 ideas).
+- Vercel production env: `BETTER_AUTH_SECRET` (generated, never printed) and `BETTER_AUTH_URL=https://mintask.vercel.app` added. Clerk env vars still there.
+- Krish chose to wait for Resend before deploying (the build refuses to run on Vercel without it).
+
+## Open-source auth (2026-12-04)
+
+- Email is optional: Resend on when `RESEND_API_KEY` and `EMAIL_FROM` are both set.
+  Without them (outside local dev) `getAuth()` no longer throws: no verification, no password reset (Better Auth answers 400 `RESET_PASSWORD_DISABLED`), and the UI hides "Forgot password?".
+  Local dev without Resend still prints links to the console with verification on.
+- `SIGNUP_ENABLED=false` closes sign-up: `emailAndPassword.disableSignUp` and Google `disableSignUp` (server side; `disableImplicitSignUp` is bypassable by the client's `requestSignUp`).
+- Pages read `authFeatures()` from `src/lib/auth/session.ts`.
+- `scripts/set-password.mjs` creates a login or sets a password (hidden prompt, `--confirm-host` required to write, signs out the user's sessions).
+  It replaces step 2 and the Forgot password step below if production runs without Resend.
+- Clerk import script and the bcrypt verify/rehash path are removed (no bcrypt hashes were ever imported); `bcryptjs` is uninstalled.
+
 ## Next step
 
-1. Krish decides on committing the auth work (all uncommitted; `src/app/layout.tsx` also holds the white theme color, `src/app/globals.css` the focus ring token).
-2. Before Phase 4, add a permanent `BETTER_AUTH_SECRET` and `BETTER_AUTH_URL` to `.env.development.local`.
-3. Phase 0 inputs (Clerk export, Google client, Resend domain), then Phase 4 on `auth-dev`: run the import (dry run, then `--apply --confirm-host=...`), sign in as Krish with password and Google, test Google on web and iPhone.
-4. Phase 5 production switch, each step with Krish's OK.
-5. Phase 5 warning: the board redesign (commit 2f0dcc2) reads `tickets.priority` and `tickets.due_date`, which exist only on `auth-dev`.
+1. Krish installs Resend from the Vercel Marketplace and verifies a sending domain; set `RESEND_API_KEY` and `EMAIL_FROM` for production.
+2. Krish gives the email of his Clerk account; create one `auth_users` row on production with id = his full Clerk id (`user_3Ih9...`), that email, `email_verified = true` (no credential row; he sets a password via Forgot password).
+3. Deploy the `tickets` branch to production (merge to `main` or deploy the branch; Krish decides), each step with his OK.
+4. Krish uses Forgot password, signs in, sees his data on web, Mac app and iPhone.
+5. Then remove the Clerk env vars on Vercel and close the Clerk app. Backup branch `backup-before-user-cleanup-2026-12-04` can be deleted once all is fine.
+6. Optional later: Google client; permanent `BETTER_AUTH_SECRET`/`BETTER_AUTH_URL` in `.env.development.local` for local dev.
+7. Phase 5 warning (now handled: production schema is pushed): the board redesign (commit 2f0dcc2) reads `tickets.priority` and `tickets.due_date`, which exist only on `auth-dev`.
    The production schema push (Phase 5 step 1) adds them with the auth tables; it must run before any deploy of this branch, or the Tickets page breaks for everyone.

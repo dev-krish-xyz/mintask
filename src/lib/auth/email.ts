@@ -7,8 +7,8 @@ import { firstName } from "@/lib/auth/helpers"
 // The three login emails from docs/design/auth-ui-spec.md section 12.
 // Sent with Resend when RESEND_API_KEY and EMAIL_FROM are set. Without them,
 // local development prints the subject, recipient and link to the server
-// console. On Vercel or in production, getAuth() refuses to start without them
-// (see emailConfigError).
+// console. Anywhere else, email is off: no verification, no password reset
+// (see emailEnabled).
 //
 // The send functions never throw: Better Auth runs them after the response
 // (advanced.backgroundTasks), and a known email must look exactly like an
@@ -19,15 +19,18 @@ export function isLocalDevelopment() {
   return process.env.NODE_ENV !== "production" && !process.env.VERCEL
 }
 
+/** True when Resend is set up: RESEND_API_KEY and EMAIL_FROM are both set. */
+export function emailConfigured(): boolean {
+  return Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM)
+}
+
 /**
- * A config error message when email cannot be sent on this deployment, or
- * null. Names the missing variables only, never their values.
+ * True when login emails can reach people: through Resend, or printed to the
+ * console in local development. When false, email verification and password
+ * reset are off.
  */
-export function emailConfigError(): string | null {
-  if (isLocalDevelopment()) return null
-  const missing = ["RESEND_API_KEY", "EMAIL_FROM"].filter((name) => !process.env[name])
-  if (missing.length === 0) return null
-  return `Login email is not configured: set ${missing.join(" and ")}`
+export function emailEnabled(): boolean {
+  return emailConfigured() || isLocalDevelopment()
 }
 
 type EmailContent = {

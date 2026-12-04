@@ -5,7 +5,8 @@ import { headers } from "next/headers"
 import { redirect } from "next/navigation"
 
 import { devBypassUserId } from "@/lib/auth/dev-bypass"
-import { isMacAppUserAgent, safeRedirectPath } from "@/lib/auth/helpers"
+import { emailEnabled } from "@/lib/auth/email"
+import { isMacAppUserAgent, safeRedirectPath, signupEnabled } from "@/lib/auth/helpers"
 import { getAuth, googleEnabled, type AuthSession } from "@/lib/auth/server"
 
 /** Thrown by `requireUserId` when nobody is signed in. Message "Unauthorized". */
@@ -67,4 +68,22 @@ export async function shouldShowGoogle(): Promise<boolean> {
   if (!googleEnabled) return false
   const userAgent = (await headers()).get("user-agent")
   return !isMacAppUserAgent(userAgent)
+}
+
+export type AuthFeatures = {
+  /** Login emails work: verification and password reset are on. */
+  email: boolean
+  /** New accounts can be created (SIGNUP_ENABLED is not "false"). */
+  signup: boolean
+  /** "Continue with Google" is shown (see shouldShowGoogle). */
+  google: boolean
+}
+
+/** What the auth pages offer on this server. Passed to forms as props. */
+export async function authFeatures(): Promise<AuthFeatures> {
+  return {
+    email: emailEnabled(),
+    signup: signupEnabled(),
+    google: await shouldShowGoogle(),
+  }
 }

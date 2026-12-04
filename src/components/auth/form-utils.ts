@@ -19,6 +19,8 @@ export const COPY = {
   googleFailed: "Google sign-in didn't finish. Try again, or use your email and password.",
   googleUnlinked:
     "This email has an account that isn't verified yet. Verify your email or reset your password first.",
+  // The same case on a server without email, where neither is possible.
+  googleUnlinkedNoEmail: "This email already has a password account. Sign in with your password.",
   sent: "Sent. It can take a minute to arrive.",
 } as const
 

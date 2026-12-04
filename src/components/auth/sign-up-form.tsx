@@ -2,11 +2,12 @@
 
 import { useRef, useState, type FormEvent } from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 
 import { AuthFooter, AuthSubtitle, AuthTitle, footerLinkClass } from "@/components/auth/auth-shell"
 import { GoogleButton, OrDivider, SubmitButton } from "@/components/auth/buttons"
 import { authInputClass, describe, EmailField, Field } from "@/components/auth/field"
-import { FormAlert, type Banner } from "@/components/auth/form-alert"
+import { bannerLinkClass, FormAlert, type Banner } from "@/components/auth/form-alert"
 import {
   COPY,
   emailError,
@@ -26,7 +27,15 @@ import { authClient } from "@/lib/auth/client"
 
 type Errors = { name?: string; email?: string; password?: string }
 
-export function SignUpForm({ redirectTo, showGoogle }: { redirectTo: string; showGoogle: boolean }) {
+type SignUpFormProps = {
+  redirectTo: string
+  showGoogle: boolean
+  /** True when new accounts verify their email first; false signs them straight in. */
+  verifyEmail: boolean
+}
+
+export function SignUpForm({ redirectTo, showGoogle, verifyEmail }: SignUpFormProps) {
+  const router = useRouter()
   const [name, setName] = useState("")
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
@@ -64,9 +73,34 @@ export function SignUpForm({ redirectTo, showGoogle }: { redirectTo: string; sho
         callbackURL: redirectTo,
       })
     )
+    // Without email verification, Better Auth signs the new account in.
+    if (!verifyEmail && !failure) {
+      router.replace(redirectTo)
+      router.refresh()
+      return
+    }
     busy.current = false
     setPending(null)
 
+    if (!verifyEmail && failure?.code?.startsWith("USER_ALREADY_EXISTS")) {
+      setBanner({
+        tone: "error",
+        message: (
+          <>
+            There&apos;s already an account with this email.{" "}
+            <Link href={`/sign-in${redirectQuery(redirectTo)}`} className={bannerLinkClass}>
+              Sign in
+            </Link>{" "}
+            instead.
+          </>
+        ),
+      })
+      return emailRef.current?.focus()
+    }
+    if (failure?.code === "EMAIL_PASSWORD_SIGN_UP_DISABLED") {
+      setBanner({ tone: "error", message: "This mintask server isn't taking new accounts." })
+      return
+    }
     // An existing account gets the same screen as a new one (no enumeration).
     if (!failure || failure.code?.startsWith("USER_ALREADY_EXISTS")) {
       storeEmail(trimmed)

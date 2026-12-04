@@ -1,18 +1,22 @@
 // Small pure helpers for login. No server-only imports, so unit tests can load
 // this file directly.
 
-/**
- * A full bcrypt hash as imported from Clerk: $2a$, $2b$ or $2y$, a two-digit
- * cost, then 53 characters of salt and digest (60 in total). bcryptjs cannot
- * verify $2x$, so it is not a bcrypt hash here.
- * scripts/lib/clerk-import.mjs mirrors this exactly (it cannot import TS);
- * both test files pin the same samples, so change them together.
- */
-export const BCRYPT_HASH = /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/
+let warnedAboutSignup = false
 
-/** True for bcrypt hashes, as imported from Clerk. */
-export function isBcryptHash(hash: string): boolean {
-  return BCRYPT_HASH.test(hash)
+/**
+ * Whether new accounts may be created, from SIGNUP_ENABLED. On when it is
+ * unset, empty or "true"; off for anything else (any case, surrounding spaces
+ * ignored), so a typo closes sign-ups rather than opening them. A value that
+ * is neither "true" nor "false" logs one warning per process.
+ */
+export function signupEnabled(value: string | undefined = process.env.SIGNUP_ENABLED): boolean {
+  const setting = value?.trim().toLowerCase() ?? ""
+  if (setting === "" || setting === "true") return true
+  if (setting !== "false" && !warnedAboutSignup) {
+    warnedAboutSignup = true
+    console.warn('SIGNUP_ENABLED should be "true" or "false"; sign-ups are closed.')
+  }
+  return false
 }
 
 /**

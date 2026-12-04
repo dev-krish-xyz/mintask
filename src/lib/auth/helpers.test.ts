@@ -1,38 +1,38 @@
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
 import {
   firstName,
-  isBcryptHash,
   isMacAppUserAgent,
   safeRedirectPath,
+  signupEnabled,
 } from "@/lib/auth/helpers"
 
-// Same samples as src/lib/clerk-import.test.ts: the import script mirrors this
-// definition, so both must accept and reject exactly these.
-const BODY = `${"N".repeat(22)}${"x./9".repeat(7)}Zz0` // 53 characters
-const BCRYPT_ACCEPTED = [`$2a$10$${BODY}`, `$2b$12$${BODY}`, `$2y$04$${BODY}`]
-const BCRYPT_REJECTED = [
-  `$2x$10$${BODY}`, // bcryptjs cannot verify $2x$
-  `$2$10$${BODY}`,
-  `$2a$1$${BODY}`, // one-digit cost
-  `$2a$10$${BODY.slice(1)}`, // 59 characters
-  `$2a$10$${BODY}a`, // 61 characters
-  `$2a$10$${BODY.slice(1)}!`, // character outside the bcrypt alphabet
-  "$2a$10$abc",
-  "0123abcd:deadbeef", // Better Auth scrypt
-  "",
-]
+describe("signupEnabled", () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
 
-describe("isBcryptHash", () => {
-  it("accepts full $2a$, $2b$ and $2y$ hashes", () => {
-    for (const hash of BCRYPT_ACCEPTED) {
-      expect(hash).toHaveLength(60)
-      expect(isBcryptHash(hash)).toBe(true)
+  it("is on when unset, empty or true in any case", () => {
+    for (const value of [undefined, "", "  ", "true", "TRUE", " True "]) {
+      expect(signupEnabled(value)).toBe(true)
     }
   })
 
-  it("rejects $2x$, wrong lengths, scrypt hashes and junk", () => {
-    for (const hash of BCRYPT_REJECTED) expect(isBcryptHash(hash)).toBe(false)
+  it("is off for false in any case, without a warning", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    for (const value of ["false", "FALSE", " False "]) expect(signupEnabled(value)).toBe(false)
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it("fails closed on any other value and warns once, without the value", async () => {
+    vi.resetModules()
+    const fresh = await import("@/lib/auth/helpers")
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    for (const value of ["ture", "1", "yes", "on"]) expect(fresh.signupEnabled(value)).toBe(false)
+    expect(warn).toHaveBeenCalledTimes(1)
+    const message = String(warn.mock.calls[0][0])
+    expect(message).toContain("SIGNUP_ENABLED")
+    expect(message).not.toContain("ture")
   })
 })
 

@@ -3,9 +3,7 @@ import "server-only"
 import { betterAuth } from "better-auth"
 import { drizzleAdapter } from "better-auth/adapters/drizzle"
 import { createAuthMiddleware } from "better-auth/api"
-import { hashPassword, verifyPassword } from "better-auth/crypto"
 import { nextCookies } from "better-auth/next-js"
-import { compare as bcryptCompare } from "bcryptjs"
 import { sql } from "drizzle-orm"
 import { after } from "next/server"
 
@@ -18,16 +16,13 @@ import {
   authVerifications,
 } from "@/db/schema"
 import {
-  emailConfigError,
+  emailEnabled,
   isLocalDevelopment,
   sendAlreadyRegisteredEmail,
   sendResetPasswordEmail,
   sendVerifyEmail,
 } from "@/lib/auth/email"
-import {
-  isBcryptHash,
-  safeRedirectPath,
-} from "@/lib/auth/helpers"
+import { safeRedirectPath, signupEnabled } from "@/lib/auth/helpers"
 
 const ONE_HOUR = 60 * 60
 
@@ -71,7 +66,6 @@ function resetLink(url: string) {
   return link.toString()
 }
 
-/** Whether the user id owns any row in a data table. */
 /**
  * Deletes an unverified login that owns no data, in one statement, so a
  * squatter's pending sign-up cannot block the real owner. The conditions sit
@@ -107,10 +101,14 @@ function runAfterResponse(promise: Promise<unknown>) {
 }
 
 function createAuth() {
-  // Checked here rather than at module load, so builds work without these
-  // and a misconfigured deployment fails at its first auth request.
-  const configError = emailConfigError()
-  if (configError) throw new Error(configError)
+  // Read here rather than at module load, so builds work without them and a
+  // misconfigured deployment fails at its first auth request.
+  // Without email (no Resend outside local development), accounts need no
+  // verification and password reset is off: Better Auth answers
+  // request-password-reset with 400 RESET_PASSWORD_DISABLED when
+  // sendResetPassword is missing.
+  const email = emailEnabled()
+  const signup = signupEnabled()
 
   const baseURL = process.env.BETTER_AUTH_URL
   // Outside local development, links and trusted origins must never come
@@ -138,68 +136,69 @@ function createAuth() {
     }),
     emailAndPassword: {
       enabled: true,
-      requireEmailVerification: true,
+      // SIGNUP_ENABLED=false: /sign-up/email answers 400
+      // EMAIL_PASSWORD_SIGN_UP_DISABLED.
+      disableSignUp: !signup,
+      requireEmailVerification: email,
       revokeSessionsOnPasswordReset: true,
       resetPasswordTokenExpiresIn: ONE_HOUR,
-      // Works for Google-only accounts too: resetting creates the password
-      // login, so Mac app users (no Google there) can still get in.
-      sendResetPassword: async ({ user, url }) => {
-        await sendResetPasswordEmail({ to: user.email, url: resetLink(url) })
-      },
-      // Sign-up with a taken email gets the same reply as a new sign-up
-      // (Better Auth does that when requireEmailVerification is on); the owner
-      // gets this email instead of a verification link.
-      onExistingUserSignUp: async ({ user }, request) => {
-        await sendAlreadyRegisteredEmail({
-          to: user.email,
-          url: appUrl("/sign-in", request),
-        })
-      },
-      password: {
-        hash: hashPassword,
-        // People imported from Clerk keep their bcrypt hash until their first
-        // sign-in, when the hook below re-hashes it with Better Auth's scrypt.
-        verify: async ({ hash, password }) => {
-          if (isBcryptHash(hash)) {
-            try {
-              return await bcryptCompare(password, hash)
-            } catch {
-              return false
-            }
+      ...(email
+        ? {
+            // Works for Google-only accounts too: resetting creates the
+            // password login, so Mac app users (no Google there) can still
+            // get in.
+            sendResetPassword: async ({ user, url }) => {
+              await sendResetPasswordEmail({ to: user.email, url: resetLink(url) })
+            },
+            // Sign-up with a taken email gets the same reply as a new sign-up
+            // (Better Auth does that when requireEmailVerification is on); the
+            // owner gets this email instead of a verification link.
+            onExistingUserSignUp: async ({ user }, request) => {
+              await sendAlreadyRegisteredEmail({
+                to: user.email,
+                url: appUrl("/sign-in", request),
+              })
+            },
           }
-          return verifyPassword({ hash, password })
-        },
-      },
+        : {}),
     },
-    emailVerification: {
-      sendOnSignUp: true,
-      // An unverified person who signs in with the right password gets a fresh
-      // link (the spec's "Verify your email" screen).
-      sendOnSignIn: true,
-      autoSignInAfterVerification: true,
-      expiresIn: ONE_HOUR,
-      sendVerificationEmail: async ({ user, url }) => {
-        await sendVerifyEmail({
-          to: user.email,
-          name: user.name,
-          url: verifyLink(url),
-        })
-      },
-    },
+    emailVerification: email
+      ? {
+          sendOnSignUp: true,
+          // An unverified person who signs in with the right password gets a
+          // fresh link (the spec's "Verify your email" screen).
+          sendOnSignIn: true,
+          autoSignInAfterVerification: true,
+          expiresIn: ONE_HOUR,
+          sendVerificationEmail: async ({ user, url }) => {
+            await sendVerifyEmail({
+              to: user.email,
+              name: user.name,
+              url: verifyLink(url),
+            })
+          },
+        }
+      : { sendOnSignUp: false, sendOnSignIn: false },
     socialProviders: googleEnabled
       ? {
           google: {
             clientId: googleClientId as string,
             clientSecret: googleClientSecret as string,
+            // With sign-ups closed, Google only signs in existing users. This
+            // is checked server side on every Google sign-in path, so the
+            // client cannot override it (disableImplicitSignUp can be with
+            // requestSignUp).
+            disableSignUp: !signup,
           },
         }
       : {},
     account: {
       accountLinking: {
         enabled: true,
-        // Google proves the email, so it links to the existing account with
-        // the same email.
-        trustedProviders: ["google"],
+        // No trusted providers on purpose: Google links to the existing
+        // account with the same email only when Google itself reports that
+        // email as verified (email_verified). A trusted provider would skip
+        // that check and let an unverified Google profile take the account.
         // Only link Google to an account whose email was verified here.
         // Otherwise someone could sign up with another person's address,
         // never verify it, and still own the account once that person signs
@@ -230,7 +229,11 @@ function createAuth() {
       // An unverified account with no data does not block a new sign-up with
       // the same email: it is deleted, and the sign-up proceeds as new, so the
       // real owner gets their own verify link.
+      // Only with email on and sign-ups open: without email every password
+      // account stays unverified, so this would let anyone replace a fresh
+      // account; with sign-ups closed, the sign-up it clears for is refused.
       before: createAuthMiddleware(async (ctx) => {
+        if (!email || !signup) return
         if (ctx.path !== "/sign-up/email") return
         const body = ctx.body as { email?: unknown } | undefined
         if (typeof body?.email !== "string" || !body.email) return
@@ -253,28 +256,6 @@ function createAuth() {
           // Fall back to the normal "already registered" path.
           ctx.context.logger.error(
             "Could not replace an unverified account",
-            error instanceof Error ? error.name : "unknown"
-          )
-        }
-      }),
-      after: createAuthMiddleware(async (ctx) => {
-        if (ctx.path !== "/sign-in/email") return
-        const userId = ctx.context.newSession?.user.id
-        if (!userId) return
-        try {
-          const account =
-            await ctx.context.internalAdapter.findCredentialAccount(userId)
-          if (!account?.password || !isBcryptHash(account.password)) return
-          const body = ctx.body as { password?: unknown } | undefined
-          if (typeof body?.password !== "string") return
-          await ctx.context.internalAdapter.updatePassword(
-            userId,
-            await hashPassword(body.password)
-          )
-        } catch (error) {
-          // The sign-in already succeeded; the bcrypt hash still works next time.
-          ctx.context.logger.error(
-            "Could not re-hash an imported password",
             error instanceof Error ? error.name : "unknown"
           )
         }
