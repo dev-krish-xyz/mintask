@@ -91,4 +91,9 @@ There is no App Store build. On iPhone, install the live site as a standalone ap
 
 1. Open [mintask.vercel.app](https://mintask.vercel.app) in **Safari** (Chrome cannot add home-screen web apps on iOS).
 2. Tap Share → **Add to Home Screen**.
-3. Open the mintask icon. Sign in there if Safari was already signed in — the home-screen app has its own session.
+3. Open the mintask icon. Sign in there even if Safari was already signed in.
+   The home-screen app has its own session.
+
+## License
+
+mintask is released under the [MIT License](LICENSE).
