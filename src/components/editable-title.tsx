@@ -15,6 +15,10 @@ type EditableTitleProps = {
   onCommit?: (via: CommitVia) => void
   placeholder?: string
   className?: string
+  /** Extra classes for the text field only, e.g. an editing background. */
+  inputClassName?: string
+  /** Extra classes for the read-only title button only, e.g. a focus ring. */
+  buttonClassName?: string
 }
 
 export function EditableTitle({
@@ -26,6 +30,8 @@ export function EditableTitle({
   onCommit,
   placeholder = "Untitled",
   className,
+  inputClassName,
+  buttonClassName,
 }: EditableTitleProps) {
   const skipBlurRef = useRef(false)
 
@@ -84,7 +90,8 @@ export function EditableTitle({
         }}
         className={cn(
           "w-full cursor-text bg-transparent text-left outline-none placeholder:text-muted-foreground/45",
-          className
+          className,
+          inputClassName
         )}
       />
     )
@@ -97,7 +104,8 @@ export function EditableTitle({
       className={cn(
         "w-full cursor-text text-left outline-none focus-visible:text-foreground",
         !value && "text-muted-foreground/45",
-        className
+        className,
+        buttonClassName
       )}
     >
       {value || placeholder}

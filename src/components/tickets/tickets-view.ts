@@ -1,0 +1,78 @@
+import type { ReactNode, RefObject } from "react"
+
+import type { PriorityFilter, TicketSort } from "@/lib/tickets/filters"
+import type { TicketKind, TicketStatus } from "@/lib/tickets/status"
+import type { TicketDTO } from "@/lib/tickets/types"
+
+/** What the page shows instead of a view, if anything (spec section 12). */
+export type TicketsPhase = "loading" | "error" | "no-projects" | "ready"
+
+export const TICKET_VIEWS = ["board", "list", "table"] as const
+
+export type TicketsView = (typeof TICKET_VIEWS)[number]
+
+export const VIEW_LABELS: Record<TicketsView, string> = {
+  board: "Board",
+  list: "List",
+  table: "Table",
+}
+
+/** Page-level actions: dialogs, the sheet and the project switcher. */
+export type TicketsP2Callbacks = {
+  onNewTicket?: (status?: TicketStatus) => void
+  onNewProject?: () => void
+  /** Rename or delete the active project; absent when there is none. */
+  onRenameProject?: () => void
+  onDeleteProject?: () => void
+  /** The header's "More" menu button; focus returns here after a dialog it opened. */
+  projectMenuRef?: RefObject<HTMLButtonElement | null>
+  onOpenApiKeys?: () => void
+  onOpenTicket?: (ticket: TicketDTO) => void
+  onNewTicketInStatus?: (status: TicketStatus) => void
+  /** Opens the project switcher; otherwise the name renders as a plain title. */
+  renderProjectTitle?: (title: string) => ReactNode
+}
+
+/** Everything the desktop and phone layouts need to render. */
+export type TicketsViewProps = TicketsP2Callbacks & {
+  phase: TicketsPhase
+  onRetry: () => void
+  /** Project name; null while it is not known yet. */
+  title: string | null
+  subtitle: string | null
+  /** True when the active project has no tickets at all. */
+  projectEmpty: boolean
+  view: TicketsView
+  onViewChange: (view: TicketsView) => void
+  /** Visible (filtered) tickets per status, in board order. */
+  lanes: Record<TicketStatus, TicketDTO[]>
+  /** Statuses shown as columns or lane tabs: the status filter, or all. */
+  visibleStatuses: TicketStatus[]
+  milestones: string[]
+  statuses: TicketStatus[]
+  priorities: PriorityFilter[]
+  milestone: string | null
+  kinds: TicketKind[]
+  query: string
+  /** Any of status, priority, kind, milestone or search is set. */
+  filtersActive: boolean
+  /** How many menu facets (status, priority, kind, milestone) are set. */
+  menuFilterCount: number
+  /** Table only; null means board order. */
+  sort: TicketSort | null
+  onSortChange: (sort: TicketSort | null) => void
+  searchRef: RefObject<HTMLInputElement | null>
+  onQueryChange: (query: string) => void
+  onStatusesChange: (statuses: TicketStatus[]) => void
+  onPrioritiesChange: (priorities: PriorityFilter[]) => void
+  onKindsChange: (kinds: TicketKind[]) => void
+  onToggleKind: (kind: TicketKind) => void
+  onMilestoneChange: (milestone: string | null) => void
+  onClearFilters: () => void
+  highlightId: string | null
+  /** Key of a ticket just created that the filters hide, else null. */
+  createdHiddenKey: string | null
+  onDismissCreatedHidden: () => void
+  /** Clears the filters and rings the hidden new ticket. */
+  onShowCreatedHidden: () => void
+}

@@ -1,11 +1,12 @@
 "use server"
 
-import { auth } from "@clerk/nextjs/server"
+import { redirect, RedirectType } from "next/navigation"
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm"
 
 import { getDb } from "@/db"
 import { assembleIdeas, assembleWorkspaces } from "@/db/map"
 import { ideas, subtasks, tasks, workspaces } from "@/db/schema"
+import { requireUserId, UnauthorizedError } from "@/lib/auth/session"
 import { addDaysToKey, formatWeekday } from "@/lib/dates"
 import {
   getTaskProgress,
@@ -20,9 +21,20 @@ export type StoreSnapshot = {
   ideas: Idea[]
 }
 
-async function requireUserId() {
-  const { userId } = await auth()
-  if (!userId) throw new Error("Unauthorized")
+
+/**
+ * The signed-in user id. When the session is gone (signed out elsewhere,
+ * password reset), sends the person to sign in instead of failing silently.
+ * `redirect` must run outside the try block.
+ */
+async function requireSignedInUserId(): Promise<string> {
+  let userId: string | null = null
+  try {
+    userId = await requireUserId()
+  } catch (error) {
+    if (!(error instanceof UnauthorizedError)) throw error
+  }
+  if (!userId) redirect("/sign-in", RedirectType.replace)
   return userId
 }
 
@@ -72,7 +84,7 @@ async function loadStore(userId: string): Promise<StoreSnapshot> {
 }
 
 export async function listWorkspaces(): Promise<StoreSnapshot> {
-  const userId = await requireUserId()
+  const userId = await requireSignedInUserId()
   return loadStore(userId)
 }
 
@@ -147,12 +159,12 @@ async function getOrCreateWorkspace(
 }
 
 export async function createWorkspaceAction(date: string, id: string) {
-  const userId = await requireUserId()
+  const userId = await requireSignedInUserId()
   await getOrCreateWorkspace(userId, date, id)
 }
 
 export async function renameWorkspaceAction(workspaceId: string, title: string) {
-  const userId = await requireUserId()
+  const userId = await requireSignedInUserId()
   const next = title.trim()
   if (!next) return
 
@@ -163,14 +175,14 @@ export async function renameWorkspaceAction(workspaceId: string, title: string) 
 }
 
 export async function deleteWorkspaceAction(workspaceId: string) {
-  const userId = await requireUserId()
+  const userId = await requireSignedInUserId()
   await getDb()
     .delete(workspaces)
     .where(and(eq(workspaces.id, workspaceId), eq(workspaces.userId, userId)))
 }
 
 export async function addTaskAction(workspaceId: string, id: string) {
-  const userId = await requireUserId()
+  const userId = await requireSignedInUserId()
   await ownedWorkspace(userId, workspaceId)
   await getDb().insert(tasks).values({
     id,
@@ -181,7 +193,7 @@ export async function addTaskAction(workspaceId: string, id: string) {
 }
 
 export async function updateTaskTitleAction(taskId: string, title: string) {
-  const userId = await requireUserId()
+  const userId = await requireSignedInUserId()
   await ownedTask(userId, taskId)
   await getDb().update(tasks).set({ title }).where(eq(tasks.id, taskId))
 }
@@ -191,7 +203,7 @@ export async function toggleTaskAction(
   completed: boolean,
   syncSubtasks: boolean
 ) {
-  const userId = await requireUserId()
+  const userId = await requireSignedInUserId()
   await ownedTask(userId, taskId)
   const db = getDb()
   await db.update(tasks).set({ completed }).where(eq(tasks.id, taskId))
@@ -201,7 +213,7 @@ export async function toggleTaskAction(
 }
 
 export async function deleteTaskAction(taskId: string) {
-  const userId = await requireUserId()
+  const userId = await requireSignedInUserId()
   await ownedTask(userId, taskId)
   await getDb().delete(tasks).where(eq(tasks.id, taskId))
 }
@@ -211,7 +223,7 @@ export async function addSubtaskAction(
   id: string,
   sortOrder: number
 ) {
-  const userId = await requireUserId()
+  const userId = await requireSignedInUserId()
   await ownedTask(userId, taskId)
   const db = getDb()
   await db.insert(subtasks).values({
@@ -229,7 +241,7 @@ export async function updateSubtaskTitleAction(
   subtaskId: string,
   title: string
 ) {
-  const userId = await requireUserId()
+  const userId = await requireSignedInUserId()
   await ownedTask(userId, taskId)
   await getDb().update(subtasks).set({ title }).where(eq(subtasks.id, subtaskId))
 }
@@ -240,7 +252,7 @@ export async function toggleSubtaskAction(
   subtaskCompleted: boolean,
   taskCompleted: boolean
 ) {
-  const userId = await requireUserId()
+  const userId = await requireSignedInUserId()
   await ownedTask(userId, taskId)
   const db = getDb()
   await db
@@ -255,7 +267,7 @@ export async function deleteSubtaskAction(
   subtaskId: string,
   taskCompleted: boolean
 ) {
-  const userId = await requireUserId()
+  const userId = await requireSignedInUserId()
   await ownedTask(userId, taskId)
   const db = getDb()
   await db.delete(subtasks).where(eq(subtasks.id, subtaskId))
@@ -266,7 +278,7 @@ export async function reorderSubtasksAction(
   taskId: string,
   orderedIds: string[]
 ) {
-  const userId = await requireUserId()
+  const userId = await requireSignedInUserId()
   await ownedTask(userId, taskId)
   if (orderedIds.length === 0) return
 
@@ -292,7 +304,7 @@ export async function syncUnfinishedTasksAction(
     subtaskIds: string[]
   }[]
 ) {
-  const userId = await requireUserId()
+  const userId = await requireSignedInUserId()
   if (copies.length === 0) return
 
   const workspace = await getOrCreateWorkspace(userId, date, workspaceId)
@@ -424,7 +436,7 @@ export async function addIdeaAction(
   id: string,
   label: string | null
 ) {
-  const userId = await requireUserId()
+  const userId = await requireSignedInUserId()
   const trimmed = text.trim()
   if (!trimmed) return
 
@@ -437,7 +449,7 @@ export async function addIdeaAction(
 }
 
 export async function updateIdeaAction(ideaId: string, text: string) {
-  const userId = await requireUserId()
+  const userId = await requireSignedInUserId()
   await ownedIdea(userId, ideaId)
   const trimmed = text.trim()
   const db = getDb()
@@ -452,13 +464,13 @@ export async function updateIdeaLabelAction(
   ideaId: string,
   label: string | null
 ) {
-  const userId = await requireUserId()
+  const userId = await requireSignedInUserId()
   await ownedIdea(userId, ideaId)
   await getDb().update(ideas).set({ label }).where(eq(ideas.id, ideaId))
 }
 
 export async function deleteIdeaAction(ideaId: string) {
-  const userId = await requireUserId()
+  const userId = await requireSignedInUserId()
   await ownedIdea(userId, ideaId)
   await getDb().delete(ideas).where(eq(ideas.id, ideaId))
 }

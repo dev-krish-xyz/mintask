@@ -1,11 +1,8 @@
-import { auth } from "@clerk/nextjs/server"
-import { redirect } from "next/navigation"
-
 import { TaskApp } from "@/components/task-app"
+import { requirePageUserId } from "@/lib/auth/session"
 
 export default async function Home() {
-  const { userId } = await auth()
-  if (!userId) redirect("/sign-in")
+  await requirePageUserId("/")
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">

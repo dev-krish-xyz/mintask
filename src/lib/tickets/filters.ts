@@ -1,0 +1,126 @@
+import type {
+  TicketKind,
+  TicketPriority,
+  TicketStatus,
+} from "@/lib/tickets/status"
+import type { TicketDTO } from "@/lib/tickets/types"
+
+/*
+ * Board filters and table sort as they live in the URL (spec section 2).
+ * Values inside one facet are OR, facets are AND, search is AND with all.
+ */
+
+/** `milestone=none` filters to tickets without a milestone. */
+export const NO_MILESTONE = "none"
+
+/** `priority=none` filters to tickets without a priority. */
+export const NO_PRIORITY = "none"
+
+export type PriorityFilter = TicketPriority | typeof NO_PRIORITY
+
+/** Filter and menu order: most urgent first, then no priority. */
+export const PRIORITY_FILTERS: readonly PriorityFilter[] = [
+  "high",
+  "medium",
+  "low",
+  NO_PRIORITY,
+]
+
+export type TicketFilters = {
+  statuses: readonly TicketStatus[]
+  priorities: readonly PriorityFilter[]
+  kinds: readonly TicketKind[]
+  milestone: string | null
+  /** Trimmed, lower-cased search text; empty means no search. */
+  query: string
+}
+
+export function matchesTicketFilters(
+  ticket: TicketDTO,
+  { statuses, priorities, kinds, milestone, query }: TicketFilters
+) {
+  if (statuses.length > 0 && !statuses.includes(ticket.status)) return false
+  if (
+    priorities.length > 0 &&
+    !priorities.includes(ticket.priority ?? NO_PRIORITY)
+  ) {
+    return false
+  }
+  if (kinds.length > 0 && !kinds.includes(ticket.kind)) return false
+  if (milestone === NO_MILESTONE && ticket.milestone !== null) return false
+  if (milestone && milestone !== NO_MILESTONE && ticket.milestone !== milestone) {
+    return false
+  }
+  if (query) {
+    return (
+      ticket.key.toLowerCase().includes(query) ||
+      ticket.title.toLowerCase().includes(query) ||
+      (ticket.body?.toLowerCase().includes(query) ?? false)
+    )
+  }
+  return true
+}
+
+/**
+ * Status a new ticket starts in, so it lands where the user can see it: the
+ * only visible status, else the open phone lane, else To do when shown, else
+ * the first visible status.
+ */
+export function defaultNewTicketStatus(
+  visibleStatuses: readonly TicketStatus[],
+  lane: TicketStatus | null = null
+): TicketStatus {
+  if (visibleStatuses.length === 1) return visibleStatuses[0]
+  if (lane && visibleStatuses.includes(lane)) return lane
+  if (visibleStatuses.length === 0 || visibleStatuses.includes("todo")) {
+    return "todo"
+  }
+  return visibleStatuses[0]
+}
+
+/** Parses a comma list, keeping known values only, deduped, in `allowed` order. */
+export function parseListParam<T extends string>(
+  value: string | null,
+  allowed: readonly T[]
+): T[] {
+  if (!value) return []
+  const parts = new Set(value.split(",").map((part) => part.trim()))
+  return allowed.filter((item) => parts.has(item))
+}
+
+/** Adds or removes `value`, keeping `order`. */
+export function toggleListValue<T>(
+  list: readonly T[],
+  value: T,
+  order: readonly T[]
+): T[] {
+  const next = list.includes(value)
+    ? list.filter((item) => item !== value)
+    : [...list, value]
+  return order.filter((item) => next.includes(item))
+}
+
+/** Comma list for the URL, or null to drop the param. */
+export function listParam(list: readonly string[]): string | null {
+  return list.length > 0 ? list.join(",") : null
+}
+
+export const SORT_KEYS = ["key", "status", "priority", "due", "progress"] as const
+
+export type TicketSortKey = (typeof SORT_KEYS)[number]
+
+export type TicketSort = { key: TicketSortKey; desc: boolean }
+
+/** `due` is ascending, `-due` descending; anything else means board order. */
+export function parseSortParam(value: string | null): TicketSort | null {
+  if (!value) return null
+  const desc = value.startsWith("-")
+  const key = desc ? value.slice(1) : value
+  return (SORT_KEYS as readonly string[]).includes(key)
+    ? { key: key as TicketSortKey, desc }
+    : null
+}
+
+export function sortParam(sort: TicketSort | null): string | null {
+  return sort ? `${sort.desc ? "-" : ""}${sort.key}` : null
+}

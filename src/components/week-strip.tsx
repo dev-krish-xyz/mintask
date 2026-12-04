@@ -7,27 +7,32 @@ import {
   formatWeekdayShort,
   getScrollableDayKeys,
   parseDateKey,
-  todayKey,
 } from "@/lib/dates"
-import type { Workspace } from "@/lib/tasks"
+import { progressTone, toneFill } from "@/components/home/home-styles"
+import { getDayProgress, type Workspace } from "@/lib/tasks"
 import { cn } from "@/lib/utils"
 
 type WeekStripProps = {
+  /** Today's date key, or `""` before the client clock is known (no days render). */
+  today: string
   selectedDate: string
   workspaces: Workspace[]
   onSelectDate: (date: string) => void
 }
 
 export function WeekStrip({
+  today,
   selectedDate,
   workspaces,
   onSelectDate,
 }: WeekStripProps) {
-  const active = selectedDate || todayKey()
-  const days = useMemo(() => getScrollableDayKeys(active), [active])
-  const today = todayKey()
-  const marked = useMemo(
-    () => new Set(workspaces.map((workspace) => workspace.date)),
+  const active = selectedDate || today
+  const days = useMemo(
+    () => (today ? getScrollableDayKeys(active, today) : []),
+    [active, today]
+  )
+  const workspaceByDate = useMemo(
+    () => new Map(workspaces.map((workspace) => [workspace.date, workspace])),
     [workspaces]
   )
 
@@ -87,6 +92,7 @@ export function WeekStrip({
       return
     }
     const index = days.indexOf(active)
+    if (index < 0) return
     scrollToIndex(index, initializedRef.current ? "smooth" : "instant")
     initializedRef.current = true
   }, [active, days, scrollToIndex])
@@ -139,20 +145,29 @@ export function WeekStrip({
     <div className="relative min-w-0">
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-y-0 left-1/2 z-0 w-[52px] -translate-x-1/2 rounded-[18px] bg-foreground shadow-[0_8px_20px_oklch(0_0_0/0.12)]"
+        className="pointer-events-none absolute inset-y-1 left-1/2 z-0 w-11 -translate-x-1/2 rounded-[14px] bg-foreground shadow-[0_6px_16px_oklch(0_0_0/0.14)]"
       />
 
       <div
         ref={scrollerRef}
         role="listbox"
         aria-label="Days"
-        aria-activedescendant={`day-${active}`}
-        className="no-scrollbar relative z-10 flex snap-x snap-mandatory gap-1 overflow-x-auto px-[calc(50%-1.375rem)] [overscroll-behavior:contain] [touch-action:pan-x] [-webkit-overflow-scrolling:touch]"
+        aria-activedescendant={days.includes(active) ? `day-${active}` : undefined}
+        className="no-scrollbar relative z-10 flex snap-x snap-mandatory gap-1 overflow-x-auto px-[calc(50%-1.375rem)] [mask-image:linear-gradient(to_right,transparent,black_2.5rem,black_calc(100%-2.5rem),transparent)] py-1 [overscroll-behavior:contain] [touch-action:pan-x] [-webkit-overflow-scrolling:touch]"
       >
         {days.map((date) => {
           const selected = date === active
           const isToday = date === today
-          const hasWorkspace = marked.has(date)
+          const workspace = workspaceByDate.get(date)
+          const progress = workspace ? getDayProgress(workspace.tasks) : null
+          const hasTasks = Boolean(progress && progress.leafTotal > 0)
+          const percent = progress && hasTasks ? progress.percent : 0
+          const muted = !workspace && date > today
+          const status = progress
+            ? hasTasks
+              ? `, ${percent}% done`
+              : ", empty workspace"
+            : ""
 
           return (
             <button
@@ -162,7 +177,8 @@ export function WeekStrip({
               type="button"
               role="option"
               aria-selected={selected}
-              aria-label={formatLongDate(date)}
+              aria-current={isToday ? "date" : undefined}
+              aria-label={`${formatLongDate(date)}${status}`}
               onClick={() => {
                 const index = days.indexOf(date)
                 scrollToIndex(index, "smooth")
@@ -172,27 +188,26 @@ export function WeekStrip({
                 }
               }}
               className={cn(
-                "flex w-11 shrink-0 snap-center flex-col items-center rounded-2xl px-1 py-2",
-                "transition-[transform,color,opacity] duration-200 ease-out",
-                selected ? "scale-[1.06]" : "scale-100 opacity-65"
+                "flex w-11 shrink-0 snap-center flex-col items-center rounded-[14px] px-1 pt-2 pb-2.5 outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+                isToday && !selected && "ring-1 ring-foreground/20 ring-inset"
               )}
             >
               <span
                 className={cn(
-                  "text-[10px] font-medium tracking-[0.08em] transition-colors duration-200 ease-out",
-                  selected ? "text-background/70" : "text-muted-foreground"
+                  "text-[11px] font-medium transition-colors duration-200 ease-out motion-reduce:transition-none",
+                  selected ? "text-background/75" : "text-muted-foreground"
                 )}
               >
                 {formatWeekdayShort(date)}
               </span>
               <span
                 className={cn(
-                  "mt-1 text-[15px] font-semibold tabular-nums tracking-[-0.03em] transition-colors duration-200 ease-out",
+                  "mt-0.5 text-[16px] font-bold tabular-nums tracking-[-0.03em] transition-colors duration-200 ease-out motion-reduce:transition-none",
                   selected
                     ? "text-background"
-                    : isToday
-                      ? "text-foreground"
-                      : "text-foreground/80"
+                    : muted
+                      ? "font-semibold text-muted-foreground"
+                      : "text-foreground"
                 )}
               >
                 {parseDateKey(date).getDate()}
@@ -200,14 +215,26 @@ export function WeekStrip({
               <span
                 aria-hidden
                 className={cn(
-                  "mt-1.5 size-1 rounded-full transition-colors duration-200 ease-out",
-                  selected
-                    ? "bg-background"
-                    : hasWorkspace
-                      ? "bg-foreground/45"
-                      : "bg-transparent"
+                  "mt-1.5 h-[3px] w-5 overflow-hidden rounded-full",
+                  !workspace
+                    ? "bg-transparent"
+                    : selected
+                      ? "bg-background/35"
+                      : "bg-foreground/10"
                 )}
-              />
+              >
+                {hasTasks && percent > 0 ? (
+                  <span
+                    className={cn(
+                      "block h-full rounded-full",
+                      // On the inverted pill a colored fill nearly vanishes in
+                      // dark mode, so draw it in the pill's text color.
+                      selected ? "bg-background" : toneFill[progressTone(percent)]
+                    )}
+                    style={{ width: `${percent}%` }}
+                  />
+                ) : null}
+              </span>
             </button>
           )
         })}

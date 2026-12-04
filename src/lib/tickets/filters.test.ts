@@ -1,0 +1,154 @@
+import { describe, expect, it } from "vitest"
+
+import {
+  defaultNewTicketStatus,
+  listParam,
+  matchesTicketFilters,
+  parseListParam,
+  parseSortParam,
+  PRIORITY_FILTERS,
+  sortParam,
+  toggleListValue,
+  type TicketFilters,
+} from "@/lib/tickets/filters"
+import type { TicketDTO } from "@/lib/tickets/types"
+
+function ticket(overrides: Partial<TicketDTO>): TicketDTO {
+  return {
+    id: "id",
+    key: "CB-1",
+    project: "CB",
+    number: 1,
+    ref: null,
+    kind: "task",
+    title: "Fix login",
+    body: null,
+    status: "todo",
+    priority: null,
+    due_date: null,
+    milestone: null,
+    parent_id: null,
+    parent: null,
+    brief_path: null,
+    pr_url: null,
+    sort_order: 0,
+    created_at: "2026-12-01T00:00:00Z",
+    updated_at: "2026-12-01T00:00:00Z",
+    done_at: null,
+    progress: null,
+    child_count: 0,
+    note_count: 0,
+    ...overrides,
+  }
+}
+
+const none: TicketFilters = {
+  statuses: [],
+  priorities: [],
+  kinds: [],
+  milestone: null,
+  query: "",
+}
+
+describe("matchesTicketFilters", () => {
+  it("matches everything with no filters", () => {
+    expect(matchesTicketFilters(ticket({}), none)).toBe(true)
+  })
+
+  it("is OR inside a facet and AND across facets", () => {
+    const a = ticket({ status: "in_progress", priority: "high" })
+    const b = ticket({ status: "in_review", priority: "low" })
+    const filters = {
+      ...none,
+      statuses: ["in_progress", "in_review"] as const,
+      priorities: ["high"] as const,
+    }
+    expect(matchesTicketFilters(a, filters)).toBe(true)
+    expect(matchesTicketFilters(b, filters)).toBe(false)
+  })
+
+  it("matches no priority with none", () => {
+    const filters = { ...none, priorities: ["none"] as const }
+    expect(matchesTicketFilters(ticket({}), filters)).toBe(true)
+    expect(matchesTicketFilters(ticket({ priority: "low" }), filters)).toBe(false)
+  })
+
+  it("filters by milestone and no milestone", () => {
+    const m = ticket({ milestone: "M1" })
+    expect(matchesTicketFilters(m, { ...none, milestone: "M1" })).toBe(true)
+    expect(matchesTicketFilters(m, { ...none, milestone: "none" })).toBe(false)
+    expect(matchesTicketFilters(ticket({}), { ...none, milestone: "none" })).toBe(
+      true
+    )
+  })
+
+  it("searches key, title and body", () => {
+    const t = ticket({ body: "Session cookie expires" })
+    expect(matchesTicketFilters(t, { ...none, query: "cb-1" })).toBe(true)
+    expect(matchesTicketFilters(t, { ...none, query: "login" })).toBe(true)
+    expect(matchesTicketFilters(t, { ...none, query: "cookie" })).toBe(true)
+    expect(matchesTicketFilters(t, { ...none, query: "logout" })).toBe(false)
+  })
+})
+
+describe("list params", () => {
+  it("keeps known values in allowed order", () => {
+    expect(parseListParam("none, high,bogus,high", PRIORITY_FILTERS)).toEqual([
+      "high",
+      "none",
+    ])
+    expect(parseListParam(null, PRIORITY_FILTERS)).toEqual([])
+  })
+
+  it("toggles in order", () => {
+    expect(toggleListValue(["low"], "high", PRIORITY_FILTERS)).toEqual([
+      "high",
+      "low",
+    ])
+    expect(toggleListValue(["high", "low"], "high", PRIORITY_FILTERS)).toEqual([
+      "low",
+    ])
+  })
+
+  it("writes null for an empty list", () => {
+    expect(listParam([])).toBeNull()
+    expect(listParam(["a", "b"])).toBe("a,b")
+  })
+})
+
+describe("sort params", () => {
+  it("parses ascending, descending and unknown keys", () => {
+    expect(parseSortParam("due")).toEqual({ key: "due", desc: false })
+    expect(parseSortParam("-priority")).toEqual({ key: "priority", desc: true })
+    expect(parseSortParam("title")).toBeNull()
+    expect(parseSortParam(null)).toBeNull()
+  })
+
+  it("round-trips", () => {
+    expect(sortParam({ key: "due", desc: true })).toBe("-due")
+    expect(sortParam(null)).toBeNull()
+  })
+})
+
+describe("defaultNewTicketStatus", () => {
+  const all = ["backlog", "todo", "in_progress", "in_review", "done"] as const
+
+  it("uses the only visible status", () => {
+    expect(defaultNewTicketStatus(["in_review"])).toBe("in_review")
+    expect(defaultNewTicketStatus(["in_review"], "todo")).toBe("in_review")
+  })
+
+  it("uses the phone lane when it is visible", () => {
+    expect(defaultNewTicketStatus(all, "in_progress")).toBe("in_progress")
+    expect(defaultNewTicketStatus(["todo", "done"], "backlog")).toBe("todo")
+  })
+
+  it("keeps To do when it is visible", () => {
+    expect(defaultNewTicketStatus(all)).toBe("todo")
+    expect(defaultNewTicketStatus([])).toBe("todo")
+  })
+
+  it("falls back to the first visible status", () => {
+    expect(defaultNewTicketStatus(["in_progress", "done"])).toBe("in_progress")
+  })
+})

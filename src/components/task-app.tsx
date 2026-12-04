@@ -1,17 +1,19 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
-import { CalendarDays, Import, Lightbulb, PenLine, Plus, Trash2 } from "lucide-react"
+import "@/styles/motion.css"
 
-import { DayProgressCard } from "@/components/day-progress"
-import { EditableTitle } from "@/components/editable-title"
-import { IdeasList } from "@/components/ideas-list"
+import { useCallback, useEffect, useRef, useState } from "react"
+import { Plus } from "lucide-react"
+
+import { HomeHeader } from "@/components/home/home-header"
+import { carryOverSummary } from "@/components/home/home-data"
+import { hairline } from "@/components/home/home-styles"
+import { HomeSummary } from "@/components/home/home-summary"
+import { IdeasPanel } from "@/components/home/ideas-panel"
+import { TaskGrid } from "@/components/home/task-grid"
 import { MobileApp } from "@/components/mobile-app"
-import { MonthHeatmap } from "@/components/month-heatmap"
 import { NotesPad } from "@/components/notes-pad"
 import { SyncUnfinished } from "@/components/sync-unfinished"
-import { TaskBoard } from "@/components/task-board"
-import { ThemeToggle } from "@/components/theme-toggle"
 import { WorkspaceSidebar } from "@/components/workspace-sidebar"
 import {
   AlertDialog,
@@ -30,16 +32,14 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
 import { useMobileLayout } from "@/hooks/use-mobile-layout"
+import { useSwapIn } from "@/hooks/use-motion"
+import { useSidebarOpen } from "@/hooks/use-sidebar-open"
 import { useTasks } from "@/hooks/use-tasks"
-import { formatLongDate, todayKey } from "@/lib/dates"
-import { surfaceClass, surfaceScrollClass } from "@/lib/surface"
-import type { Workspace } from "@/lib/tasks"
+import { useToday } from "@/hooks/use-today"
+import { formatLongDate } from "@/lib/dates"
+import { installInputModality, viewTransition } from "@/lib/motion"
+import { surfaceClass } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
 export function TaskApp() {
@@ -72,11 +72,40 @@ export function TaskApp() {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editingTitle, setEditingTitle] = useState(false)
   const [calendarOpen, setCalendarOpen] = useState(false)
+  const [sidebarOpen, setSidebarOpen] = useSidebarOpen()
+  // The whole layout reflows, so a pointer toggle runs as a view transition
+  // (keyboard and reduced motion are instant). The clicked button unmounts,
+  // so hand focus to its counterpart once the new DOM is in place.
+  const toggleSidebar = useCallback(
+    (open: boolean) => {
+      viewTransition(() => setSidebarOpen(open), { type: "sidebar" }).updated.then(() => {
+        // The closed sidebar stays mounted (hidden), so pick the visible one.
+        const toggles = document.querySelectorAll<HTMLElement>("[data-sidebar-toggle]")
+        Array.from(toggles)
+          .find((element) => element.getClientRects().length > 0)
+          ?.focus()
+      })
+    },
+    [setSidebarOpen]
+  )
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [notesOpen, setNotesOpen] = useState(false)
-  const [ideasOpen, setIdeasOpen] = useState(false)
   const [syncOpen, setSyncOpen] = useState(false)
   const isMobileLayout = useMobileLayout()
+  // "" on the server and during hydration; re-renders the page at midnight.
+  const today = useToday()
+
+  useEffect(() => installInputModality(), [])
+
+  // Skeleton to content fades once; a day change fades and rises the summary
+  // and the task area, never the ideas panel. activeDate starts as "", which
+  // useSwapIn treats as "not known yet" and skips.
+  const contentRef = useRef<HTMLDivElement | null>(null)
+  const summarySwapRef = useRef<HTMLDivElement | null>(null)
+  const tasksSwapRef = useRef<HTMLDivElement | null>(null)
+  useSwapIn(contentRef, ready, { variant: "fade", duration: 200 })
+  useSwapIn(summarySwapRef, activeDate, { variant: "rise" })
+  useSwapIn(tasksSwapRef, activeDate, { variant: "rise" })
 
   const createTask = useCallback(async () => {
     if (!workspace) return
@@ -121,37 +150,65 @@ export function TaskApp() {
     setEditingTitle(false)
   }
 
-  const isToday = activeDate === todayKey()
+  const isToday = today !== "" && activeDate === today
+
+  const ideasPanel = (
+    <div className="sticky top-7 flex max-h-[calc(100dvh-3.5rem)] w-[340px] shrink-0 flex-col">
+      <IdeasPanel
+        ideas={ideas}
+        onAdd={addIdea}
+        onUpdate={updateIdea}
+        onUpdateLabel={updateIdeaLabel}
+        onDelete={deleteIdea}
+        onCapture={() => setNotesOpen(true)}
+        scrollable
+        className="min-h-0 flex-1"
+      />
+    </div>
+  )
 
   return (
     <div className="flex h-full min-h-0 w-full overflow-hidden">
-      <aside className="hidden min-h-0 w-72 shrink-0 border-r border-border/70 min-[1100px]:flex">
-        <div className="flex h-full min-h-0 w-full flex-col overflow-hidden px-5 py-6">
-          <WorkspaceSidebar
-            selectedDate={activeDate}
-            workspaces={workspaces}
-            onSelectDate={selectDate}
-          />
-        </div>
+      <aside
+        className={cn(
+          "mt-vt-sidebar hidden min-h-0 w-[272px] shrink-0 border-r border-black/[0.06] bg-sidebar px-4 py-5 dark:border-white/10",
+          sidebarOpen && "min-[1100px]:flex"
+        )}
+      >
+        <WorkspaceSidebar
+          today={today}
+          selectedDate={activeDate}
+          workspaces={workspaces}
+          onSelectDate={selectDate}
+          onClose={() => toggleSidebar(false)}
+        />
       </aside>
 
       <Sheet open={calendarOpen} onOpenChange={setCalendarOpen}>
-        <SheetContent side="left" className="w-[min(320px,100%)] p-5">
+        <SheetContent
+          side="left"
+          showCloseButton={false}
+          className="w-[min(300px,100%)] bg-sidebar px-4 py-5"
+        >
           <SheetHeader className="sr-only">
             <SheetTitle>Workspaces</SheetTitle>
           </SheetHeader>
           <WorkspaceSidebar
+            today={today}
             selectedDate={activeDate}
             workspaces={workspaces}
             onSelectDate={selectDate}
+            onClose={() => setCalendarOpen(false)}
+            closeLabel="Close calendar"
           />
         </SheetContent>
       </Sheet>
 
-      <div className="@container/main flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      <div className="mt-vt-main @container/main flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         {isMobileLayout ? (
           <MobileApp
             ready={ready}
+            today={today}
             workspaces={workspaces}
             activeDate={activeDate}
             isToday={isToday}
@@ -175,147 +232,72 @@ export function TaskApp() {
             onToggleSubtask={toggleSubtask}
             onDeleteSubtask={deleteSubtask}
             onReorderSubtasks={reorderSubtasks}
+            onAddIdea={addIdea}
             onUpdateIdea={updateIdea}
             onUpdateIdeaLabel={updateIdeaLabel}
             onDeleteIdea={deleteIdea}
           />
         ) : (
-        <div className="flex min-h-0 w-full flex-1 flex-col px-4 pt-4 pb-2 sm:px-6 @min-[860px]/main:pb-4">
-          {ready && workspace ? (
-            <div className="flex min-h-0 flex-1 flex-col">
-              <div className="mb-4 shrink-0">
-                <WorkspaceHeader
-                  workspace={workspace}
-                  isToday={isToday}
-                  activeDate={activeDate}
-                  editingTitle={editingTitle}
-                  onEditingTitleChange={setEditingTitle}
-                  onRename={renameWorkspace}
-                  onOpenCalendar={() => setCalendarOpen(true)}
-                  onOpenNotes={() => setNotesOpen(true)}
-                  onOpenIdeas={() => setIdeasOpen(true)}
-                  onOpenSync={() => setSyncOpen(true)}
-                  onDelete={() => setConfirmDelete(true)}
-                  onNewTask={createTask}
-                />
-              </div>
+          <main className="min-h-0 flex-1 overflow-y-auto">
+            <div className="flex min-h-full flex-col gap-6 px-6 pt-7 pb-12 min-[1100px]:px-9">
+              <HomeHeader
+                workspace={ready ? workspace : null}
+                activeDate={activeDate}
+                carryOver={carryOverSummary(workspaces, activeDate)}
+                editingTitle={editingTitle}
+                onEditingTitleChange={setEditingTitle}
+                onRename={renameWorkspace}
+                onOpenCalendar={() => setCalendarOpen(true)}
+                sidebarOpen={sidebarOpen}
+                onOpenSidebar={() => toggleSidebar(true)}
+                onOpenNotes={() => setNotesOpen(true)}
+                onOpenSync={() => setSyncOpen(true)}
+                onDelete={() => setConfirmDelete(true)}
+                onCreate={workspace ? createTask : createWorkspace}
+              />
 
-              <div className="flex min-h-0 flex-1 flex-col gap-2 @min-[860px]/main:flex-row @min-[860px]/main:gap-6">
-                <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
-                  <div className="shrink-0">
-                    <DayProgressCard
-                      tasks={tasks}
-                      label="Overall progress"
-                    />
-                  </div>
-
-                  {tasks.length > 0 ? (
-                    <div className={surfaceScrollClass}>
-                      <TaskBoard
-                        tasks={tasks}
-                        variant="list"
-                        editingId={editingId}
-                        onEditingIdChange={setEditingId}
-                        onRename={updateTaskTitle}
-                        onToggle={toggleTask}
-                        onDelete={deleteTask}
-                        onAddSubtask={addSubtask}
-                        onRenameSubtask={updateSubtaskTitle}
-                        onToggleSubtask={toggleSubtask}
-                        onDeleteSubtask={deleteSubtask}
-                        onReorderSubtasks={reorderSubtasks}
-                      />
+              <div ref={contentRef} className="flex flex-col gap-6">
+                {!ready ? (
+                  <LoadingState />
+                ) : workspace ? (
+                  <>
+                    <div ref={summarySwapRef}>
+                      <HomeSummary tasks={tasks} workspaces={workspaces} today={today} />
                     </div>
-                  ) : (
-                    <EmptyTasks onCreate={createTask} />
-                  )}
-                </div>
-
-                <div className="flex h-[4.25rem] w-full shrink-0 flex-col overflow-hidden @min-[860px]/main:h-full @min-[860px]/main:w-[min(420px,40%)] @min-[860px]/main:gap-4">
-                  <IdeasList
-                    ideas={ideas}
-                    onUpdate={updateIdea}
-                    onUpdateLabel={updateIdeaLabel}
-                    onDelete={deleteIdea}
-                    onCapture={() => setNotesOpen(true)}
-                    className="min-h-0 flex-1"
-                  />
-                  <MonthHeatmap
-                    selectedDate={activeDate}
-                    workspaces={workspaces}
-                    onSelectDate={selectDate}
-                    className="hidden shrink-0 @min-[860px]/main:block [@media(max-height:640px)]:hidden"
-                  />
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="flex min-h-0 flex-1 flex-col">
-              <div className="mb-4 shrink-0">
-                <WorkspaceHeader
-                  workspace={null}
-                  isToday={isToday}
-                  activeDate={activeDate}
-                  ready={ready}
-                  editingTitle={false}
-                  onEditingTitleChange={() => {}}
-                  onRename={() => {}}
-                  onOpenCalendar={() => setCalendarOpen(true)}
-                  onOpenNotes={() => setNotesOpen(true)}
-                  onOpenIdeas={() => setIdeasOpen(true)}
-                  onOpenSync={() => setSyncOpen(true)}
-                  onDelete={() => {}}
-                  onNewTask={createWorkspace}
-                />
-              </div>
-              {ready ? (
-                <div className="flex min-h-0 flex-1 flex-col gap-2">
-                  <EmptyWorkspace
-                    isToday={isToday}
-                    onCreate={createWorkspace}
-                  />
-                  <div className="flex h-[4.25rem] w-full shrink-0 flex-col overflow-hidden @min-[860px]/main:h-auto @min-[860px]/main:max-h-[min(42vh,320px)]">
-                    <IdeasList
-                      ideas={ideas}
-                      onUpdate={updateIdea}
-                      onUpdateLabel={updateIdeaLabel}
-                      onDelete={deleteIdea}
-                      onCapture={() => setNotesOpen(true)}
-                      className="min-h-0 flex-1"
-                    />
+                    <div className="flex items-start gap-6">
+                      <div ref={tasksSwapRef} className="flex min-w-0 flex-1 flex-col">
+                        <TaskGrid
+                          tasks={tasks}
+                          scopeKey={workspace.id}
+                          editingId={editingId}
+                          onEditingIdChange={setEditingId}
+                          onCreate={createTask}
+                          onRename={updateTaskTitle}
+                          onToggle={toggleTask}
+                          onDelete={deleteTask}
+                          onAddSubtask={addSubtask}
+                          onRenameSubtask={updateSubtaskTitle}
+                          onToggleSubtask={toggleSubtask}
+                          onDeleteSubtask={deleteSubtask}
+                          onReorderSubtasks={reorderSubtasks}
+                        />
+                      </div>
+                      {ideasPanel}
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex items-start gap-6">
+                    <div ref={tasksSwapRef} className="flex min-w-0 flex-1 flex-col">
+                      <EmptyWorkspace isToday={isToday} onCreate={createWorkspace} />
+                    </div>
+                    {ideasPanel}
                   </div>
-                </div>
-              ) : (
-                <LoadingState />
-              )}
+                )}
+              </div>
             </div>
-          )}
-        </div>
+          </main>
         )}
       </div>
-
-      <Sheet open={ideasOpen} onOpenChange={setIdeasOpen}>
-        <SheetContent
-          side="bottom"
-          className="h-[min(78dvh,640px)] gap-0 rounded-t-2xl p-0 pb-[env(safe-area-inset-bottom)]"
-        >
-          <SheetHeader className="sr-only">
-            <SheetTitle>Ideas</SheetTitle>
-          </SheetHeader>
-          <IdeasList
-            ideas={ideas}
-            onUpdate={updateIdea}
-            onUpdateLabel={updateIdeaLabel}
-            onDelete={deleteIdea}
-            onCapture={() => {
-              setIdeasOpen(false)
-              setNotesOpen(true)
-            }}
-            scrollable
-            className="h-full min-h-0 rounded-none bg-transparent shadow-none ring-0"
-          />
-        </SheetContent>
-      </Sheet>
 
       <SyncUnfinished
         open={syncOpen}
@@ -358,223 +340,6 @@ export function TaskApp() {
   )
 }
 
-function WorkspaceHeader({
-  workspace,
-  isToday,
-  activeDate,
-  ready = true,
-  editingTitle,
-  onEditingTitleChange,
-  onRename,
-  onOpenCalendar,
-  onOpenNotes,
-  onOpenIdeas,
-  onOpenSync,
-  onDelete,
-  onNewTask,
-}: {
-  workspace: Workspace | null
-  isToday: boolean
-  activeDate: string
-  ready?: boolean
-  editingTitle: boolean
-  onEditingTitleChange: (editing: boolean) => void
-  onRename: (title: string) => void
-  onOpenCalendar: () => void
-  onOpenNotes: () => void
-  onOpenIdeas: () => void
-  onOpenSync: () => void
-  onDelete: () => void
-  onNewTask: () => void
-}) {
-  return (
-    <header className="flex w-full min-w-0 shrink-0 items-start justify-between gap-2 sm:gap-3">
-      <div className="flex min-w-0 items-start gap-2">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label="Open calendar"
-          className="mt-0.5 rounded-full min-[1100px]:hidden"
-          onClick={onOpenCalendar}
-        >
-          <CalendarDays />
-        </Button>
-
-        <div className="min-w-0">
-          {workspace ? (
-            <>
-              <EditableTitle
-                value={workspace.title}
-                editing={editingTitle}
-                onEditingChange={onEditingTitleChange}
-                onChange={onRename}
-                onEmptyCommit={() => onEditingTitleChange(false)}
-                placeholder="Workspace"
-                className="text-[22px] font-semibold tracking-[-0.035em] text-foreground"
-              />
-              <p className="mt-1 text-[13px] text-muted-foreground">
-                {isToday ? "Today · " : ""}
-                {formatLongDate(activeDate)}
-              </p>
-            </>
-          ) : (
-            <>
-              <h1 className="text-[22px] font-semibold tracking-[-0.035em] text-foreground">
-                {ready ? formatLongDate(activeDate) : "mintask"}
-              </h1>
-              <p className="mt-1 text-[13px] text-muted-foreground">
-                {isToday
-                  ? "No workspace for today yet."
-                  : "No workspace on this day."}
-              </p>
-            </>
-          )}
-        </div>
-      </div>
-
-      <div className="flex shrink-0 items-center gap-1">
-        <div className="min-[1100px]:hidden">
-          <ThemeToggle />
-        </div>
-        {workspace ? (
-          <>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  aria-label="Sync unfinished tasks"
-                  className="h-8 rounded-full px-2.5 text-muted-foreground hover:text-foreground"
-                  onClick={onOpenSync}
-                >
-                  <Import />
-                  <span className="hidden min-[520px]:inline">Sync</span>
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Sync unfinished</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  aria-label="Ideas"
-                  className="h-8 rounded-full px-2.5 text-muted-foreground hover:text-foreground"
-                  onClick={onOpenIdeas}
-                >
-                  <Lightbulb />
-                  <span className="hidden min-[420px]:inline">Ideas</span>
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Ideas</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Quick note"
-                  className="rounded-full text-muted-foreground hover:text-foreground"
-                  onClick={onOpenNotes}
-                >
-                  <PenLine />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>⌘I</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Delete workspace"
-                  className="rounded-full text-muted-foreground hover:text-foreground"
-                  onClick={onDelete}
-                >
-                  <Trash2 />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Delete workspace</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  type="button"
-                  onClick={onNewTask}
-                  className="h-8 rounded-full px-2.5 min-[420px]:px-3.5"
-                >
-                  <Plus />
-                  <span className="hidden min-[420px]:inline">New Task</span>
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Press N</TooltipContent>
-            </Tooltip>
-          </>
-        ) : (
-          <>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  aria-label="Sync unfinished tasks"
-                  className="rounded-full text-muted-foreground hover:text-foreground"
-                  size="icon"
-                  onClick={onOpenSync}
-                >
-                  <Import />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Sync unfinished</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  aria-label="Ideas"
-                  className="rounded-full text-muted-foreground hover:text-foreground"
-                  size="icon"
-                  onClick={onOpenIdeas}
-                >
-                  <Lightbulb />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Ideas</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Quick note"
-                  className="rounded-full text-muted-foreground hover:text-foreground"
-                  onClick={onOpenNotes}
-                >
-                  <PenLine />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>⌘I</TooltipContent>
-            </Tooltip>
-            <Button
-              type="button"
-              onClick={onNewTask}
-              className="h-8 rounded-full px-3.5"
-            >
-              <Plus />
-              New Workspace
-            </Button>
-          </>
-        )}
-      </div>
-    </header>
-  )
-}
-
 function EmptyWorkspace({
   isToday,
   onCreate,
@@ -586,7 +351,7 @@ function EmptyWorkspace({
     <div
       className={cn(
         surfaceClass,
-        "flex min-h-0 flex-1 flex-col items-center justify-center px-6 py-10 text-center sm:py-16"
+        "flex min-h-[320px] min-w-0 flex-1 flex-col items-center justify-center px-6 py-16 text-center"
       )}
     >
       <p className="text-[17px] font-semibold tracking-[-0.025em] text-foreground">
@@ -594,7 +359,7 @@ function EmptyWorkspace({
       </p>
       <p className="mt-1.5 max-w-[280px] text-[13px] leading-relaxed text-muted-foreground">
         A workspace holds the tasks for this day. Ideas live in one shared
-        vault — press ⌘I anytime to capture a thought.
+        vault. Press ⌘I anytime to capture a thought.
       </p>
       <Button
         type="button"
@@ -608,40 +373,48 @@ function EmptyWorkspace({
   )
 }
 
-function EmptyTasks({ onCreate }: { onCreate: () => void }) {
-  return (
-    <div
-      className={cn(
-        surfaceClass,
-        "flex min-h-0 flex-1 flex-col items-center justify-center px-6 py-10 text-center sm:py-16"
-      )}
-    >
-      <p className="text-[15px] font-semibold tracking-[-0.025em] text-foreground">
-        No tasks yet
-      </p>
-      <p className="mt-1.5 max-w-[250px] text-[13px] leading-relaxed text-muted-foreground">
-        Add a task and break it into sub-tasks when the work needs it.
-      </p>
-      <Button
-        type="button"
-        onClick={onCreate}
-        className="mt-6 h-8 rounded-full px-3.5"
-      >
-        <Plus />
-        New Task
-      </Button>
-    </div>
-  )
-}
+const pulse = "animate-pulse motion-reduce:animate-none"
+const skeletonCard = cn("rounded-2xl border bg-card", hairline)
 
+/** Placeholder shaped like the loaded page: summary panel, two card columns, ideas column. */
 function LoadingState() {
   return (
-    <div className="flex flex-col gap-4" aria-hidden="true">
-      <div className={cn(surfaceClass, "h-[112px] animate-pulse bg-card")} />
-      <div className={cn(surfaceClass, "divide-y divide-border/80")}>
-        <div className="h-[88px] animate-pulse bg-muted/40" />
-        <div className="h-[88px] animate-pulse bg-muted/25" />
-        <div className="h-[64px] animate-pulse bg-muted/15" />
+    <div className="flex flex-col gap-6" aria-hidden="true">
+      <div className={cn("grid h-[100px] grid-cols-3 overflow-hidden rounded-[18px] border bg-card", hairline)}>
+        <div className="flex items-center gap-4 px-[22px]">
+          <div className={cn(pulse, "size-[60px] shrink-0 rounded-full bg-foreground/[0.07]")} />
+          <div className="flex flex-col gap-2">
+            <div className={cn(pulse, "h-6 w-16 rounded-md bg-foreground/[0.08]")} />
+            <div className={cn(pulse, "h-3 w-24 rounded bg-foreground/[0.05]")} />
+          </div>
+        </div>
+        <div className={cn("flex flex-col justify-center gap-3 border-l px-[22px]", hairline)}>
+          <div className={cn(pulse, "h-6 w-20 rounded-md bg-foreground/[0.08]")} />
+          <div className={cn(pulse, "h-1.5 rounded-full bg-foreground/[0.07]")} />
+        </div>
+        <div className={cn("flex flex-col justify-center gap-2.5 border-l px-[22px]", hairline)}>
+          <div className={cn(pulse, "h-3 w-24 rounded bg-foreground/[0.07]")} />
+          <div className={cn(pulse, "h-9 rounded-md bg-foreground/[0.05]")} />
+        </div>
+      </div>
+
+      <div className="flex items-start gap-6">
+        <div className="@container/tasks flex min-w-0 flex-1 flex-col gap-3.5">
+          <div className={cn(pulse, "h-9 w-56 rounded-xl bg-foreground/[0.05]")} />
+          <div className="grid grid-cols-1 gap-3.5 @min-[640px]/tasks:grid-cols-2">
+            <div className={cn(skeletonCard, pulse, "h-[180px]")} />
+            <div className={cn(skeletonCard, pulse, "h-[180px]")} />
+            <div className={cn(skeletonCard, pulse, "h-[140px]")} />
+            <div className={cn(skeletonCard, pulse, "h-[140px]")} />
+          </div>
+        </div>
+        <div
+          className={cn(
+            pulse,
+            "h-[420px] w-[340px] shrink-0 rounded-[18px] border bg-foreground/[0.02] dark:bg-foreground/[0.035]",
+            hairline
+          )}
+        />
       </div>
     </div>
   )

@@ -1,0 +1,182 @@
+"use client"
+
+import { useLayoutEffect, useRef, useState, type RefObject } from "react"
+import { ArrowUp, Bot } from "lucide-react"
+
+import { Button } from "@/components/ui/button"
+import type { TicketNoteDTO } from "@/lib/tickets/types"
+import { cn } from "@/lib/utils"
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** "Just now", "5m ago", "2h ago", "Yesterday", "Nov 3", "Nov 3, 2025". */
+export function formatRelativeTime(iso: string, now = new Date()) {
+  const date = new Date(iso)
+  const diff = now.getTime() - date.getTime()
+  if (diff < 60_000) return "Just now"
+  if (diff < 60 * 60_000) return `${Math.floor(diff / 60_000)}m ago`
+  const startOfToday = new Date(now)
+  startOfToday.setHours(0, 0, 0, 0)
+  if (date >= startOfToday) return `${Math.floor(diff / (60 * 60_000))}h ago`
+  if (date.getTime() >= startOfToday.getTime() - DAY_MS) return "Yesterday"
+  return date.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+  })
+}
+
+function formatFullDate(iso: string) {
+  return new Date(iso).toLocaleString(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  })
+}
+
+/**
+ * Grows a textarea with its content. `maxRows` caps the height; past it the
+ * textarea scrolls.
+ */
+export function useAutoGrow(
+  ref: RefObject<HTMLTextAreaElement | null>,
+  value: string,
+  enabled = true
+) {
+  useLayoutEffect(() => {
+    const element = ref.current
+    if (!element || !enabled) return
+    element.style.height = "auto"
+    element.style.height = `${element.scrollHeight}px`
+  }, [ref, value, enabled])
+}
+
+/** Notes timeline, oldest first (spec section 11). */
+export function TicketNotes({ notes }: { notes: TicketNoteDTO[] }) {
+  if (notes.length === 0) {
+    return (
+      <p className="mt-2 text-[13px] text-muted-foreground">No notes yet.</p>
+    )
+  }
+
+  return (
+    <div className="relative mt-3">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-y-0 left-[5px] w-px bg-border/70"
+      />
+      <ol>
+      {notes.map((note) => (
+        <li key={note.id} className="relative pb-4 pl-5 last:pb-0">
+          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+            {note.author === "me" ? (
+              <span className="text-[12px] font-medium text-foreground">You</span>
+            ) : (
+              <span className="inline-flex items-center gap-1 rounded-full bg-foreground/[0.06] px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+                <Bot aria-hidden="true" className="size-3" />
+                <span className="sr-only">Agent</span>
+                {note.author}
+              </span>
+            )}
+            <span aria-hidden="true">·</span>
+            <time dateTime={note.created_at} title={formatFullDate(note.created_at)}>
+              {formatRelativeTime(note.created_at)}
+            </time>
+          </div>
+          <p className="mt-1 text-[13.5px] leading-relaxed tracking-[-0.01em] break-words whitespace-pre-wrap text-foreground">
+            {note.text}
+          </p>
+        </li>
+      ))}
+      </ol>
+    </div>
+  )
+}
+
+/** The note input under the scroll body. Enter sends, Shift+Enter adds a line. */
+export function NoteComposer({
+  isPhone,
+  onSend,
+}: {
+  isPhone: boolean
+  /** Resolves false when the note failed; the text then comes back. */
+  onSend: (text: string) => Promise<boolean>
+}) {
+  const [text, setText] = useState("")
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState(false)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  useAutoGrow(inputRef, text)
+
+  const canSend = text.trim() !== "" && !sending
+
+  async function send() {
+    if (!canSend) return
+    const value = text
+    setText("")
+    setSending(true)
+    setError(false)
+    const ok = await onSend(value.trim())
+    setSending(false)
+    if (!ok) {
+      setError(true)
+      setText((current) => (current === "" ? value : current))
+    }
+    inputRef.current?.focus()
+  }
+
+  return (
+    <div
+      className={cn(
+        "shrink-0 border-t py-3",
+        isPhone ? "px-4" : "px-6"
+      )}
+    >
+      <div className="flex items-end gap-2">
+        <textarea
+          ref={inputRef}
+          rows={1}
+          value={text}
+          data-dirty={text.trim() !== "" ? "true" : undefined}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && text.trim() !== "") {
+              event.currentTarget.blur()
+              return
+            }
+            if (
+              event.key === "Enter" &&
+              !event.shiftKey &&
+              !event.nativeEvent.isComposing
+            ) {
+              event.preventDefault()
+              void send()
+            }
+          }}
+          placeholder="Add a note…"
+          aria-label="Add a note"
+          aria-describedby={error ? "ticket-note-error" : undefined}
+          className="max-h-[calc(5lh+1rem+2px)] min-h-9 flex-1 resize-none rounded-[10px] border border-input bg-transparent px-3 py-2 text-[13.5px] leading-normal outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+        />
+        <Button
+          type="button"
+          size="icon"
+          className="rounded-full"
+          aria-label="Add note"
+          disabled={!canSend}
+          onClick={() => void send()}
+        >
+          <ArrowUp />
+        </Button>
+      </div>
+      {error ? (
+        <p
+          id="ticket-note-error"
+          role="alert"
+          className="mt-1.5 text-[12px] text-destructive"
+        >
+          Couldn&apos;t add the note. Try again.
+        </p>
+      ) : null}
+    </div>
+  )
+}

@@ -1,0 +1,192 @@
+/*
+ * mintask motion tokens, keyframes and view transition rules.
+ * Spec: docs/design/motion-spec.md (sections 1 and 3).
+ *
+ * Plain CSS on purpose (no @theme, no @apply), so it does not depend on being
+ * processed as a Tailwind entry. Classes live in `@layer components` so
+ * Tailwind utilities on the same element still win; the variables and the
+ * ::view-transition-* rules stay unlayered.
+ */
+
+:root {
+  /* Easing */
+  --mt-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --mt-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --mt-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+  /* Durations */
+  --mt-dur-press: 120ms;
+  --mt-dur-fast: 150ms;
+  --mt-dur-base: 200ms;
+  --mt-dur-move: 220ms;
+  --mt-dur-layout: 260ms;
+  --mt-dur-sheet: 300ms;
+  --mt-dur-exit: 140ms;
+  --mt-dur-exit-fast: 100ms;
+  --mt-dur-sheet-exit: 220ms;
+  --mt-dur-data: 300ms;
+
+  /* Distances */
+  --mt-rise: 4px;
+  --mt-enter-rise: 6px;
+  --mt-lane-shift: 12px;
+}
+
+@keyframes mt-enter {
+  from {
+    opacity: 0;
+    transform: translateY(var(--mt-enter-rise)) scale(0.98);
+  }
+}
+
+@keyframes mt-enter-down {
+  from {
+    opacity: 0;
+    transform: translateY(calc(var(--mt-enter-rise) * -1));
+  }
+}
+
+@keyframes mt-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes mt-settle {
+  from {
+    transform: scale(0.9);
+  }
+}
+
+@layer components {
+  .mt-enter {
+    animation: mt-enter var(--mt-dur-base) var(--mt-ease-out) backwards;
+  }
+
+  .mt-enter-down {
+    animation: mt-enter-down var(--mt-dur-base) var(--mt-ease-out) backwards;
+  }
+
+  .mt-settle {
+    animation: mt-settle 260ms var(--mt-ease-out);
+  }
+
+  /* Replaces an element's own `transition-colors`; Tailwind v4 `scale-*` writes `scale`. */
+  .mt-press {
+    transition-property: color, background-color, border-color, box-shadow, opacity, scale;
+    transition-duration: var(--mt-dur-fast);
+    transition-timing-function: var(--mt-ease-out);
+  }
+
+  .mt-press:active:not(:disabled):not([aria-disabled="true"]) {
+    scale: 0.97;
+    transition-duration: var(--mt-dur-press);
+  }
+}
+
+/* Keyboard-initiated overlays open and close instantly. A 0s animation still fires animationend. */
+html[data-mt-input="keyboard"] :is(
+  [data-slot="dialog-content"], [data-slot="dialog-overlay"],
+  [data-slot="alert-dialog-content"], [data-slot="alert-dialog-overlay"],
+  [data-slot="sheet-content"], [data-slot="sheet-overlay"],
+  [data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"],
+  [data-slot="popover-content"]
+) {
+  animation-duration: 0s !important;
+}
+
+/* View transitions (section 3.3). */
+.mt-vt-sidebar {
+  view-transition-name: mt-sidebar;
+}
+
+.mt-vt-main {
+  view-transition-name: mt-main;
+}
+
+html[data-mt-vt="sidebar"]::view-transition-group(*) {
+  animation-duration: var(--mt-dur-layout);
+  animation-timing-function: var(--mt-ease-in-out);
+}
+
+html[data-mt-vt="sidebar"]::view-transition-old(root),
+html[data-mt-vt="sidebar"]::view-transition-new(root) {
+  animation: none;
+}
+
+::view-transition-old(mt-sidebar):only-child {
+  animation: mt-vt-out-left var(--mt-dur-layout) var(--mt-ease-in-out) both;
+}
+
+::view-transition-new(mt-sidebar):only-child {
+  animation: mt-vt-in-left var(--mt-dur-layout) var(--mt-ease-in-out) both;
+}
+
+/* Anchor the main column's snapshots so text is never stretched while its width changes. */
+::view-transition-old(mt-main),
+::view-transition-new(mt-main) {
+  width: 100%;
+  height: 100%;
+  object-fit: none;
+  object-position: left top;
+}
+
+::view-transition-old(mt-main) {
+  animation-duration: 120ms;
+}
+
+@keyframes mt-vt-out-left {
+  to {
+    transform: translateX(-100%);
+    opacity: 0;
+  }
+}
+
+@keyframes mt-vt-in-left {
+  from {
+    transform: translateX(-100%);
+    opacity: 0;
+  }
+}
+
+html[data-mt-vt="theme"]::view-transition-old(root),
+html[data-mt-vt="theme"]::view-transition-new(root) {
+  animation-duration: 200ms;
+  animation-timing-function: ease;
+}
+
+html[data-mt-vt="theme"] .mt-vt-sidebar,
+html[data-mt-vt="theme"] .mt-vt-main {
+  view-transition-name: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mt-enter,
+  .mt-enter-down {
+    animation-name: mt-fade-in;
+  }
+
+  .mt-settle {
+    animation: none;
+  }
+
+  .mt-press:active:not(:disabled) {
+    scale: 1;
+  }
+
+  /* Radix overlays keep their fade and drop their movement. */
+  :is([data-slot$="-content"], [data-slot$="-overlay"]) {
+    --tw-enter-translate-x: 0 !important;
+    --tw-enter-translate-y: 0 !important;
+    --tw-enter-scale: 1 !important;
+    --tw-exit-translate-x: 0 !important;
+    --tw-exit-translate-y: 0 !important;
+    --tw-exit-scale: 1 !important;
+  }
+
+  /* The sheet no longer fades its content; reduced motion adds the fade back. */
+  [data-slot="sheet-content"] {
+    --tw-enter-opacity: 0 !important;
+    --tw-exit-opacity: 0 !important;
+  }
+}

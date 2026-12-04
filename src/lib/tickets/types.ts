@@ -1,0 +1,106 @@
+import type {
+  TicketKind,
+  TicketPriority,
+  TicketStatus,
+} from "@/lib/tickets/status"
+
+/*
+ * Wire types shared by the JSON API, the server actions and the board UI.
+ * Field names are snake_case because that is what the API and `mt` speak.
+ * Timestamps are ISO 8601 strings.
+ */
+
+export type ProjectDTO = {
+  id: string
+  key: string
+  name: string
+  created_at: string
+}
+
+/** What `DELETE /projects/:key` removed: the project key and its ticket count. */
+export type ProjectDeleteResultDTO = {
+  deleted: string
+  tickets: number
+}
+
+export type TicketDTO = {
+  id: string
+  /** Display id, for example `CB-12`. */
+  key: string
+  project: string
+  number: number
+  ref: string | null
+  kind: TicketKind
+  title: string
+  body: string | null
+  status: TicketStatus
+  /** Null means no priority. */
+  priority: TicketPriority | null
+  /** Calendar date as `YYYY-MM-DD`, or null. */
+  due_date: string | null
+  milestone: string | null
+  parent_id: string | null
+  /** Display id of the parent, for example `CB-3`, or null. */
+  parent: string | null
+  brief_path: string | null
+  pr_url: string | null
+  sort_order: number
+  created_at: string
+  updated_at: string
+  done_at: string | null
+  /** Children done out of all children. Set on milestone tickets only. */
+  progress: { done: number; total: number } | null
+  /** Direct children of any status, on every kind of ticket. */
+  child_count: number
+  note_count: number
+}
+
+export type TicketNoteDTO = {
+  id: string
+  /** `me` for notes written in the app, otherwise the API key's name. */
+  author: string
+  text: string
+  created_at: string
+}
+
+export type TicketDetailDTO = {
+  ticket: TicketDTO
+  parent: TicketDTO | null
+  children: TicketDTO[]
+  notes: TicketNoteDTO[]
+}
+
+export type ApiKeyDTO = {
+  id: string
+  name: string
+  /** First 8 characters of the key, for example `mt_Ab12C`. */
+  prefix: string
+  last_used_at: string | null
+  revoked_at: string | null
+  created_at: string
+}
+
+export type ImportAction = "created" | "updated" | "unchanged"
+
+export type ImportResultDTO = {
+  dry_run: boolean
+  created: number
+  updated: number
+  unchanged: number
+  /** One entry per ref in the payload, in payload order. */
+  results: { ref: string; key: string | null; action: ImportAction }[]
+}
+
+export type ApiErrorCode =
+  | "bad_request"
+  | "unauthorized"
+  | "not_found"
+  | "conflict"
+  | "validation_failed"
+  | "payload_too_large"
+  | "confirmation_required"
+  | "internal"
+
+export type ApiErrorBody = {
+  error: { code: ApiErrorCode; message: string }
+}

@@ -4,30 +4,32 @@ A minimal task tracker for execution. No dashboards, no noise.
 
 ## What it does
 
-- Sign in with Clerk; data is stored in Neon Postgres
+- Email and password sign-in (Better Auth), with optional Google; data is stored in Neon Postgres
 - Day-based workspaces on a calendar
 - Nested sub-tasks with progress
 - Quick notes via ⌘I, saved to Ideas
 
-## Setup
+## Self-hosting
 
-1. Link the project and install Marketplace integrations:
+Copy `.env.example` to `.env.local` and fill it in.
 
-```bash
-npx vercel link --yes --project mintask --scope <your-team>
-npx vercel integration add neon --yes --no-claim
-npx vercel integration add clerk --yes --no-claim
-npx vercel env pull .env.local --yes
-```
+Required:
 
-2. Add Clerk routing URLs if they are not already in Vercel:
+- `DATABASE_URL`: a Neon Postgres connection string.
+- `BETTER_AUTH_SECRET`: a random secret that signs sessions. Generate one with `openssl rand -base64 32`.
+- `BETTER_AUTH_URL`: the public address of your server, for example `https://mintask.example.com`.
 
-```
-NEXT_PUBLIC_CLERK_SIGN_IN_URL=/sign-in
-NEXT_PUBLIC_CLERK_SIGN_UP_URL=/sign-up
-```
+Optional:
 
-3. Push the schema and run the app:
+- `RESEND_API_KEY` and `EMAIL_FROM`: set both to turn on email verification and password reset.
+  Without a verified domain, Resend's `onboarding@resend.dev` sender only delivers to the Resend account owner.
+  Without them, new accounts need no verification and "Forgot password" is hidden.
+  Under `npm run dev` without Resend, verification and reset links print to the terminal instead.
+  That local-dev behavior applies whenever `NODE_ENV` is not `production`, so a production deployment must run with `NODE_ENV=production` (Vercel does this for you).
+- `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`: turn on "Continue with Google".
+- `SIGNUP_ENABLED`: set to `false` to stop new accounts, including through Google. Sign-ups are open when unset.
+
+Create the tables, then run the app:
 
 ```bash
 npm install
@@ -37,9 +39,23 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000). Press `n` for a task, `⌘I` for a note.
 
+To create the first account, or to set anyone's password without email, run:
+
+```bash
+npx dotenv -e .env.local -- node scripts/set-password.mjs --email you@example.com --name "Your Name"
+```
+
+It prints the database host and what it will do.
+Re-run it with `--confirm-host=<that host>` to write, then type the new password twice.
+Setting a password signs that account out everywhere.
+Sessions already open in other browsers can keep working for up to 5 minutes before they end, because sessions are cached for that long.
+
+If you run mintask behind your own reverse proxy, make the proxy overwrite the `X-Forwarded-For` header with the real client address.
+Sign-in rate limits are counted per client IP, read from that header, so a proxy that passes through a client-supplied value lets anyone dodge them.
+
 ## macOS app (Tauri)
 
-The Mac app is a thin window around the live site at [mintask.vercel.app](https://mintask.vercel.app). Clerk and Neon stay in the cloud.
+The Mac app is a thin window around the live site at [mintask.vercel.app](https://mintask.vercel.app). Sign-in and the Neon database stay in the cloud.
 
 1. Install Rust (once):
 

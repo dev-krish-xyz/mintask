@@ -1,7 +1,10 @@
 "use client"
 
-import { CalendarDays, House, LayoutGrid, Lightbulb, Plus } from "lucide-react"
+import { useRef } from "react"
+import { CalendarDays, House, LayoutGrid, Lightbulb } from "lucide-react"
 
+import { focusRing, hairline } from "@/components/home/home-styles"
+import { useSlidingIndicator } from "@/hooks/use-motion"
 import { cn } from "@/lib/utils"
 
 export type MobileTab = "today" | "calendar" | "workspaces" | "ideas"
@@ -9,8 +12,6 @@ export type MobileTab = "today" | "calendar" | "workspaces" | "ideas"
 type MobileTabBarProps = {
   tab: MobileTab
   onTabChange: (tab: MobileTab) => void
-  onAdd: () => void
-  addLabel: string
 }
 
 const TABS: {
@@ -24,81 +25,69 @@ const TABS: {
   { id: "ideas", label: "Ideas", icon: Lightbulb },
 ]
 
-export function MobileTabBar({
-  tab,
-  onTabChange,
-  onAdd,
-  addLabel,
-}: MobileTabBarProps) {
-  const leading = TABS.slice(0, 2)
-  const trailing = TABS.slice(2)
+/**
+ * Phone tab bar, docked under the content. The body already pads the bottom
+ * safe area, so the bar sits above the home indicator on its own.
+ */
+export function MobileTabBar({ tab, onTabChange }: MobileTabBarProps) {
+  const listRef = useRef<HTMLDivElement | null>(null)
+  const { indicatorRef, ready } = useSlidingIndicator(listRef, tab, { size: "fixed" })
 
   return (
     <nav
       aria-label="Primary"
-      className="pointer-events-none absolute inset-x-0 bottom-0 z-30 px-3 pb-3"
+      className={cn("shrink-0 border-t bg-background px-2 pt-1.5 pb-1", hairline)}
     >
       <div
-        className={cn(
-          "mintask-glass pointer-events-auto flex items-center justify-between gap-1 rounded-[22px] px-1.5 py-1.5"
-        )}
+        ref={listRef}
+        data-indicator-ready={ready ? "" : undefined}
+        className="relative mx-auto max-w-[640px]"
       >
-        {leading.map((item) => (
-          <TabButton
-            key={item.id}
-            {...item}
-            active={tab === item.id}
-            onSelect={() => onTabChange(item.id)}
-          />
-        ))}
-
-        <button
-          type="button"
-          aria-label={addLabel}
-          onClick={onAdd}
-          className="flex size-11 shrink-0 items-center justify-center rounded-full bg-foreground text-background shadow-[0_4px_16px_oklch(0_0_0/0.18)] transition-transform active:scale-95"
-        >
-          <Plus className="size-5" />
-        </button>
-
-        {trailing.map((item) => (
-          <TabButton
-            key={item.id}
-            {...item}
-            active={tab === item.id}
-            onSelect={() => onTabChange(item.id)}
-          />
-        ))}
+        {/* One pill slides under the active icon; until it is measured, the
+            active tab draws its own. Same size as the icon span. */}
+        <span
+          ref={indicatorRef}
+          aria-hidden="true"
+          className={cn(
+            "pointer-events-none absolute top-0 left-0 h-7 w-12 rounded-full bg-foreground/[0.07] dark:bg-foreground/[0.12]",
+            !ready && "invisible"
+          )}
+        />
+        <ul className="flex items-stretch justify-between gap-1">
+          {TABS.map(({ id, label, icon: Icon }) => {
+            const active = tab === id
+            return (
+              <li key={id} className="min-w-0 flex-1">
+                <button
+                  type="button"
+                  data-indicator-key={id}
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => onTabChange(id)}
+                  className={cn(
+                    focusRing,
+                    "group relative z-10 flex min-h-12 w-full flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] whitespace-nowrap transition-colors",
+                    active
+                      ? "font-semibold text-foreground"
+                      : "font-medium text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <span
+                    aria-hidden="true"
+                    data-indicator-anchor=""
+                    className={cn(
+                      "grid h-7 w-12 place-items-center rounded-full",
+                      active && !ready && "bg-foreground/[0.07] dark:bg-foreground/[0.12]"
+                    )}
+                  >
+                    <Icon className="size-[18px]" strokeWidth={active ? 2.2 : 1.9} />
+                  </span>
+                  {label}
+                </button>
+              </li>
+            )
+          })}
+        </ul>
       </div>
     </nav>
-  )
-}
-
-function TabButton({
-  label,
-  icon: Icon,
-  active,
-  onSelect,
-}: {
-  label: string
-  icon: typeof House
-  active: boolean
-  onSelect: () => void
-}) {
-  return (
-    <button
-      type="button"
-      aria-current={active ? "page" : undefined}
-      onClick={onSelect}
-      className={cn(
-        "flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-xl px-1 py-1.5 text-[10px] font-medium tracking-[-0.01em] whitespace-nowrap transition-colors",
-        active
-          ? "bg-foreground/12 text-foreground"
-          : "text-foreground/70 hover:text-foreground"
-      )}
-    >
-      <Icon className="size-4" />
-      {label}
-    </button>
   )
 }
