@@ -89,13 +89,21 @@ Run your own copy on Vercel and Neon in a few minutes, with all your data and lo
 <tr>
 <td width="50%" align="center" valign="top">
   <img src="docs/assets/phone-home-light.png" alt="mintask day view on a phone" width="300">
-  <h3>On your phone</h3>
-  <p>A layout made for small screens.
-  Add it to your iPhone home screen like an app.</p>
+  <h3>Your day on the phone</h3>
+  <p>A layout made for small screens, with the week at the top and today's tasks below.</p>
 </td>
-<td width="50%" valign="top">
+<td width="50%" align="center" valign="top">
   <img src="docs/assets/phone-tickets-light.png" alt="mintask tickets board on a phone" width="300">
-  <h3>Tickets in the terminal</h3>
+  <h3>Tickets on the phone</h3>
+  <p>Swipe through the status lanes.
+  Add mintask to your iPhone home screen like an app.</p>
+</td>
+</tr>
+</table>
+
+### Tickets in the terminal
+
+Give an agent an API key and it can read, create, move and note tickets with `mt`.
 
 ```text
 $ mt list --project WEB --mine-open
@@ -103,11 +111,6 @@ $ mt move WEB-2 in_review
 $ mt note WEB-2 "Pricing copy is in, ready for review."
 2026-12-04 10:31  claude-dev  Pricing copy is in, ready for review.
 ```
-
-  <p>Give an agent an API key and it can read, create and update tickets with <code>mt</code>.</p>
-</td>
-</tr>
-</table>
 
 ## How it works
 
