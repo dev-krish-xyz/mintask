@@ -30,7 +30,7 @@ export function IdeaLabelPicker({
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => onChange(selected ? null : label)}
             className={cn(
-              "rounded-full px-2.5 py-1 text-[11.5px] font-medium capitalize transition-opacity",
+              "rounded-full px-2.5 py-1 text-2 font-medium capitalize transition-opacity",
               IDEA_LABEL_CLASS[label],
               selected
                 ? "opacity-100 ring-1 ring-current/20"

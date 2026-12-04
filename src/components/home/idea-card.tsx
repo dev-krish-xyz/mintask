@@ -52,7 +52,7 @@ export function IdeaCard({ idea, className, onUpdate, onUpdateLabel, onDelete }:
             autoFocus
             defaultValue={idea.text}
             aria-label="Edit idea"
-            className="field-sizing-content max-h-60 min-h-16 w-full resize-none bg-transparent text-[13.5px] leading-[1.4] font-medium text-foreground outline-none"
+            className="field-sizing-content max-h-60 min-h-16 w-full resize-none bg-transparent text-5 font-medium md:text-4 text-foreground outline-none"
             onFocus={(event) => event.currentTarget.select()}
             onBlur={(event) => commit(event.currentTarget.value)}
             onKeyDown={(event) => {
@@ -74,10 +74,10 @@ export function IdeaCard({ idea, className, onUpdate, onUpdateLabel, onDelete }:
           onClick={startEditing}
           className={cn(focusRing, "flex w-full flex-col gap-2 rounded-xl p-3 pr-9 text-left")}
         >
-          <span className="text-[13.5px] leading-[1.4] font-medium break-words whitespace-pre-wrap text-foreground">
+          <span className="text-4 font-medium break-words whitespace-pre-wrap text-foreground">
             {idea.text}
           </span>
-          <span className="inline-flex items-center gap-1.5 text-[12px] text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5 text-2 text-muted-foreground">
             {idea.label ? (
               <>
                 <span aria-hidden="true" className={cn("size-[7px] rounded-full", IDEA_LABEL_DOT[idea.label])} />

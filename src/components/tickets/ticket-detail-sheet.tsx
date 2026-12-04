@@ -272,7 +272,7 @@ export function TicketDetailSheet({
         side={isPhone ? "bottom" : "right"}
         className={
           isPhone
-            ? "h-[92dvh] gap-0 rounded-t-2xl p-0 pb-[env(safe-area-inset-bottom)]"
+            ? "h-[92dvh] data-[side=bottom]:h-[92dvh] gap-0 rounded-t-2xl p-0 pb-[env(safe-area-inset-bottom)]"
             : "gap-0 p-0 data-[side=right]:w-[min(560px,100%)] data-[side=right]:sm:max-w-[560px]"
         }
         onOpenAutoFocus={(event) => {
@@ -378,7 +378,7 @@ function DetailMessage({
       role={retry ? "alert" : undefined}
       className="flex h-full min-h-48 flex-col items-center justify-center text-center"
     >
-      <p className="text-[13px] text-muted-foreground">{text}</p>
+      <p className="text-3 text-muted-foreground">{text}</p>
       <Button
         type="button"
         variant="outline"
@@ -400,7 +400,7 @@ function SaveStatus({
   onRetry: () => void
 }) {
   return (
-    <span aria-live="polite" className="flex items-center text-[11px]">
+    <span aria-live="polite" className="flex items-center text-2">
       {save.state === "saving" ? (
         <span className="text-muted-foreground">Saving…</span>
       ) : save.state === "saved" || save.state === "faded" ? (
@@ -419,7 +419,7 @@ function SaveStatus({
             type="button"
             variant="link"
             size="xs"
-            className="h-auto px-0 text-[11px]"
+            className="relative h-auto px-0 text-2 before:absolute before:-inset-x-2 before:top-1/2 before:h-11 before:-translate-y-1/2"
             onClick={onRetry}
           >
             Retry
@@ -627,7 +627,7 @@ function TicketDetailBody({
     return url.toString()
   }
 
-  const labelClass = "text-[12.5px] text-muted-foreground"
+  const labelClass = "text-3 text-muted-foreground"
 
   return (
     <>
@@ -635,7 +635,7 @@ function TicketDetailBody({
         className={cn(
           // Pinned with the sheet's background so content scrolls under it,
           // never under the close button that sits on this row.
-          "sticky top-0 z-10 -mb-2 flex min-h-14 items-center gap-1.5 bg-popover pt-3 pb-4 pr-12 text-[12px] text-muted-foreground",
+          "sticky top-0 z-10 -mb-2 flex min-h-14 items-center gap-1.5 bg-popover pt-3 pb-4 pr-12 text-2 text-muted-foreground",
           isPhone ? "-mx-4 pl-4" : "-mx-6 pl-6"
         )}
       >
@@ -650,7 +650,7 @@ function TicketDetailBody({
               type="button"
               onClick={() => onNavigate(ticket.parent ?? "")}
               aria-label={`Open parent ${ticket.parent}`}
-              className="rounded-sm font-mono tabular-nums underline decoration-foreground/30 underline-offset-2 outline-none hover:text-foreground hover:decoration-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+              className="relative rounded-sm font-mono tabular-nums underline before:absolute before:-inset-x-1 before:top-1/2 before:h-11 before:-translate-y-1/2 decoration-foreground/30 underline-offset-2 outline-none hover:text-foreground hover:decoration-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
             >
               {ticket.parent}
             </button>
@@ -664,7 +664,7 @@ function TicketDetailBody({
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                className="rounded-full text-muted-foreground hover:text-foreground"
+                className="relative rounded-full text-muted-foreground before:absolute before:-inset-2.5 hover:text-foreground"
                 aria-label="More actions"
               >
                 <Ellipsis />
@@ -747,7 +747,7 @@ function TicketDetailBody({
         <TextProperty
           id={fieldId("milestone")}
           value={ticket.milestone}
-          placeholder="None"
+          placeholder="Add milestone"
           onCommit={(milestone) => void commit({ milestone })}
         />
 
@@ -777,8 +777,8 @@ function TicketDetailBody({
         <TextProperty
           id={fieldId("brief")}
           value={ticket.brief_path}
-          placeholder="path/to/brief.md"
-          className="font-mono text-[12.5px] md:text-[12.5px]"
+          placeholder="Add brief path"
+          className="font-mono"
           trailing={
             ticket.brief_path ? <CopyBriefButton path={ticket.brief_path} /> : null
           }
@@ -791,7 +791,7 @@ function TicketDetailBody({
         <TextProperty
           id={fieldId("pr")}
           value={ticket.pr_url}
-          placeholder="Paste a pull request URL"
+          placeholder="Add pull request link"
           trailing={isHttpUrl(ticket.pr_url) ? <OpenPrButton url={ticket.pr_url} /> : null}
           onCommit={(pr_url) => void commit({ pr_url })}
         />

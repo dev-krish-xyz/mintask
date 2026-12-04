@@ -29,7 +29,7 @@ function clean<P extends { node?: unknown }>(props: P): Omit<P, "node"> {
   return rest
 }
 
-const headingClass = "mt-4 mb-1.5 text-[15px] font-semibold"
+const headingClass = "mt-4 mb-1.5 text-5 font-semibold"
 
 const components: Components = {
   p: (props) => <p className="my-2" {...clean(props)} />,
@@ -89,7 +89,7 @@ const components: Components = {
   ),
   table: (props) => (
     <div className="my-2 overflow-x-auto">
-      <table className="w-full border-collapse text-[13px]" {...clean(props)} />
+      <table className="w-full border-collapse text-3" {...clean(props)} />
     </div>
   ),
   th: ({ style, ...props }) => (
@@ -109,7 +109,7 @@ const components: Components = {
   code: ({ className, ...props }) => (
     <code
       className={cn(
-        "rounded bg-foreground/[0.06] px-1 py-0.5 font-mono text-[12.5px] [pre_&]:bg-transparent [pre_&]:p-0",
+        "rounded bg-foreground/[0.06] px-1 py-0.5 font-mono text-3 [pre_&]:bg-transparent [pre_&]:p-0",
         className
       )}
       {...clean(props)}
@@ -117,7 +117,7 @@ const components: Components = {
   ),
   pre: (props) => (
     <pre
-      className="my-2 overflow-x-auto rounded-lg bg-foreground/[0.04] p-3 font-mono text-[12.5px]"
+      className="my-2 overflow-x-auto rounded-lg bg-foreground/[0.04] p-3 font-mono text-3"
       {...clean(props)}
     />
   ),
@@ -153,7 +153,7 @@ export function TicketMarkdown({
   return (
     <div
       className={cn(
-        "text-[14px] leading-relaxed tracking-[-0.01em] break-words text-foreground [&>:first-child]:mt-0 [&>:last-child]:mb-0",
+        "text-4 leading-relaxed break-words text-foreground [&>:first-child]:mt-0 [&>:last-child]:mb-0",
         className
       )}
     >

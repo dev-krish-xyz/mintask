@@ -24,6 +24,7 @@ import {
 } from "@dnd-kit/sortable"
 import { CirclePlus, EllipsisVertical } from "lucide-react"
 
+import { useBoardWheel } from "@/components/tickets/board-wheel"
 import {
   SortableTicketCard,
   TicketCard,
@@ -167,6 +168,8 @@ export function TicketBoard({
     null
   )
   const isKeyboardDrag = useRef(false)
+  const gridRef = useRef<HTMLDivElement>(null)
+  useBoardWheel(gridRef)
 
   function setColumns(next: Columns | null) {
     columnsRef.current = next ?? baseColumns
@@ -307,7 +310,15 @@ export function TicketBoard({
       onDragEnd={handleDragEnd}
       onDragCancel={handleDragCancel}
     >
-      <div className="no-scrollbar grid min-h-0 flex-1 auto-cols-[minmax(232px,1fr)] grid-flow-col gap-4 overflow-x-auto overscroll-x-contain">
+      {/* No scroller of its own: the page scrolls both ways, so lane headers
+          can stick to the top of the page. Wheel routing: useBoardWheel. min-w-fit grows the grid to its
+          232px-minimum lanes in a narrow window. Chrome leaves the page's
+          right padding out of sideways overflow, so the grid carries its own
+          (-mr-6 pr-6: same lane edges when wide, a 24px gap after the last
+          lane when scrolled fully right). */}
+      <div
+        ref={gridRef}
+        className="-mr-6 grid min-w-fit flex-1 auto-cols-[minmax(232px,1fr)] grid-flow-col gap-4 pr-6">
         {statuses.map((status) => (
           <Lane
             key={status}
@@ -392,19 +403,29 @@ function Lane({
       ref={setNodeRef}
       aria-labelledby={headingId}
       className={cn(
-        "flex min-h-0 flex-col rounded-[16px] transition-colors duration-150 ease-out",
+        "flex flex-col rounded-[16px] transition-colors duration-150 ease-out",
         targeted &&
           "bg-foreground/[0.035] ring-1 ring-foreground/10 dark:bg-white/[0.035]"
       )}
     >
-      <header className="group/lane mb-1 flex h-9 shrink-0 items-center gap-2 pr-0.5 pl-1.5">
+      {/* Sticks to the top of the page while the lane's cards scroll under
+          it. Opaque, so it repaints the lane's drop-target tint itself; the
+          4px gap below is padding (not margin) so cards never show through. */}
+      <header
+        className={cn(
+          "group/lane sticky top-0 z-[1] flex h-10 shrink-0 items-center gap-2 rounded-t-[16px] pr-0.5 pb-1 pl-1.5 transition-colors duration-150 ease-out",
+          targeted
+            ? "bg-[color-mix(in_oklab,var(--foreground)_3.5%,var(--background))] dark:bg-[color-mix(in_oklab,white_3.5%,var(--background))]"
+            : "bg-background"
+        )}
+      >
         <h2
           id={headingId}
-          className="truncate text-[14px] font-medium tracking-[-0.01em] text-foreground"
+          className="truncate text-4 font-medium text-foreground"
         >
           {label}
         </h2>
-        <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-card px-1.5 text-[11.5px] font-medium text-muted-foreground tabular-nums ring-1 ring-black/[0.06] dark:ring-white/10">
+        <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-card px-1.5 text-2 font-medium text-muted-foreground tabular-nums ring-1 ring-black/[0.06] dark:ring-white/10">
           {tickets.length}
         </span>
         <div className="ml-auto flex items-center">
@@ -455,15 +476,23 @@ function Lane({
         items={tickets.map((ticket) => ticket.id)}
         strategy={verticalListSortingStrategy}
       >
+        {/* Capped so a long lane scrolls on its own: the page scroller's height
+            (100cqh: its content box, so a sideways scrollbar and the page's
+            bottom padding are already left out) minus the lane header (40px),
+            so a lane fits on screen once the page scrolls to the board. overscroll-y-contain
+            stops a lane at its end handing leftover scroll or momentum to the
+            page (Firefox and Safari do on trackpads); every other in-lane
+            route is scrolled by hand in board-wheel.ts. */}
         <div
           role="list"
           aria-labelledby={headingId}
-          className="no-scrollbar flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain p-1 pb-3"
+          data-lane-scroller=""
+          className="no-scrollbar flex max-h-[calc(100cqh-2.5rem)] flex-col gap-2.5 overflow-y-auto overscroll-y-contain p-1 pb-3"
         >
           {tickets.length === 0 ? (
             <div
               role="listitem"
-              className="rounded-[12px] border border-dashed border-foreground/10 px-3 py-6 text-center text-[12px] text-muted-foreground/80"
+              className="rounded-[12px] border border-dashed border-foreground/10 px-3 py-6 text-center text-2 text-muted-foreground/80"
             >
               {emptyText}
             </div>

@@ -11,6 +11,7 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["src/**/*.test.ts", "tests/api/**/*.test.ts"],
+    globalSetup: ["./tests/api/global-cleanup.ts"],
     testTimeout: 30_000,
     hookTimeout: 60_000,
   },

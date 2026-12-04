@@ -23,7 +23,7 @@ type HomeSummaryProps = {
 }
 
 const bigNumber =
-  "leading-[1.15] font-extrabold tracking-[-0.04em] text-foreground tabular-nums"
+  "font-extrabold text-foreground tabular-nums"
 
 const levelClass: Record<ActivityLevel, string> = {
   0: "bg-foreground/[0.06] dark:bg-foreground/[0.08]",
@@ -65,10 +65,10 @@ export function HomeSummary({
       <div className={cn("flex min-w-0 items-center", compact ? "gap-3" : "gap-4", cellPadding)}>
         <ProgressDial percent={percent} label={`${percent} percent done`} {...dial} />
         <div className="flex min-w-0 flex-col gap-0.5">
-          <span className={cn(bigNumber, compact ? "text-[28px]" : "text-[34px]")}>
+          <span className={cn(bigNumber, compact ? "text-7" : "text-8")}>
             {percent}%
           </span>
-          <span className="text-[14px] text-muted-foreground">
+          <span className="text-4 text-muted-foreground">
             {progress.taskTotal === 0
               ? "No tasks yet"
               : compact
@@ -86,14 +86,14 @@ export function HomeSummary({
         )}
       >
         <div className="flex flex-wrap items-baseline justify-between gap-x-2">
-          <span className={cn(bigNumber, compact ? "text-[28px]" : "text-[34px]")}>
+          <span className={cn(bigNumber, compact ? "text-7" : "text-8")}>
             {count.done}
-            <span className="text-[19px] font-semibold tracking-[-0.02em] text-muted-foreground">
+            <span className="text-6 font-semibold text-muted-foreground">
               {" "}
               / {count.total}
             </span>
           </span>
-          <span className="text-[14px] text-muted-foreground">
+          <span className="text-4 text-muted-foreground">
             {count.total === 1 ? count.unit.slice(0, -1) : count.unit}
           </span>
         </div>
@@ -137,9 +137,9 @@ function ActivityCellView({
   return (
     <div className={cn("flex min-w-0 flex-col gap-2.5", hairline, className)}>
       <div className="flex items-baseline justify-between gap-2">
-        <h2 className="text-[14px] font-semibold text-foreground">Last 6 weeks</h2>
+        <h2 className="text-4 font-semibold text-foreground">Last 6 weeks</h2>
         {known ? (
-          <span className="truncate text-[13px] text-muted-foreground">
+          <span className="truncate text-3 text-muted-foreground">
             {streak > 0 ? `${streak} day streak` : "No streak yet"}
           </span>
         ) : null}

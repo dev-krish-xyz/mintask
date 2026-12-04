@@ -3,13 +3,14 @@
 import {
   useEffect,
   useRef,
+  useState,
   useSyncExternalStore,
   type KeyboardEvent,
 } from "react"
 import Link from "next/link"
 import {
-  ChevronLeft,
   Ellipsis,
+  House,
   KeyRound,
   ListFilter,
   Moon,
@@ -62,6 +63,10 @@ import type { TicketStatus } from "@/lib/tickets/status"
 import { cn } from "@/lib/utils"
 
 const ITEM = "min-h-11"
+
+/** A centered 44x44 tap area around a smaller visual control. */
+const HIT_AREA =
+  "relative before:absolute before:top-1/2 before:left-1/2 before:size-11 before:-translate-x-1/2 before:-translate-y-1/2"
 
 /** Bottom room for the home indicator, on whatever scrolls last. */
 const SAFE_BOTTOM = "pb-[calc(1.5rem+env(safe-area-inset-bottom))]"
@@ -142,16 +147,6 @@ export function TicketsPhone(props: TicketsPhoneProps) {
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
       <header className="flex shrink-0 items-center gap-1 px-4 pt-3 pb-2">
-        <Button
-          asChild
-          variant="ghost"
-          size="icon"
-          className="rounded-full text-muted-foreground hover:text-foreground"
-        >
-          <Link href="/" aria-label="Back to today">
-            <ChevronLeft />
-          </Link>
-        </Button>
         {title === null ? (
           <div className="min-w-0 flex-1">
             <div
@@ -162,71 +157,89 @@ export function TicketsPhone(props: TicketsPhoneProps) {
         ) : renderProjectTitle && phase !== "no-projects" ? (
           <div className="min-w-0 flex-1">{renderProjectTitle(title)}</div>
         ) : (
-          <h1 className="min-w-0 flex-1 truncate text-[20px] font-bold tracking-[-0.035em] text-foreground">
+          <h1 className="min-w-0 flex-1 truncate text-6 font-bold text-foreground">
             {title}
           </h1>
         )}
 
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              ref={projectMenuRef}
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label="More"
-              className="rounded-full text-muted-foreground hover:text-foreground"
-            >
-              <Ellipsis />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="min-w-44">
-            <DropdownMenuItem className={ITEM} onSelect={() => onNewProject?.()}>
-              <Plus />
-              New project
-            </DropdownMenuItem>
-            {onRenameProject ? (
-              <DropdownMenuItem className={ITEM} onSelect={() => onRenameProject()}>
-                <Pencil />
-                Rename project…
+        {/* gap-3 keeps neighbouring 44px hit areas from overlapping. */}
+        <div className="flex shrink-0 items-center gap-3">
+          <Button
+            asChild
+            variant="ghost"
+            size="icon"
+            className={cn(
+              "rounded-full text-muted-foreground hover:text-foreground",
+              HIT_AREA
+            )}
+          >
+            <Link href="/" aria-label="Home">
+              <House />
+            </Link>
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                ref={projectMenuRef}
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="More"
+                className={cn(
+                  "rounded-full text-muted-foreground hover:text-foreground",
+                  HIT_AREA
+                )}
+              >
+                <Ellipsis />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-44">
+              <DropdownMenuItem className={ITEM} onSelect={() => onNewProject?.()}>
+                <Plus />
+                New project
               </DropdownMenuItem>
-            ) : null}
-            {onDeleteProject ? (
+              {onRenameProject ? (
+                <DropdownMenuItem className={ITEM} onSelect={() => onRenameProject()}>
+                  <Pencil />
+                  Rename project…
+                </DropdownMenuItem>
+              ) : null}
+              {onDeleteProject ? (
+                <DropdownMenuItem
+                  className={ITEM}
+                  variant="destructive"
+                  onSelect={() => onDeleteProject()}
+                >
+                  <Trash2 />
+                  Delete project…
+                </DropdownMenuItem>
+              ) : null}
+              <DropdownMenuItem className={ITEM} onSelect={() => onOpenApiKeys?.()}>
+                <KeyRound />
+                API keys
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
               <DropdownMenuItem
                 className={ITEM}
-                variant="destructive"
-                onSelect={() => onDeleteProject()}
+                disabled={!mounted}
+                onSelect={() => setTheme(isDark ? "light" : "dark")}
               >
-                <Trash2 />
-                Delete project…
+                {isDark ? <Sun /> : <Moon />}
+                {isDark ? "Light mode" : "Dark mode"}
               </DropdownMenuItem>
-            ) : null}
-            <DropdownMenuItem className={ITEM} onSelect={() => onOpenApiKeys?.()}>
-              <KeyRound />
-              API keys
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              className={ITEM}
-              disabled={!mounted}
-              onSelect={() => setTheme(isDark ? "light" : "dark")}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {phase !== "no-projects" ? (
+            <Button
+              type="button"
+              aria-label="New ticket"
+              className={cn("size-9 rounded-[10px]", HIT_AREA)}
+              onClick={() => onNewTicket?.(view === "board" ? lane : undefined)}
             >
-              {isDark ? <Sun /> : <Moon />}
-              {isDark ? "Light mode" : "Dark mode"}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-
-        {phase !== "no-projects" ? (
-          <Button
-            type="button"
-            aria-label="New ticket"
-            className="size-9 rounded-[10px]"
-            onClick={() => onNewTicket?.(view === "board" ? lane : undefined)}
-          >
-            <Plus className="size-4" />
-          </Button>
-        ) : null}
+              <Plus className="size-4" />
+            </Button>
+          ) : null}
+        </div>
       </header>
 
       {phase !== "no-projects" ? (
@@ -235,7 +248,7 @@ export function TicketsPhone(props: TicketsPhoneProps) {
             view={view}
             onViewChange={onViewChange}
             className="grid w-full grid-cols-3"
-            tabClassName="h-8"
+            tabClassName="h-8 before:absolute before:inset-x-0 before:top-1/2 before:h-11 before:-translate-y-1/2"
           />
         </div>
       ) : null}
@@ -253,7 +266,7 @@ export function TicketsPhone(props: TicketsPhoneProps) {
               value={query}
               placeholder="Search tickets"
               aria-label="Search tickets"
-              className="h-10 rounded-[12px] bg-card pr-3 pl-9 text-[14px] shadow-[0_1px_2px_oklch(0_0_0/0.04)]"
+              className="h-11 rounded-[12px] bg-card pr-3 pl-9 text-5 shadow-[0_1px_2px_oklch(0_0_0/0.04)]"
               onChange={(event) => onQueryChange(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key !== "Escape") return
@@ -274,14 +287,14 @@ export function TicketsPhone(props: TicketsPhoneProps) {
                     ? `Filters, ${menuFilterCount} active`
                     : undefined
                 }
-                className="h-10 shrink-0 gap-2 rounded-[12px] bg-card px-3 text-[13px] font-medium"
+                className="h-11 shrink-0 gap-2 rounded-[12px] bg-card px-3 text-3 font-medium"
               >
                 <ListFilter className="size-4" />
                 Filters
                 {menuFilterCount > 0 ? (
                   <span
                     aria-hidden="true"
-                    className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-foreground px-1 text-[11px] font-semibold text-background tabular-nums"
+                    className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-foreground px-1 text-1 font-semibold text-background tabular-nums"
                   >
                     {menuFilterCount}
                   </span>
@@ -300,13 +313,15 @@ export function TicketsPhone(props: TicketsPhoneProps) {
       ) : null}
 
       {ready && filtersActive ? (
-        <p className="shrink-0 truncate px-4 pb-2 text-[12px] text-muted-foreground">
-          Filtered: {summary}{" "}
+        // Flex, not a truncating paragraph: the summary truncates on its own so
+        // the overflow clip does not cut Clear's 44px hit area.
+        <p className="flex shrink-0 items-baseline gap-1 px-4 pb-2 text-2 text-muted-foreground">
+          <span className="min-w-0 truncate">Filtered: {summary}</span>
           <Button
             type="button"
             variant="link"
             size="xs"
-            className="h-auto px-0 text-[12px]"
+            className="relative h-auto px-0 text-2 before:absolute before:-inset-x-2 before:top-1/2 before:h-11 before:-translate-y-1/2"
             onClick={onClearFilters}
           >
             Clear
@@ -355,7 +370,9 @@ export function TicketsPhone(props: TicketsPhoneProps) {
                   id="ticket-lane-panel"
                   aria-labelledby={`ticket-lane-tab-${lane}`}
                   className={cn(
-                    "no-scrollbar flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain px-4",
+                    // pt-2 keeps the first card's ring and shadow inside the
+                    // scroller instead of clipped at its top edge.
+                    "no-scrollbar flex min-h-0 flex-1 scroll-pt-2 flex-col gap-2.5 overflow-y-auto overscroll-contain px-4 pt-2",
                     SAFE_BOTTOM
                   )}
                 >
@@ -369,7 +386,7 @@ export function TicketsPhone(props: TicketsPhoneProps) {
                         onClear={onClearFilters}
                       />
                     ) : (
-                      <p className="rounded-[12px] border border-dashed border-foreground/10 px-3 py-6 text-center text-[12px] text-muted-foreground/80">
+                      <p className="rounded-[12px] border border-dashed border-foreground/10 px-3 py-6 text-center text-2 text-muted-foreground/80">
                         No tickets
                       </p>
                     )
@@ -467,6 +484,32 @@ function LaneTabs({
 }) {
   const listRef = useRef<HTMLDivElement>(null)
   const { indicatorRef, ready: indicatorReady } = useSlidingIndicator(listRef, lane)
+  const [fade, setFade] = useState({ start: false, end: false })
+
+  // Fade an edge only while there is more content past it.
+  const statusKey = statuses.join()
+  useEffect(() => {
+    const list = listRef.current
+    if (!list) return
+    const update = () => {
+      const max = list.scrollWidth - list.clientWidth
+      const start = list.scrollLeft > 1
+      const end = list.scrollLeft < max - 1
+      setFade((prev) =>
+        prev.start === start && prev.end === end ? prev : { start, end }
+      )
+    }
+    update()
+    list.addEventListener("scroll", update, { passive: true })
+    // Watch the row and each chip, so count changes that widen a chip count.
+    const observer = new ResizeObserver(update)
+    observer.observe(list)
+    for (const child of Array.from(list.children)) observer.observe(child)
+    return () => {
+      list.removeEventListener("scroll", update)
+      observer.disconnect()
+    }
+  }, [statusKey])
 
   // Keep the selected tab in view, including on first load from the URL.
   useEffect(() => {
@@ -503,7 +546,9 @@ function LaneTabs({
       role="tablist"
       aria-label="Status"
       data-indicator-ready={indicatorReady ? "" : undefined}
-      className="no-scrollbar relative flex shrink-0 gap-1 overflow-x-auto px-4 pb-3"
+      data-fade-start={fade.start ? "" : undefined}
+      data-fade-end={fade.end ? "" : undefined}
+      className="no-scrollbar relative flex shrink-0 scroll-px-4 gap-1 overflow-x-auto px-4 pb-1 [--fade-end:black] [--fade-start:black] [mask-image:linear-gradient(to_right,var(--fade-start),black_24px,black_calc(100%-24px),var(--fade-end))] data-fade-end:[--fade-end:transparent] data-fade-start:[--fade-start:transparent]"
       onKeyDown={onKeyDown}
     >
       {/* One pill slides between lanes and scrolls with them; until it is measured, the selected tab draws its own. */}
@@ -529,7 +574,7 @@ function LaneTabs({
             aria-controls="ticket-lane-panel"
             tabIndex={selected ? 0 : -1}
             className={cn(
-              "relative z-10 inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium whitespace-nowrap transition-colors outline-none before:absolute before:inset-x-0 before:-inset-y-1 focus-visible:ring-2 focus-visible:ring-ring/50",
+              "relative z-10 inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-3 font-medium whitespace-nowrap transition-colors outline-none before:absolute before:inset-x-0 before:-inset-y-1 focus-visible:ring-2 focus-visible:ring-ring/50",
               selected
                 ? "text-foreground"
                 : "text-foreground/70 hover:text-foreground",
@@ -539,7 +584,7 @@ function LaneTabs({
           >
             <StatusDot status={item} />
             {STATUS_META[item].label}
-            <span className="text-[12px] text-muted-foreground tabular-nums">
+            <span className="text-2 text-muted-foreground tabular-nums">
               {lanes[item].length}
             </span>
           </button>

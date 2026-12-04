@@ -140,7 +140,7 @@ export function ViewTabs({
             aria-controls={VIEW_PANEL_ID}
             tabIndex={selected ? 0 : -1}
             className={cn(
-              "relative z-10 h-7 rounded-[9px] px-3.5 text-[13px] font-medium transition-colors duration-150 ease-out outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+              "relative z-10 h-7 rounded-[9px] px-3.5 text-3 font-medium transition-colors duration-150 ease-out outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
               selected
                 ? "text-foreground"
                 : "text-muted-foreground hover:text-foreground",
@@ -192,7 +192,7 @@ export function TicketToolbar(props: TicketsViewProps) {
             <Button
               type="button"
               variant="ghost"
-              className="h-9 rounded-[12px] px-2.5 text-[13px] text-muted-foreground hover:text-foreground"
+              className="h-9 rounded-[12px] px-2.5 text-3 text-muted-foreground hover:text-foreground"
               onClick={() => {
                 onClearFilters()
                 searchRef.current?.focus()
@@ -214,7 +214,7 @@ export function TicketToolbar(props: TicketsViewProps) {
                   value={query}
                   placeholder="Search tickets"
                   aria-label="Search tickets"
-                  className="h-9 rounded-[12px] bg-card pr-3 pl-9 text-[13px] shadow-[0_1px_2px_oklch(0_0_0/0.04)]"
+                  className="h-11 rounded-[12px] bg-card pr-3 pl-9 text-5 md:h-9 md:text-3 shadow-[0_1px_2px_oklch(0_0_0/0.04)]"
                   onChange={(event) => onQueryChange(event.target.value)}
                   onKeyDown={(event) => {
                     if (event.key !== "Escape") return
@@ -236,14 +236,14 @@ export function TicketToolbar(props: TicketsViewProps) {
                         ? `Filters, ${menuFilterCount} active`
                         : undefined
                     }
-                    className="h-9 gap-2 rounded-[12px] bg-card px-3 text-[13px] font-medium"
+                    className="h-9 gap-2 rounded-[12px] bg-card px-3 text-3 font-medium"
                   >
                     <ListFilter className="size-4" />
                     Filters
                     {menuFilterCount > 0 ? (
                       <span
                         aria-hidden="true"
-                        className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-foreground px-1 text-[11px] font-semibold text-background tabular-nums"
+                        className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-foreground px-1 text-1 font-semibold text-background tabular-nums"
                       >
                         {menuFilterCount}
                       </span>

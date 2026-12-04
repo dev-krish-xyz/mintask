@@ -3,9 +3,9 @@
 import { useRef } from "react"
 import Link from "next/link"
 import {
-  ChevronLeft,
   CirclePlus,
   Ellipsis,
+  House,
   KeyRound,
   Pencil,
   Plus,
@@ -51,6 +51,7 @@ import {
 } from "@/components/ui/tooltip"
 import { useSwapIn } from "@/hooks/use-motion"
 import type { TicketStatus } from "@/lib/tickets/status"
+import { cn } from "@/lib/utils"
 
 type TicketsDesktopProps = TicketsViewProps & {
   /** Active project, so a project switch can fade the header and the view. */
@@ -118,123 +119,130 @@ export function TicketsDesktop(props: TicketsDesktopProps) {
     visibleCount === 0
 
   return (
-    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden px-6 pt-5 pb-4">
-      <header className="mb-5 flex w-full min-w-0 shrink-0 items-start justify-between gap-4">
-        <div className="flex min-w-0 items-start gap-2">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                asChild
-                variant="ghost"
-                size="icon"
-                className="mt-1 rounded-full text-muted-foreground hover:text-foreground"
-              >
-                <Link href="/" aria-label="Back to today">
-                  <ChevronLeft />
-                </Link>
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>Today</TooltipContent>
-          </Tooltip>
-
+    // The page scrolls as a whole in Board and List; Table keeps its own scroll
+    // (pinned header row and first column), so its panel stays viewport-tall.
+    // A board wider than the window scrolls sideways here too, which is what
+    // lets its lane headers stick to the top; the block above the board stays
+    // put sideways (sticky left).
+    // The top gap is the header's margin, not padding: Chrome pins sticky
+    // headers inside the scroller's padding, which left a see-through gap.
+    // A size container, so Board lanes can cap their height at 100cqh.
+    <div className="flex h-full min-h-0 w-full flex-col overflow-auto overscroll-contain px-6 pb-4 [container-type:size]">
+      <div className="sticky left-0 shrink-0">
+        <header className="mt-5 mb-5 flex w-full min-w-0 shrink-0 items-start justify-between gap-4">
           <div ref={titleRef} className="min-w-0">
             {title === null ? (
-              // One line of the 26px / 1.15 title, so the toolbar below does
-              // not shift when the real title replaces the skeleton.
-              <div className="flex h-[1.15em] items-center text-[26px]">
+              // One line of the text-6 title (26px line), so the toolbar below
+              // does not shift when the real title replaces the skeleton.
+              <div className="flex h-[26px] items-center text-6">
                 <TitleSkeleton />
               </div>
             ) : renderProjectTitle && phase !== "no-projects" ? (
               renderProjectTitle(title)
             ) : (
-              <h1 className="truncate text-[26px] leading-[1.15] font-bold tracking-[-0.04em] text-foreground">
+              <h1 className="truncate text-6 font-bold text-foreground">
                 {title}
               </h1>
             )}
             {subtitle ? (
-              <p className="mt-1 text-[13.5px] text-muted-foreground">
+              <p className="mt-1 text-4 text-muted-foreground">
                 {subtitle}
               </p>
             ) : null}
           </div>
-        </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                ref={projectMenuRef}
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label="More"
-                className="rounded-full text-muted-foreground hover:text-foreground"
-              >
-                <Ellipsis />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="min-w-44">
-              <DropdownMenuItem onSelect={() => onNewProject?.()}>
-                <Plus />
-                New project
-              </DropdownMenuItem>
-              {onRenameProject ? (
-                <DropdownMenuItem onSelect={() => onRenameProject()}>
-                  <Pencil />
-                  Rename project…
-                </DropdownMenuItem>
-              ) : null}
-              {onDeleteProject ? (
-                <DropdownMenuItem
-                  variant="destructive"
-                  onSelect={() => onDeleteProject()}
-                >
-                  <Trash2 />
-                  Delete project…
-                </DropdownMenuItem>
-              ) : null}
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => onOpenApiKeys?.()}>
-                <KeyRound />
-                API keys
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <ThemeToggle />
-          {phase !== "no-projects" ? (
+          <div className="flex shrink-0 items-center gap-1.5">
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
-                  type="button"
-                  className="h-9 gap-[7px] rounded-[10px] border border-transparent pr-3.5 pl-3 text-[13.5px] font-[550]"
-                  onClick={() => onNewTicket?.()}
+                  asChild
+                  variant="ghost"
+                  size="icon"
+                  className="rounded-full text-muted-foreground hover:text-foreground"
                 >
-                  <CirclePlus className="size-4" />
-                  New ticket
+                  <Link href="/" aria-label="Home">
+                    <House />
+                  </Link>
                 </Button>
               </TooltipTrigger>
-              <TooltipContent>Press N</TooltipContent>
+              <TooltipContent>Home</TooltipContent>
             </Tooltip>
-          ) : null}
-        </div>
-      </header>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  ref={projectMenuRef}
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="More"
+                  className="rounded-full text-muted-foreground hover:text-foreground"
+                >
+                  <Ellipsis />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-44">
+                <DropdownMenuItem onSelect={() => onNewProject?.()}>
+                  <Plus />
+                  New project
+                </DropdownMenuItem>
+                {onRenameProject ? (
+                  <DropdownMenuItem onSelect={() => onRenameProject()}>
+                    <Pencil />
+                    Rename project…
+                  </DropdownMenuItem>
+                ) : null}
+                {onDeleteProject ? (
+                  <DropdownMenuItem
+                    variant="destructive"
+                    onSelect={() => onDeleteProject()}
+                  >
+                    <Trash2 />
+                    Delete project…
+                  </DropdownMenuItem>
+                ) : null}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={() => onOpenApiKeys?.()}>
+                  <KeyRound />
+                  API keys
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <ThemeToggle />
+            {phase !== "no-projects" ? (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    className="h-9 gap-[7px] rounded-[10px] border border-transparent pr-3.5 pl-3 text-3 font-[550]"
+                    onClick={() => onNewTicket?.()}
+                  >
+                    <CirclePlus className="size-4" />
+                    New ticket
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Press N</TooltipContent>
+              </Tooltip>
+            ) : null}
+          </div>
+        </header>
 
-      <TicketToolbar {...props} />
+        <TicketToolbar {...props} />
 
-      <MoveFailedBanner ticketKey={moveError} onDismiss={onDismissMoveError} />
-      <CreatedHiddenBanner
-        ticketKey={createdHiddenKey}
-        onClearFilters={onShowCreatedHidden}
-        onDismiss={onDismissCreatedHidden}
-      />
-
-      {noMatches ? (
-        <NoMatches
-          className="mb-3 shrink-0"
-          text="No tickets match these filters."
-          onClear={onClearFilters}
+        <MoveFailedBanner ticketKey={moveError} onDismiss={onDismissMoveError} />
+        <CreatedHiddenBanner
+          ticketKey={createdHiddenKey}
+          onClearFilters={onShowCreatedHidden}
+          onDismiss={onDismissCreatedHidden}
         />
-      ) : null}
+
+        {noMatches ? (
+          <NoMatches
+            className="mb-3 shrink-0"
+            text="No tickets match these filters."
+            onClear={onClearFilters}
+          />
+        ) : null}
+      </div>
 
       {phase === "error" ? (
         <LoadError onRetry={onRetry} />
@@ -248,7 +256,10 @@ export function TicketsDesktop(props: TicketsDesktopProps) {
           id={VIEW_PANEL_ID}
           role="tabpanel"
           aria-labelledby={viewTabId(view)}
-          className="flex min-h-0 flex-1 flex-col outline-none"
+          className={cn(
+            "flex flex-1 flex-col outline-none",
+            view === "table" && "min-h-0"
+          )}
         >
           {phase === "loading" ? (
             view === "list" ? (

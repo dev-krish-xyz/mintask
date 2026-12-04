@@ -82,7 +82,7 @@ export function SidebarCalendar({
   return (
     <section aria-label="Calendar" className={sectionClass}>
       <div className="mb-2 flex items-center justify-between px-0.5">
-        <h2 aria-live="polite" className="text-[13px] font-semibold text-foreground">
+        <h2 aria-live="polite" className="text-3 font-semibold text-foreground">
           {monthLabel}
         </h2>
         <div className="flex gap-0.5">
@@ -110,7 +110,7 @@ export function SidebarCalendar({
           <span
             key={`${day}-${index}`}
             aria-hidden="true"
-            className="pt-0.5 pb-1 text-[10.5px] font-medium text-muted-foreground"
+            className="pt-0.5 pb-1 text-1 font-medium text-muted-foreground"
           >
             {day}
           </span>
@@ -139,7 +139,7 @@ export function SidebarCalendar({
               aria-current={isToday ? "date" : undefined}
               className={cn(
                 "relative mx-auto grid w-full place-items-center rounded-full tabular-nums transition-colors",
-                touch ? "h-11 max-w-11 text-[14px]" : "h-[30px] max-w-[34px] text-[12px]",
+                touch ? "h-11 max-w-11 text-4" : "h-[30px] max-w-[34px] text-2",
                 focusRing,
                 isToday
                   ? "bg-foreground font-bold text-background"

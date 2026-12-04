@@ -4,7 +4,7 @@ import { formatWeekday } from "@/lib/dates"
 import { getDayProgress, type Workspace } from "@/lib/tasks"
 import { cn } from "@/lib/utils"
 
-import { recentDayLabel } from "./home-data"
+import { recentDayFullLabel, recentDayLabel } from "./home-data"
 import { focusRing } from "./home-styles"
 import { ProgressDial } from "./progress-dial"
 
@@ -33,12 +33,12 @@ export function RecentDays({
 
   return (
     <nav aria-label="Recent days" className={cn("flex min-h-0 flex-col", className)}>
-      <h2 className="px-2.5 pb-1.5 text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+      <h2 className="px-2.5 pb-1.5 text-1 font-semibold tracking-caps text-muted-foreground uppercase">
         Recent
       </h2>
 
       {!today ? null : sorted.length === 0 ? (
-        <p className="px-2.5 text-[13px] leading-relaxed text-muted-foreground">
+        <p className="px-2.5 text-3 leading-relaxed text-muted-foreground">
           Create a workspace for a day to start tracking it.
         </p>
       ) : (
@@ -57,6 +57,16 @@ export function RecentDays({
               workspace.title.trim() && workspace.title !== formatWeekday(workspace.date)
                 ? workspace.title
                 : null
+            const status = progress.taskTotal === 0 ? "Empty" : `${progress.percent}%`
+            // The row shows a short date and may cut the title; the full text
+            // stays available as a tooltip and to screen readers.
+            const fullLabel = [
+              recentDayFullLabel(workspace.date, today),
+              customTitle,
+              status,
+            ]
+              .filter(Boolean)
+              .join(", ")
 
             return (
               <li key={workspace.id}>
@@ -64,6 +74,8 @@ export function RecentDays({
                   type="button"
                   onClick={() => onSelectDate(workspace.date)}
                   aria-current={isActive ? "date" : undefined}
+                  aria-label={fullLabel}
+                  title={fullLabel}
                   className={cn(
                     // Touch: the rows sit in a 20px card, 7px in at the sides and 11px at the bottom.
                     touch ? "h-11 rounded-[11px]" : "h-[34px] rounded-[9px]",
@@ -75,17 +87,18 @@ export function RecentDays({
                   )}
                 >
                   <span className="flex min-w-0 items-baseline gap-1.5">
-                    <span className="truncate text-[13px] font-[550] text-foreground">
+                    {/* The date never shrinks; only the custom title truncates. */}
+                    <span className="min-w-[4.5rem] shrink-0 text-3 font-[550] text-foreground tabular-nums">
                       {recentDayLabel(workspace.date, today)}
                     </span>
                     {customTitle ? (
-                      <span className="truncate text-[12px] text-muted-foreground">
+                      <span className="min-w-0 truncate text-2 text-muted-foreground">
                         {customTitle}
                       </span>
                     ) : null}
                   </span>
-                  <span className="inline-flex shrink-0 items-center gap-1.5 text-[12px] tabular-nums text-muted-foreground">
-                    {progress.taskTotal === 0 ? "Empty" : `${progress.percent}%`}
+                  <span className="inline-flex shrink-0 items-center gap-1.5 text-2 tabular-nums text-muted-foreground">
+                    {status}
                     <ProgressDial
                       percent={progress.taskTotal === 0 ? 0 : progress.percent}
                       viewBox={16}

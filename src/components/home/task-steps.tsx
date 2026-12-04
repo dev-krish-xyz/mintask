@@ -124,7 +124,7 @@ export function TaskSteps({
           rowPad,
           rowHover,
           focusRing,
-          "rounded-[10px] text-left text-[13px] text-muted-foreground hover:text-foreground pointer-coarse:min-h-11"
+          "rounded-[10px] text-left text-3 text-muted-foreground hover:text-foreground pointer-coarse:min-h-11"
         )}
       >
         <Plus aria-hidden="true" className="size-4 shrink-0" />
@@ -191,7 +191,7 @@ function StepRow({
               if (via === "enter") onEnterCommit?.()
             }}
             placeholder="Step"
-            className="min-w-0 flex-1 text-[13.5px] leading-[1.35] text-foreground"
+            className="min-w-0 flex-1 text-5 text-foreground md:text-4"
           />
         </div>
       ) : (
@@ -206,7 +206,7 @@ function StepRow({
           <StepBox done={step.completed} />
           <span
             className={cn(
-              "min-w-0 flex-1 break-words text-[13.5px] leading-[1.35] transition-[color,text-decoration-color] duration-150",
+              "min-w-0 flex-1 break-words text-4 transition-[color,text-decoration-color] duration-150",
               step.completed
                 ? "text-muted-foreground line-through decoration-foreground/25"
                 : step.title

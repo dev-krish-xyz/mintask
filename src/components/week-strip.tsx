@@ -153,7 +153,7 @@ export function WeekStrip({
         role="listbox"
         aria-label="Days"
         aria-activedescendant={days.includes(active) ? `day-${active}` : undefined}
-        className="no-scrollbar relative z-10 flex snap-x snap-mandatory gap-1 overflow-x-auto px-[calc(50%-1.375rem)] [mask-image:linear-gradient(to_right,transparent,black_2.5rem,black_calc(100%-2.5rem),transparent)] py-1 [overscroll-behavior:contain] [touch-action:pan-x] [-webkit-overflow-scrolling:touch]"
+        className="no-scrollbar relative z-10 flex snap-x snap-mandatory gap-1 overflow-x-auto px-[calc(50%-1.375rem)] [mask-image:linear-gradient(to_right,transparent,transparent_1.5rem,black_4rem,black_calc(100%-4rem),transparent_calc(100%-1.5rem),transparent)] py-1 [overscroll-behavior:contain] [touch-action:pan-x] [-webkit-overflow-scrolling:touch]"
       >
         {days.map((date) => {
           const selected = date === active
@@ -194,7 +194,7 @@ export function WeekStrip({
             >
               <span
                 className={cn(
-                  "text-[11px] font-medium transition-colors duration-200 ease-out motion-reduce:transition-none",
+                  "text-1 font-medium transition-colors duration-200 ease-out motion-reduce:transition-none",
                   selected ? "text-background/75" : "text-muted-foreground"
                 )}
               >
@@ -202,7 +202,7 @@ export function WeekStrip({
               </span>
               <span
                 className={cn(
-                  "mt-0.5 text-[16px] font-bold tabular-nums tracking-[-0.03em] transition-colors duration-200 ease-out motion-reduce:transition-none",
+                  "mt-0.5 text-5 font-bold tabular-nums transition-colors duration-200 ease-out motion-reduce:transition-none",
                   selected
                     ? "text-background"
                     : muted

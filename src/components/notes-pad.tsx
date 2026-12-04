@@ -53,7 +53,7 @@ export function NotesPad({ open, onOpenChange, onSave }: NotesPadProps) {
           textareaRef.current?.focus()
         }}
       >
-        <DialogTitle className="text-[13px] font-medium tracking-[0.04em] text-muted-foreground uppercase">
+        <DialogTitle className="text-3 font-medium tracking-caps text-muted-foreground uppercase">
           Quick note
         </DialogTitle>
         <DialogDescription className="sr-only">
@@ -63,7 +63,7 @@ export function NotesPad({ open, onOpenChange, onSave }: NotesPadProps) {
           ref={textareaRef}
           rows={5}
           placeholder="What's on your mind?"
-          className="min-h-[140px] w-full resize-none bg-transparent text-[17px] leading-relaxed tracking-[-0.02em] text-foreground outline-none placeholder:text-muted-foreground/50"
+          className="min-h-[140px] w-full resize-none bg-transparent text-5 leading-relaxed text-foreground outline-none placeholder:text-placeholder"
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault()
@@ -72,7 +72,7 @@ export function NotesPad({ open, onOpenChange, onSave }: NotesPadProps) {
           }}
         />
         <IdeaLabelPicker value={label} onChange={setLabel} />
-        <p className="text-[11px] text-muted-foreground">
+        <p className="text-1 text-muted-foreground">
           Return to save · Shift+Return for a new line
         </p>
       </DialogContent>

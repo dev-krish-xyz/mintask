@@ -33,7 +33,7 @@ function UserAvatar({ name, email, image }: { name?: string | null; email: strin
   const showImage = Boolean(image) && failedImage !== image
 
   return (
-    <span className="inline-flex size-8 items-center justify-center overflow-hidden rounded-full bg-foreground/[0.08] text-[12px] font-semibold tracking-[0.01em] text-foreground dark:bg-foreground/[0.12]">
+    <span className="inline-flex size-8 items-center justify-center overflow-hidden rounded-full bg-foreground/[0.08] text-2 font-semibold tracking-[0.01em] text-foreground dark:bg-foreground/[0.12]">
       {showImage && image ? (
         <Image
           src={image}
@@ -126,12 +126,12 @@ export function UserMenu({ align, tooltip = false, className }: UserMenuProps) {
       )}
       <DropdownMenuContent align={align} sideOffset={6} className="w-64">
         <DropdownMenuLabel className="px-2 py-1.5">
-          <span className="block truncate text-[13px] font-medium text-foreground" title={primary}>
+          <span className="block truncate text-3 font-medium text-foreground" title={primary}>
             {primary}
           </span>
           {trimmedName ? (
             <span
-              className="block truncate text-[12px] font-normal text-muted-foreground"
+              className="block truncate text-2 font-normal text-muted-foreground"
               title={email}
             >
               {email}
@@ -154,7 +154,7 @@ export function UserMenu({ align, tooltip = false, className }: UserMenuProps) {
           {signOutState === "pending" ? "Signing out…" : "Sign out"}
         </DropdownMenuItem>
         {signOutState === "failed" ? (
-          <p role="alert" className="px-2 pb-1.5 text-[12px] text-destructive">
+          <p role="alert" className="px-2 pb-1.5 text-2 text-destructive">
             Couldn&apos;t sign out. Check your connection and try again.
           </p>
         ) : null}

@@ -170,7 +170,11 @@ export function MobileApp({
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
-      <header className="mx-auto flex w-full max-w-[640px] shrink-0 items-center gap-3 px-4 pt-3 pb-2">
+      {/* Two rows: the eyebrow shares its row with the avatar only, and the
+          date with "+" and "...". The title block is a subgrid spanning both
+          rows, so its two lines sit in the header's grid next to the controls;
+          the controls are `relative` so they paint above it while it animates. */}
+      <header className="mx-auto grid w-full max-w-[640px] shrink-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-1.5 gap-y-1 px-4 pt-3 pb-2">
         <HomeTitle
           workspace={ready ? workspace : null}
           activeDate={activeDate}
@@ -180,10 +184,15 @@ export function MobileApp({
             setEditingTitle(editing)
           }}
           onRename={onRenameWorkspace}
-          className="flex-1 gap-1"
-          titleClassName="truncate text-[clamp(21px,6.8vw,28px)] leading-[1.1] font-extrabold tracking-[-0.04em]"
+          className="col-span-3 col-start-1 row-span-2 row-start-1 grid grid-cols-subgrid grid-rows-subgrid items-center gap-x-1.5 gap-y-1"
+          eyebrowClassName="col-span-2 col-start-1 row-start-1"
+          titleClassName="col-start-1 row-start-2 truncate text-7 font-extrabold"
         />
-        <div className="flex shrink-0 items-center gap-1.5">
+        <UserMenu
+          align="end"
+          className="relative col-start-3 row-start-1 justify-self-end after:absolute after:-inset-1.5 after:content-['']"
+        />
+        <div className="relative col-span-2 col-start-2 row-start-2 flex items-center justify-end gap-1.5">
           <button
             type="button"
             aria-label={workspace ? "New task" : "New workspace"}
@@ -222,10 +231,6 @@ export function MobileApp({
           >
             <ThemeMenuItem />
           </HomeMoreMenu>
-          <UserMenu
-            align="end"
-            className="relative after:absolute after:-inset-1.5 after:content-['']"
-          />
         </div>
       </header>
 
@@ -252,7 +257,7 @@ export function MobileApp({
                     onChange={(event) => setQuery(event.target.value)}
                     placeholder="Search this day"
                     aria-label="Search this day"
-                    className="h-11 min-w-0 flex-1 rounded-full px-4 text-[15px]"
+                    className="h-11 min-w-0 flex-1 rounded-full px-4"
                   />
                   <button
                     type="button"
@@ -276,7 +281,7 @@ export function MobileApp({
                     variant="compact"
                   />
                   {tasks.length > 0 && visibleTasks.length === 0 ? (
-                    <p className="px-2 py-6 text-center text-[13px] text-muted-foreground">
+                    <p className="px-2 py-6 text-center text-3 text-muted-foreground">
                       No tasks match “{query.trim()}”.
                     </p>
                   ) : null}
@@ -355,10 +360,10 @@ function EmptyWorkspace({
         "flex min-h-[240px] flex-col items-center justify-center px-6 py-10 text-center"
       )}
     >
-      <p className="text-[17px] font-bold tracking-[-0.025em] text-foreground">
+      <p className="text-5 font-bold text-foreground">
         {isToday ? "Start today's workspace" : "Create a workspace"}
       </p>
-      <p className="mt-1.5 max-w-[280px] text-[13.5px] leading-relaxed text-muted-foreground">
+      <p className="mt-1.5 max-w-[280px] text-4 leading-relaxed text-muted-foreground">
         A workspace holds the tasks for this day. Ideas live in one shared
         vault.
       </p>
@@ -366,7 +371,7 @@ function EmptyWorkspace({
         type="button"
         onClick={onCreate}
         className={cn(
-          "mt-6 inline-flex h-11 items-center gap-[7px] rounded-[10px] bg-foreground pr-5 pl-4 text-[14px] font-semibold text-background transition-colors hover:bg-foreground/90",
+          "mt-6 inline-flex h-11 items-center gap-[7px] rounded-[10px] bg-foreground pr-5 pl-4 text-4 font-semibold text-background transition-colors hover:bg-foreground/90",
           focusRing
         )}
       >

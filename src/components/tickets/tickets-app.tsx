@@ -447,13 +447,12 @@ export function TicketsApp() {
         title={projectTitle}
         projects={projects}
         activeKey={projectKey}
-        isPhone={isPhone}
         onSelect={onSelectProject}
         onNewProject={onNewProject}
         triggerRef={switcherRef}
       />
     ),
-    [projects, projectKey, isPhone, onSelectProject, onNewProject]
+    [projects, projectKey, onSelectProject, onNewProject]
   )
 
   const p2: TicketsP2Callbacks = {

@@ -98,7 +98,7 @@ export function NewProjectDialog({
         showCloseButton={false}
         className="w-[min(100%-2rem,420px)] gap-4 rounded-2xl p-5 sm:max-w-[420px] sm:p-6"
       >
-        <DialogTitle className="text-[13px] font-medium tracking-[0.04em] text-muted-foreground uppercase">
+        <DialogTitle className="text-3 font-medium tracking-caps text-muted-foreground uppercase">
           New project
         </DialogTitle>
         <DialogDescription className="sr-only">
@@ -108,7 +108,7 @@ export function NewProjectDialog({
           <div>
             <label
               htmlFor={nameId}
-              className="mb-1.5 block text-[12.5px] font-medium text-foreground"
+              className="mb-1.5 block text-3 font-medium text-foreground"
             >
               Name
             </label>
@@ -119,14 +119,13 @@ export function NewProjectDialog({
               maxLength={LIMITS.projectName}
               placeholder="Command Bar"
               autoComplete="off"
-              className="h-9"
               onChange={(event) => setName(event.target.value)}
             />
           </div>
           <div>
             <label
               htmlFor={keyId}
-              className="mb-1.5 block text-[12.5px] font-medium text-foreground"
+              className="mb-1.5 block text-3 font-medium text-foreground"
             >
               Key
             </label>
@@ -139,7 +138,7 @@ export function NewProjectDialog({
               spellCheck={false}
               aria-invalid={keyError ? true : undefined}
               aria-describedby={keyHelpId}
-              className="h-9 w-28 font-mono tracking-[0.04em] uppercase"
+              className="w-28 font-mono tracking-caps uppercase"
               onChange={(event) => {
                 setKeyEdited(true)
                 setKeyValue(lettersOnly(event.target.value))
@@ -150,8 +149,8 @@ export function NewProjectDialog({
               id={keyHelpId}
               className={
                 keyError
-                  ? "mt-1.5 text-[12px] text-destructive"
-                  : "mt-1.5 text-[12px] text-muted-foreground"
+                  ? "mt-1.5 text-2 text-destructive"
+                  : "mt-1.5 text-2 text-muted-foreground"
               }
             >
               {keyError ?? KEY_HELP}
@@ -159,7 +158,7 @@ export function NewProjectDialog({
           </div>
 
           {error ? (
-            <p role="alert" className="text-[12px] text-destructive">
+            <p role="alert" className="text-2 text-destructive">
               {error}
             </p>
           ) : null}
@@ -168,14 +167,14 @@ export function NewProjectDialog({
             <Button
               type="button"
               variant="ghost"
-              className="h-8 rounded-[10px]"
+              className="h-11 rounded-[10px] md:h-10"
               onClick={() => onOpenChange(false)}
             >
               Cancel
             </Button>
             <Button
               type="submit"
-              className="h-8 rounded-[10px] px-3.5"
+              className="h-11 rounded-[10px] px-3.5 md:h-10"
               disabled={!valid || saving || conflictKey === key}
             >
               {saving ? "Creating…" : "Create project"}

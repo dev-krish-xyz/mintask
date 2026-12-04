@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { getDb } from "@/db"
 import { apiKeys } from "@/db/schema"
 
+import { sweepStale } from "../api/global-cleanup"
 import { cleanupUsers, createTestUser, type TestUser } from "../api/helpers"
 
 // Override with MT_TEST_SERVER when a dev server already runs on another port.
@@ -72,6 +73,8 @@ beforeAll(async () => {
   } catch {
     throw new Error(`CLI tests need a running dev server at ${SERVER} (start it with: npm run dev -- -p 3100)`)
   }
+  // The CLI config has no globalSetup: sweep rows left by crashed runs here.
+  await sweepStale()
   user = await createTestUser("cli-agent")
   const letters = Array.from({ length: 4 }, () => String.fromCharCode(65 + Math.floor(Math.random() * 26)))
   projectKey = `T${letters.join("")}`

@@ -7,7 +7,7 @@ import {
   type LucideIcon,
 } from "lucide-react"
 
-import { todayKey } from "@/lib/dates"
+import { useToday } from "@/hooks/use-today"
 import { daysBetween, dueState, formatDue } from "@/lib/tickets/due"
 import { NO_PRIORITY, type PriorityFilter } from "@/lib/tickets/filters"
 import {
@@ -157,7 +157,7 @@ export function PriorityLabel({
   if (!priority) {
     if (!emptyDash) return null
     return (
-      <span className={cn("text-[12px] text-muted-foreground/60", className)}>
+      <span className={cn("text-2 text-muted-foreground/60", className)}>
         <span aria-hidden="true">–</span>
         <span className="sr-only">No priority</span>
       </span>
@@ -166,7 +166,7 @@ export function PriorityLabel({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 text-[12px] text-foreground/80",
+        "inline-flex items-center gap-1.5 text-2 text-foreground/80",
         className
       )}
     >
@@ -180,15 +180,14 @@ export function PriorityLabel({
 export function DueDateLabel({
   dueDate,
   status,
-  today = todayKey(),
   className,
 }: {
   dueDate: string | null
   status: TicketStatus
-  /** `YYYY-MM-DD`; defaults to the local today. */
-  today?: string
   className?: string
 }) {
+  // "" until hydrated: the date then renders neutrally, matching the server.
+  const today = useToday()
   const state = dueState(dueDate, status, today)
   if (!dueDate || !state) return null
   const overdueDays = state === "overdue" ? daysBetween(dueDate, today) : 0
@@ -201,7 +200,7 @@ export function DueDateLabel({
           : undefined
       }
       className={cn(
-        "inline-flex items-center gap-1 text-[12px] tabular-nums",
+        "inline-flex items-center gap-1 text-2 tabular-nums",
         state === "overdue"
           ? "font-medium text-red-600 dark:text-red-400"
           : state === "today"
@@ -268,7 +267,7 @@ export function ProgressRing({
       </svg>
       <span
         aria-hidden="true"
-        className="text-[11.5px] text-muted-foreground tabular-nums"
+        className="text-2 text-muted-foreground tabular-nums"
       >
         {Math.round(ratio * 100)}%
       </span>

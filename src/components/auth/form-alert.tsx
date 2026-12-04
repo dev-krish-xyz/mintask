@@ -18,7 +18,7 @@ export function FormAlert({ banner }: { banner: Banner | null }) {
     <div
       role={isError ? "alert" : "status"}
       className={cn(
-        "mt-5 flex items-start gap-2 rounded-[10px] px-3 py-2.5 text-[13px] leading-5 text-foreground",
+        "mt-5 flex items-start gap-2 rounded-[10px] px-3 py-2.5 text-3 leading-5 text-foreground",
         isError ? "bg-destructive/10" : "bg-muted"
       )}
     >

@@ -89,7 +89,7 @@ export function MilestoneRadioGroup({
 }
 
 const menuLabelClass =
-  "text-[11px] font-medium tracking-[0.04em] text-muted-foreground uppercase"
+  "text-1 font-semibold tracking-caps text-muted-foreground uppercase"
 
 /** Picking an item keeps the menu open. */
 const keepOpen = (event: Event) => event.preventDefault()
@@ -343,7 +343,7 @@ export function FilterChips({
       {chips.map((chip, index) => (
         <span
           key={chip.facet}
-          className="inline-flex h-9 max-w-[18rem] min-w-0 items-center gap-1.5 rounded-[12px] bg-card pr-1 pl-3 text-[13px] ring-1 ring-black/[0.06] dark:ring-white/10"
+          className="inline-flex h-9 max-w-[18rem] min-w-0 items-center gap-1.5 rounded-[12px] bg-card pr-1 pl-3 text-3 ring-1 ring-black/[0.06] dark:ring-white/10"
         >
           <span className="shrink-0 text-muted-foreground">{chip.name}</span>
           {chip.marks.length > 0 ? (

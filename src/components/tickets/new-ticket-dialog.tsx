@@ -38,6 +38,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { useToday } from "@/hooks/use-today"
 import { dueState, formatDue } from "@/lib/tickets/due"
 import { NO_PRIORITY, type PriorityFilter } from "@/lib/tickets/filters"
 import {
@@ -51,12 +52,15 @@ import { cn } from "@/lib/utils"
 
 const NO_PARENT = "__none__"
 
-const chipClass =
-  "inline-flex h-7 max-w-full items-center gap-1.5 rounded-full bg-foreground/[0.06] px-2.5 text-[12px] font-medium text-foreground opacity-80 outline-none transition-opacity duration-150 hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50 aria-expanded:opacity-100"
+/** Stretches a 28px chip control's tap area to 44px tall. */
+const chipHitClass =
+  "relative before:absolute before:inset-x-0 before:top-1/2 before:h-11 before:-translate-y-1/2"
+
+const chipClass = `${chipHitClass} inline-flex h-7 max-w-full items-center gap-1.5 rounded-full bg-foreground/[0.06] px-2.5 text-2 font-medium text-foreground opacity-80 outline-none transition-opacity duration-150 hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50 aria-expanded:opacity-100`
 
 /** The due chip holds two buttons (open picker, remove), so the shell is a div. */
 const chipShellClass =
-  "inline-flex h-7 max-w-full items-center rounded-full bg-foreground/[0.06] text-[12px] font-medium text-foreground opacity-80 transition-opacity duration-150 hover:opacity-100 focus-within:opacity-100 has-[[aria-expanded=true]]:opacity-100"
+  "inline-flex h-7 max-w-full items-center rounded-full bg-foreground/[0.06] text-2 font-medium text-foreground opacity-80 transition-opacity duration-150 hover:opacity-100 focus-within:opacity-100 has-[[aria-expanded=true]]:opacity-100"
 
 type NewTicketDialogProps = {
   open: boolean
@@ -102,10 +106,15 @@ export function NewTicketDialog({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  // Synchronous in-flight guard: `saving` only updates on the next render, so
+  // a fast second ⌘Return (or Enter then click) would still see it false.
+  const inFlightRef = useRef(false)
+
   const canCreate = title.trim() !== "" && !saving
 
   async function create(openAfter: boolean) {
-    if (!canCreate) return
+    if (!canCreate || inFlightRef.current) return
+    inFlightRef.current = true
     setSaving(true)
     setError(null)
     try {
@@ -133,6 +142,9 @@ export function NewTicketDialog({
     } catch {
       setError("Couldn't create the ticket. Try again.")
       setSaving(false)
+    } finally {
+      // `saving` stays true after a success, so this cannot reopen the gate.
+      inFlightRef.current = false
     }
   }
 
@@ -140,7 +152,22 @@ export function NewTicketDialog({
     if (event.key !== "Enter" || event.shiftKey) return
     if (event.nativeEvent.isComposing) return
     event.preventDefault()
-    void create(event.metaKey || event.ctrlKey)
+    void create(false)
+  }
+
+  /*
+   * ⌘/Ctrl+Return creates and opens from anywhere in the dialog, including a
+   * focused chip, an open chip menu or the due date picker (portaled, but
+   * still inside this React tree). Capture phase, so it wins over the chips'
+   * own Return handling; plain Return and Space on a chip stay standard and
+   * open it, as a menu button should.
+   */
+  function onDialogKeyDownCapture(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return
+    if (event.nativeEvent.isComposing) return
+    event.preventDefault()
+    event.stopPropagation()
+    void create(true)
   }
 
   function growTitle() {
@@ -164,8 +191,9 @@ export function NewTicketDialog({
         onCloseAutoFocus={(event) => {
           if (createdRef.current) event.preventDefault()
         }}
+        onKeyDownCapture={onDialogKeyDownCapture}
       >
-        <DialogTitle className="text-[13px] font-medium tracking-[0.04em] text-muted-foreground uppercase">
+        <DialogTitle className="text-3 font-medium tracking-caps text-muted-foreground uppercase">
           New ticket · {projectKey}
         </DialogTitle>
         <DialogDescription className="sr-only">
@@ -178,7 +206,7 @@ export function NewTicketDialog({
           maxLength={LIMITS.title}
           aria-label="Title"
           placeholder="Ticket title"
-          className="min-h-[56px] w-full resize-none bg-transparent text-[17px] leading-relaxed tracking-[-0.02em] text-foreground outline-none placeholder:text-muted-foreground/50"
+          className="min-h-[56px] w-full resize-none bg-transparent text-5 leading-relaxed text-foreground outline-none placeholder:text-placeholder"
           onChange={(event) => {
             setTitle(event.target.value)
             growTitle()
@@ -255,14 +283,14 @@ export function NewTicketDialog({
               value={milestone}
               maxLength={LIMITS.milestone}
               placeholder="Milestone"
-              className="w-16 bg-transparent font-medium outline-none placeholder:text-muted-foreground"
+              className="relative h-full w-20 bg-transparent text-5 font-medium outline-none placeholder:text-placeholder md:w-16 md:text-2"
               onChange={(event) => setMilestone(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key !== "Enter" || event.nativeEvent.isComposing) {
                   return
                 }
                 event.preventDefault()
-                void create(event.metaKey || event.ctrlKey)
+                void create(false)
               }}
             />
           </label>
@@ -288,28 +316,28 @@ export function NewTicketDialog({
         </div>
 
         {error ? (
-          <p role="alert" className="text-[12px] text-destructive">
+          <p role="alert" className="text-2 text-destructive">
             {error}
           </p>
         ) : null}
 
         <div className="flex items-center gap-2 border-t pt-3">
           {isPhone ? null : (
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-2 text-muted-foreground">
               Return to create · ⌘Return to create and open
             </p>
           )}
           <Button
             type="button"
             variant="ghost"
-            className="ml-auto h-8 rounded-[10px]"
+            className="ml-auto h-11 rounded-[10px] md:h-10"
             onClick={() => onOpenChange(false)}
           >
             Cancel
           </Button>
           <Button
             type="button"
-            className="h-8 rounded-[10px] px-3.5"
+            className="h-11 rounded-[10px] px-3.5 md:h-10"
             disabled={!canCreate}
             onClick={() => void create(false)}
           >
@@ -333,8 +361,10 @@ function DueDateChip({
   triggerRef: RefObject<HTMLButtonElement | null>
   onChange: (value: string | null) => void
 }) {
-  const state = dueState(value, status)
-  const text = value ? formatDue(value) : null
+  // "" until hydrated: the chip then shows the plain date without emphasis.
+  const today = useToday()
+  const state = dueState(value, status, today)
+  const text = value ? formatDue(value, today) : null
 
   return (
     <div className={chipShellClass}>
@@ -344,6 +374,7 @@ function DueDateChip({
           type="button"
           aria-label={`Due date: ${text ?? "None"}`}
           className={cn(
+            chipHitClass,
             "inline-flex h-7 min-w-0 items-center gap-1.5 rounded-full pl-2.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
             value ? "pr-1" : "pr-2.5",
             state === "overdue"
@@ -377,7 +408,8 @@ function DueDateChip({
             onChange(null)
             triggerRef.current?.focus()
           }}
-          className="mr-1 inline-flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors duration-150 ease-out hover:bg-foreground/[0.08] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+          // 44px tap area, biased right so it eats less of the date text.
+          className="relative mr-1 inline-flex size-5 shrink-0 before:absolute before:top-1/2 before:-right-4 before:-left-2 before:h-11 before:-translate-y-1/2 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors duration-150 ease-out hover:bg-foreground/[0.08] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
         >
           <X aria-hidden="true" className="size-3" />
         </button>

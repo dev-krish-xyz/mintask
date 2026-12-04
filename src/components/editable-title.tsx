@@ -89,7 +89,7 @@ export function EditableTitle({
           }
         }}
         className={cn(
-          "w-full cursor-text bg-transparent text-left outline-none placeholder:text-muted-foreground/45",
+          "w-full cursor-text bg-transparent text-left outline-none placeholder:text-placeholder",
           className,
           inputClassName
         )}
@@ -103,7 +103,7 @@ export function EditableTitle({
       onClick={() => onEditingChange(true)}
       className={cn(
         "w-full cursor-text text-left outline-none focus-visible:text-foreground",
-        !value && "text-muted-foreground/45",
+        !value && "text-placeholder",
         className,
         buttonClassName
       )}

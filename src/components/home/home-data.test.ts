@@ -9,6 +9,7 @@ import {
   formatDayMonth,
   isoWeekNumber,
   openTaskCount,
+  recentDayFullLabel,
   recentDayLabel,
   stepCount,
 } from "./home-data"
@@ -41,17 +42,19 @@ describe("isoWeekNumber", () => {
 })
 
 describe("recentDayLabel", () => {
-  it("uses Today, the weekday and day, and adds the month outside the current one", () => {
+  it("uses Today, Yesterday, the short weekday and day, and adds the month outside the current one", () => {
     expect(recentDayLabel("2026-12-04", "2026-12-04")).toBe("Today")
-    const thursday = new Date(2026, 11, 3).toLocaleDateString(undefined, { weekday: "long" })
-    const sameMonth = recentDayLabel("2026-12-03", "2026-12-04")
-    expect(sameMonth).toContain(thursday)
-    expect(sameMonth).toMatch(/\b3\b/)
+    expect(recentDayLabel("2026-12-03", "2026-12-04")).toBe("Yesterday")
+    expect(recentDayLabel("2026-11-30", "2026-12-01")).toBe("Yesterday")
+    const wednesday = new Date(2026, 11, 2).toLocaleDateString(undefined, { weekday: "short" })
+    const sameMonth = recentDayLabel("2026-12-02", "2026-12-04")
+    expect(sameMonth).toContain(wednesday)
+    expect(sameMonth).toMatch(/\b2\b/)
     expect(sameMonth).not.toContain(
-      new Date(2026, 11, 3).toLocaleDateString(undefined, { month: "short" })
+      new Date(2026, 11, 2).toLocaleDateString(undefined, { month: "short" })
     )
     expect(recentDayLabel("2026-11-28", "2026-12-04")).toBe(
-      new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "short" }).format(
+      new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" }).format(
         new Date(2026, 10, 28)
       )
     )
@@ -59,12 +62,23 @@ describe("recentDayLabel", () => {
   })
 
   it.each([
-    ["en-GB", "Thursday 3", "Saturday 28 Nov", "4 December"],
-    ["en-US", "Thursday 3", "Saturday, Nov 28", "December 4"],
-  ])("follows the part order of %s", (locale, sameMonth, otherMonth, dayMonth) => {
-    expect(recentDayLabel("2026-12-03", "2026-12-04", locale)).toBe(sameMonth)
+    ["en-GB", "Wed 2", "Sat 28 Nov", "28 Nov 2025", "4 December"],
+    ["en-US", "Wed 2", "Sat, Nov 28", "Nov 28, 2025", "December 4"],
+  ])("follows the part order of %s", (locale, sameMonth, otherMonth, otherYear, dayMonth) => {
+    expect(recentDayLabel("2026-12-02", "2026-12-04", locale)).toBe(sameMonth)
     expect(recentDayLabel("2026-11-28", "2026-12-04", locale)).toBe(otherMonth)
+    expect(recentDayLabel("2025-11-28", "2026-12-04", locale)).toBe(otherYear)
     expect(formatDayMonth("2026-12-04", locale)).toBe(dayMonth)
+  })
+})
+
+describe("recentDayFullLabel", () => {
+  it.each([
+    ["en-GB", "Saturday 28 November", "Friday, 28 November 2025"],
+    ["en-US", "Saturday, November 28", "Friday, November 28, 2025"],
+  ])("writes the full date in %s, with the year outside today's", (locale, sameYear, otherYear) => {
+    expect(recentDayFullLabel("2026-11-28", "2026-12-04", locale)).toBe(sameYear)
+    expect(recentDayFullLabel("2025-11-28", "2026-12-04", locale)).toBe(otherYear)
   })
 })
 

@@ -197,7 +197,7 @@ export function SignInForm({
           <Link
             href="/forgot-password"
             onClick={rememberEmail}
-            className="-mt-1 self-end rounded-sm py-1 text-[13px] text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+            className="-mt-1 self-end rounded-sm py-1 text-3 text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
           >
             Forgot password?
           </Link>
