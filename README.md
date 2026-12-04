@@ -214,14 +214,14 @@ Create an API key from the menu in the Tickets page header, then run `mt login -
 
 ### Claude Code skill
 
-The [`mintask-tickets`](skills/mintask-tickets/SKILL.md) skill teaches Claude Code how to use `mt`: checking the connection, finding the right project, picking up work, moving tickets, leaving notes, linking pull requests and planning with imports.
+The [`mintask-setup`](skills/mintask-setup/SKILL.md) skill teaches Claude Code how to use `mt`: checking the connection, finding the right project, picking up work, moving tickets, leaving notes, linking pull requests and planning with imports.
 With it installed, you can ask "what's open in mintask?" or "pick up MT-4" from any repo.
 
 1. Install `mt` and log in, as above.
 2. Link the skill into your personal Claude Code skills:
 
    ```sh
-   ln -s "$PWD/skills/mintask-tickets" ~/.claude/skills/mintask-tickets
+   ln -s "$PWD/skills/mintask-setup" ~/.claude/skills/mintask-setup
    ```
 
 3. In each repo you track in mintask, add a line like `mintask project: MT` to its `CLAUDE.md` or `AGENTS.md`, so the agent knows which project to use.
@@ -292,7 +292,7 @@ The Mac app uses email and password instead, and the same account works everywhe
 
 Create an API key in the app and give it to the agent.
 The agent uses `mt` or the HTTP API to list tickets, create them, move them and add notes.
-For Claude Code, install the [`mintask-tickets`](skills/mintask-tickets/SKILL.md) skill so it knows the commands and the workflow.
+For Claude Code, install the [`mintask-setup`](skills/mintask-setup/SKILL.md) skill so it knows the commands and the workflow.
 Each key can be revoked at any time.
 
 </details>

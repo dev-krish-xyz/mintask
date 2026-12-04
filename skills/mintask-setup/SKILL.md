@@ -1,7 +1,7 @@
 ---
-name: mintask-tickets
-description: Track and update work in mintask tickets with the `mt` CLI. Use when the user mentions mintask, tickets, the board, a ticket id like MT-12 or CB:M0-2, or asks to find, pick up, create, move, note, link a PR to, plan or import tickets, or when a project's CLAUDE.md or AGENTS.md says work is tracked in mintask.
-allowed-tools: Bash(mt projects:*), Bash(mt list:*), Bash(mt show:*), Bash(mt board:*), Bash(mt add:*), Bash(mt move:*), Bash(mt edit:*), Bash(mt link:*), Bash(mt note:*), Bash(mt help:*), Bash(mt --help), Bash(mt --version)
+name: mintask-setup
+description: Set up and track work in mintask tickets with the `mt` CLI. Use when the user mentions mintask, tickets, the board, a ticket id like MT-12 or CB:M0-2, asks to set up mintask or ticket tracking for a repo, or asks to find, pick up, create, move, note, link a PR to, plan or import tickets, or when a project's CLAUDE.md, AGENTS.md or GEMINI.md says work is tracked in mintask.
+allowed-tools: Bash(grep:*), Bash(mt projects:*), Bash(mt list:*), Bash(mt show:*), Bash(mt board:*), Bash(mt add:*), Bash(mt move:*), Bash(mt edit:*), Bash(mt link:*), Bash(mt note:*), Bash(mt help:*), Bash(mt --help), Bash(mt --version)
 ---
 
 # mintask tickets
@@ -36,10 +36,12 @@ The default server is `https://mintask.vercel.app`.
 Every ticket belongs to a project with a short permanent key, like `MT` or `CB`.
 Pick the project in this order:
 
-1. A line in the repo's `CLAUDE.md` or `AGENTS.md`, such as `mintask project: MT`.
+1. A line in the repo's instruction file (`CLAUDE.md`, `AGENTS.md` or `GEMINI.md`), such as `mintask project: MT`.
 2. A project key the user names, or the prefix of a ticket id they mention.
 3. `mt projects`: if there is exactly one project, use it.
-4. Otherwise ask the user which project, and suggest they add the line from step 1 to the repo.
+4. Otherwise ask the user which project.
+
+If the repo has no `mintask project:` line yet, offer to add one with section 8.
 
 Pass `--project KEY` on `list` and `board` so you never act on another project's tickets.
 
@@ -177,3 +179,89 @@ If you find a separate problem while working, file it instead of fixing it silen
 | `mt: cannot reach <url>` | See section 1. Do not retry in a loop. |
 
 For anything not covered here, run `mt help <command>`.
+
+## 8. Connect the agent's instruction files
+
+Agents read an instruction file at the start of every session.
+Adding the tracking rules there is what makes every later session keep the board updated without being asked.
+Offer this whenever the user sets up mintask for a repo, after `make-tickets` publishes a plan, or when a repo has no `mintask project:` line yet.
+Always ask first, and never write to these files without a yes.
+
+### 8a. Find the files in use
+
+| Level | Claude Code | Codex and most other agents | Gemini CLI |
+| --- | --- | --- | --- |
+| Project (repo root) | `CLAUDE.md` | `AGENTS.md` | `GEMINI.md` |
+| Global (all repos) | `~/.claude/CLAUDE.md` | `~/.codex/AGENTS.md` | `~/.gemini/GEMINI.md` |
+
+- Use only files that already exist, plus the one your own agent reads.
+  Do not create files for agents the user does not use.
+- If a file only imports another one (for example `CLAUDE.md` containing `@AGENTS.md`), write to the imported file, so every agent that reads it gets the rules.
+- If a block with the `mintask:tracking` marker already exists in a file, update it in place instead of adding a second one.
+- Check for the marker in the file on disk (for example `grep -n "mintask:tracking" AGENTS.md`), not in the copy loaded into your context.
+  Agents can strip HTML comments when they load instruction files, so the loaded copy may hide markers that are really there.
+
+### 8b. Ask where to add it
+
+Ask one question, with the `AskUserQuestion` tool when it is available:
+
+- **This repo only (recommended for one repo)**: the full project block below goes in the repo's file.
+- **Global rules plus this repo's key**: the global block goes in the global file once, and the repo's file gets only the short project line.
+  Best when several repos use mintask, because the rules live in one place.
+- **Skip**.
+
+Never put a project key in a global file, because every repo would then report into that one project.
+
+### 8c. The blocks
+
+Replace `KEY` with the project key.
+Show the user the exact text and the file path before writing.
+Change nothing else in the file.
+
+**Project block** (repo file, for "This repo only"):
+
+```markdown
+<!-- mintask:tracking -->
+## Ticket tracking
+
+This repo tracks work in mintask project KEY (mintask project: KEY).
+Keep the board updated while you work, using the mintask-setup skill if you have it, or the `mt` CLI with `--json` otherwise.
+- When you start a ticket, move it to in_progress with a short note on your plan.
+- Add a short note at real milestones only, like a decision, a blocker or a finished part.
+- When the work is ready for the user to check, move it to in_review with a note on what changed and how it was tested.
+- Move a ticket to done only after the user approves it.
+- Move work that gets put off to backlog with a note saying why.
+- Add new work you find as a new ticket, and tell the user its id.
+- If you stop mid-way, leave a note on where things stand and what comes next.
+<!-- /mintask:tracking -->
+```
+
+**Global block** (global file, for "Global rules plus this repo's key"):
+
+```markdown
+<!-- mintask:tracking -->
+## Ticket tracking (mintask)
+
+When a repo's instruction file has a `mintask project: KEY` line, track work in that mintask project.
+Keep the board updated while you work, using the mintask-setup skill if you have it, or the `mt` CLI with `--json` otherwise.
+- When you start a ticket, move it to in_progress with a short note on your plan.
+- Add a short note at real milestones only, like a decision, a blocker or a finished part.
+- When the work is ready for the user to check, move it to in_review with a note on what changed and how it was tested.
+- Move a ticket to done only after the user approves it.
+- Move work that gets put off to backlog with a note saying why.
+- Add new work you find as a new ticket, and tell the user its id.
+- If you stop mid-way, leave a note on where things stand and what comes next.
+Repos without that line are not tracked in mintask.
+<!-- /mintask:tracking -->
+```
+
+**Project line** (repo file, with the global block):
+
+```markdown
+mintask project: KEY
+```
+
+### 8d. Confirm
+
+After writing, tell the user which files changed.
+Instructions are guidance, not a guarantee: in a long task an agent can still forget, so a quick look at the board after big pieces of work is still worthwhile.
