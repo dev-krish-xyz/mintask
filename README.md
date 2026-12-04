@@ -45,7 +45,7 @@ Run your own copy on Vercel and Neon in a few minutes, with all your data and lo
 - **History at a glance**: a six-week heatmap, streaks, and unfinished tasks you can carry over to today.
 - **Ideas**: quick notes with `⌘I`, with labels, kept apart from your tasks.
 - **Tickets board**: projects with Board, List and Table views, priorities, due dates, milestones, filters and search.
-- **Built for agents**: the `mt` command-line tool and a small HTTP API, with API keys you manage in the app.
+- **Built for agents**: the `mt` command-line tool, a small HTTP API and a Claude Code skill, with API keys you manage in the app.
 - **Your own login**: email and password with optional Google, stored in your own Postgres. Sign-ups can be closed.
 - **Everywhere**: light and dark themes, a phone layout, a macOS app and an iPhone home-screen app.
 
@@ -212,6 +212,23 @@ Behind your own reverse proxy, make the proxy overwrite the `X-Forwarded-For` he
 
 Create an API key from the menu in the Tickets page header, then run `mt login --url <your server>`.
 
+### Claude Code skill
+
+The [`mintask-tickets`](skills/mintask-tickets/SKILL.md) skill teaches Claude Code how to use `mt`: checking the connection, finding the right project, picking up work, moving tickets, leaving notes, linking pull requests and planning with imports.
+With it installed, you can ask "what's open in mintask?" or "pick up MT-4" from any repo.
+
+1. Install `mt` and log in, as above.
+2. Link the skill into your personal Claude Code skills:
+
+   ```sh
+   ln -s "$PWD/skills/mintask-tickets" ~/.claude/skills/mintask-tickets
+   ```
+
+3. In each repo you track in mintask, add a line like `mintask project: MT` to its `CLAUDE.md` or `AGENTS.md`, so the agent knows which project to use.
+
+The skill lets Claude read and update tickets without asking each time.
+Deleting tickets or projects and importing plans still ask you first.
+
 ### macOS app (Tauri)
 
 The Mac app is a thin window around a running mintask server.
@@ -275,6 +292,7 @@ The Mac app uses email and password instead, and the same account works everywhe
 
 Create an API key in the app and give it to the agent.
 The agent uses `mt` or the HTTP API to list tickets, create them, move them and add notes.
+For Claude Code, install the [`mintask-tickets`](skills/mintask-tickets/SKILL.md) skill so it knows the commands and the workflow.
 Each key can be revoked at any time.
 
 </details>
