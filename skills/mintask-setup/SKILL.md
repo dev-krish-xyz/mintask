@@ -141,23 +141,42 @@ Never run `mt project add`, `mt project rename` or `mt project delete` unless th
 
 ## 5. How to work a ticket
 
-Follow this loop so the user can follow your progress from the board.
+The user watches the board to follow your work, so keep it in step with what you are doing.
+Update it at the moment each thing happens, not in a batch at the end.
 
-1. **Find work.** `mt list --project MT --mine-open --json`, or the ticket the user named.
-   Prefer `todo` over `backlog`, and higher priority and earlier due dates first.
-   Skip tickets already `in_progress` unless the user pointed you at one.
+### 5a. Before you start
+
+1. **Find the ticket.** Use the ticket the user named.
+   If the user asked for work without naming a ticket, search for it with `mt list --project MT --q "<words>"`.
+   If there is no matching ticket, create one with `mt add ... --status todo` and tell the user its id.
+   If the user asked you to pick work, use `mt list --project MT --mine-open --json`, preferring `todo` over `backlog`, then higher priority, then earlier due dates.
+   Skip tickets already `in_progress` unless the user pointed you at one, because someone else is probably on them.
 2. **Read it.** `mt show MT-12`. Read the body, the parent, the children and every note before you start.
    If the ticket has a `brief` path, read that file in the repo too.
-3. **Claim it.** `mt move MT-12 in_progress`, then a note saying what you plan to do.
-4. **Work.** Add a note at real milestones only, like a decision, a blocker, or a finished part.
-   Do not flood the ticket with notes.
-5. **Hand off.** When a pull request exists, `mt link MT-12 --pr <url>`.
-   Then `mt move MT-12 in_review` and add a note on what changed, how it was tested, and anything left.
-6. **Done.** Move to `done` only when the user says so or the pull request is merged.
-7. **Stop cleanly.** If you stop before finishing, leave a note on where things stand and what comes next, and leave the status as it is.
 
-If you find a separate problem while working, file it instead of fixing it silently:
-`mt add "<short title>" --project MT --kind bug --body "<what, where, how to reproduce>"`, then mention its id to the user.
+### 5b. Board updates
+
+| Moment | Status | Note | Commands |
+| --- | --- | --- | --- |
+| You start a ticket | `in_progress` | Your plan, in one or two sentences | `mt move MT-12 in_progress`, then `mt note MT-12 "Started. Plan: ..."` |
+| Real progress: a decision, a blocker, or a finished part | unchanged | What happened and why it matters | `mt note MT-12 "..."` |
+| You are blocked and need the user | unchanged | What blocks you and what you need | `mt note MT-12 "Blocked: ..."`, then ask the user |
+| Work is ready for the user to check | `in_review` | What changed, how it was tested, and anything left | `mt link MT-12 --pr <url>` if there is a pull request, then `mt move MT-12 in_review` and `mt note` |
+| The user approves | `done` | Optional, only if there is something worth recording | `mt move MT-12 done` |
+| The user asks for changes | `in_progress` | The changes asked for | `mt move MT-12 in_progress`, then `mt note` |
+| Part or all of the work gets put off | `backlog` for put-off work | Why it was put off | Whole ticket: `mt move MT-12 backlog` and `mt note`. Only part: `mt add` a new `backlog` ticket for that part with the same milestone and parent, and note its id on the original |
+| You find new work outside this ticket | New ticket | What, where, and how to reproduce | `mt add "<title>" --project MT --status backlog --body "..."` (add `--kind bug` for a bug, use `--status todo` if the current work needs it), then tell the user its id |
+| You stop before finishing | unchanged | Where things stand and what comes next | `mt note MT-12 "Stopping: ..."` |
+
+### 5c. Rules
+
+- **Done needs the user.** Move a ticket to `done` only after the user approves it in the conversation, or tells you its pull request is merged.
+  Finishing the code, passing tests or opening a pull request is not approval: stop at `in_review`.
+- **Notes are for real events.** Do not add a note for every command or file you touch.
+  Three to six notes on a normal ticket is plenty.
+- **Don't fix outside work silently.** File it as its own ticket, so the board shows it.
+- **One ticket at a time.** Have at most one ticket `in_progress` at once, unless the user asked for parallel work.
+- **Check that updates land.** If an `mt` command fails, fix the cause (section 7) and retry once, then tell the user the board is out of date.
 
 ## 6. Writing good tickets and notes
 
