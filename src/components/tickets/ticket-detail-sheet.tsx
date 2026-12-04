@@ -257,7 +257,7 @@ export function TicketDetailSheet({
   )
 
   const scrollClass = cn(
-    "no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain pt-5 pb-6 outline-none",
+    "no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain pb-6 outline-none",
     isPhone ? "px-4" : "px-6"
   )
 
@@ -346,7 +346,7 @@ export function TicketDetailSheet({
 
 function DetailSkeleton() {
   return (
-    <div aria-hidden="true">
+    <div aria-hidden="true" className="pt-5">
       <div className={cn(skeletonClass, "h-3 w-16")} />
       <div className={cn(skeletonClass, "mt-3 h-6 w-3/4")} />
       <div className="mt-5 grid grid-cols-[88px_minmax(0,1fr)] gap-x-3 gap-y-1">
@@ -633,8 +633,10 @@ function TicketDetailBody({
     <>
       <div
         className={cn(
-          "flex min-h-7 items-center gap-1.5 text-[12px] text-muted-foreground",
-          isPhone ? "pr-8" : "pr-6"
+          // Pinned with the sheet's background so content scrolls under it,
+          // never under the close button that sits on this row.
+          "sticky top-0 z-10 -mb-2 flex min-h-14 items-center gap-1.5 bg-popover pt-3 pb-4 pr-12 text-[12px] text-muted-foreground",
+          isPhone ? "-mx-4 pl-4" : "-mx-6 pl-6"
         )}
       >
         <KindIcon kind={ticket.kind} />
