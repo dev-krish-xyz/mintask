@@ -283,4 +283,28 @@ mintask project: KEY
 ### 8d. Confirm
 
 After writing, tell the user which files changed.
-Instructions are guidance, not a guarantee: in a long task an agent can still forget, so a quick look at the board after big pieces of work is still worthwhile.
+Instructions are guidance, not a guarantee: in a long task an agent can still forget.
+For Claude Code, section 9 adds a reminder that catches that.
+
+## 9. Turn on the board reminder (Claude Code)
+
+This skill ships a Claude Code Stop hook, `hooks/mintask-reminder.mjs`, next to this file.
+When a turn changed files in a repo with a `mintask project:` line but ran no `mt` command that updates a ticket, it stops the agent once and asks it to update the board first.
+It never fires twice in a row, never fires in repos without that line, and lets the agent finish if anything goes wrong.
+It only sees file edits made with Claude Code's edit tools, not files changed by shell commands.
+
+Offer it after section 8, when the user set up tracking for Claude Code.
+Ask first, because it changes the user's global Claude Code settings.
+
+1. Check whether it is already installed: `grep -n "mintask-reminder" ~/.claude/settings.json`.
+   If it is, say so and stop.
+2. Find where this skill lives, for example `~/.claude/skills/mintask-setup`, and confirm `hooks/mintask-reminder.mjs` exists there.
+3. Add this entry to the `hooks.Stop` array in `~/.claude/settings.json`, creating the array if needed and keeping every other setting and hook as it is:
+
+   ```json
+   { "hooks": [ { "type": "command", "command": "node \"$HOME/.claude/skills/mintask-setup/hooks/mintask-reminder.mjs\"" } ] }
+   ```
+
+   Use the real skill path if it is not under `~/.claude/skills`.
+   Edit the file as JSON (parse, add, write back) and check it still parses afterwards.
+4. Tell the user it applies to new sessions, and that `MINTASK_REMINDER=off` in the environment turns it off.
