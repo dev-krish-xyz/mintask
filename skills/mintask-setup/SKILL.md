@@ -206,7 +206,14 @@ Adding the tracking rules there is what makes every later session keep the board
 Offer this whenever the user sets up mintask for a repo, after `make-tickets` publishes a plan, or when a repo has no `mintask project:` line yet.
 Always ask first, and never write to these files without a yes.
 
-### 8a. Find the files in use
+### 8a. Pick the project for this repo
+
+When setting up a repo, always ask which project it should use, even if only one project exists, because a new repo usually wants its own.
+Offer each existing project from `mt projects`, plus **New project** with a suggested key and name taken from the repo's folder name (for example `WEB` and "Website" for a `website` folder).
+Create a new project with `mt project add KEY "Name"` only after the user confirms both, because the key can never change.
+Skip this question only when the user already named the project.
+
+### 8b. Find the files in use
 
 | Level | Claude Code | Codex and most other agents | Gemini CLI |
 | --- | --- | --- | --- |
@@ -220,7 +227,7 @@ Always ask first, and never write to these files without a yes.
 - Check for the marker in the file on disk (for example `grep -n "mintask:tracking" AGENTS.md`), not in the copy loaded into your context.
   Agents can strip HTML comments when they load instruction files, so the loaded copy may hide markers that are really there.
 
-### 8b. Ask where to add it
+### 8c. Ask where to add it
 
 Ask one question, with the `AskUserQuestion` tool when it is available:
 
@@ -231,7 +238,7 @@ Ask one question, with the `AskUserQuestion` tool when it is available:
 
 Never put a project key in a global file, because every repo would then report into that one project.
 
-### 8c. The blocks
+### 8d. The blocks
 
 Replace `KEY` with the project key.
 Show the user the exact text and the file path before writing.
@@ -280,7 +287,7 @@ Repos without that line are not tracked in mintask.
 mintask project: KEY
 ```
 
-### 8d. Confirm
+### 8e. Confirm
 
 After writing, tell the user which files changed.
 Instructions are guidance, not a guarantee: in a long task an agent can still forget.
@@ -294,10 +301,12 @@ It never fires twice in a row, never fires in repos without that line, and lets 
 It only sees file edits made with Claude Code's edit tools, not files changed by shell commands.
 
 Offer it after section 8, when the user set up tracking for Claude Code.
-Ask first, because it changes the user's global Claude Code settings.
+Before you mention the reminder at all, run `grep -n "mintask-reminder" ~/.claude/settings.json`.
+Never say whether it is installed without running that check in this session.
+If it is installed, just tell the user it is already on, and do not offer it again.
+Otherwise ask first, because it changes the user's global Claude Code settings.
 
-1. Check whether it is already installed: `grep -n "mintask-reminder" ~/.claude/settings.json`.
-   If it is, say so and stop.
+1. Confirm again right before editing that it is not installed.
 2. Find where this skill lives, for example `~/.claude/skills/mintask-setup`, and confirm `hooks/mintask-reminder.mjs` exists there.
 3. Add this entry to the `hooks.Stop` array in `~/.claude/settings.json`, creating the array if needed and keeping every other setting and hook as it is:
 

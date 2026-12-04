@@ -70,9 +70,12 @@ export function toolCallsThisTurn(transcriptText) {
   return calls
 }
 
-function isInside(file, root) {
+// True for files in the repo that count as work. Edits to the instruction
+// files themselves (for example during setup) are not work on a ticket.
+function isWorkFile(file, root) {
   const relative = path.relative(root, path.resolve(root, file))
-  return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative)
+  if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) return false
+  return !INSTRUCTION_FILES.includes(relative)
 }
 
 export function decide(input, transcriptText) {
@@ -82,7 +85,7 @@ export function decide(input, transcriptText) {
   const calls = toolCallsThisTurn(transcriptText)
   const edited = calls.some((call) => {
     const file = call.input.file_path ?? call.input.notebook_path
-    return EDIT_TOOLS.has(call.name) && typeof file === "string" && isInside(file, project.root)
+    return EDIT_TOOLS.has(call.name) && typeof file === "string" && isWorkFile(file, project.root)
   })
   if (!edited) return null
   const updated = calls.some((call) => call.name === "Bash" && MT_UPDATE.test(String(call.input.command ?? "")))

@@ -45,7 +45,7 @@ Run your own copy on Vercel and Neon in a few minutes, with all your data and lo
 - **History at a glance**: a six-week heatmap, streaks, and unfinished tasks you can carry over to today.
 - **Ideas**: quick notes with `⌘I`, with labels, kept apart from your tasks.
 - **Tickets board**: projects with Board, List and Table views, priorities, due dates, milestones, filters and search.
-- **Built for agents**: the `mt` command-line tool, a small HTTP API and a Claude Code skill, with API keys you manage in the app.
+- **Built for agents**: the `mt` command-line tool, a small HTTP API and Claude Code skills that turn plans into tickets and keep them updated, with API keys you manage in the app.
 - **Your own login**: email and password with optional Google, stored in your own Postgres. Sign-ups can be closed.
 - **Everywhere**: light and dark themes, a phone layout, a macOS app and an iPhone home-screen app.
 
@@ -212,22 +212,47 @@ Behind your own reverse proxy, make the proxy overwrite the `X-Forwarded-For` he
 
 Create an API key from the menu in the Tickets page header, then run `mt login --url <your server>`.
 
-### Claude Code skill
+### AI agent workflow
 
-The [`mintask-setup`](skills/mintask-setup/SKILL.md) skill teaches Claude Code how to use `mt`: checking the connection, finding the right project, picking up work, moving tickets, leaving notes, linking pull requests and planning with imports.
-With it installed, you can ask "what's open in mintask?" or "pick up MT-4" from any repo.
+Two Claude Code skills turn mintask into a live board for your coding agents.
+You plan, the agent turns the plan into tickets, and then keeps them moving as it works.
 
-1. Install `mt` and log in, as above.
-2. Link the skill into your personal Claude Code skills:
+- [`mintask-setup`](skills/mintask-setup/SKILL.md) connects an agent to mintask and keeps the board updated: it moves a ticket to in progress when work starts, to in review with a summary when it is ready for you, and to done only after you approve.
+  It also moves put-off work to backlog and files new work it finds as tickets.
+- [`make-tickets`](skills/make-tickets/SKILL.md) turns a plan into tickets: one milestone with small end-to-end tasks under it, each with clear "done when" checks.
+  It asks for a deadline and shows you a preview before anything is created.
+  It builds on Matt Pocock's [`to-tickets`](https://github.com/mattpocock/skills) skill (MIT licence, credited in [`LICENSE-to-tickets`](skills/make-tickets/LICENSE-to-tickets)).
 
-   ```sh
-   ln -s "$PWD/skills/mintask-setup" ~/.claude/skills/mintask-setup
-   ```
+**Set up once.**
+From the mintask repo, install `mt`, log in with an API key from the Tickets page header menu, and link both skills:
 
-3. In each repo you track in mintask, add a line like `mintask project: MT` to its `CLAUDE.md` or `AGENTS.md`, so the agent knows which project to use.
+```sh
+npm link
+mt login --url <your server>
+mkdir -p ~/.claude/skills
+ln -s "$PWD/skills/mintask-setup" ~/.claude/skills/mintask-setup
+ln -s "$PWD/skills/make-tickets" ~/.claude/skills/make-tickets
+```
 
-The skill lets Claude read and update tickets without asking each time.
-Deleting tickets or projects and importing plans still ask you first.
+**Set up each repo.**
+Open Claude Code in the repo you want to track and run `/mintask-setup`.
+It checks the connection, picks or creates a project, and offers to add the tracking rules with a line like `mintask project: WEB` to the repo's `CLAUDE.md`, `AGENTS.md` or `GEMINI.md`.
+That line is what makes a repo tracked: every later session there keeps the board updated without being asked.
+Repos without it are never touched.
+
+**Turn on the reminder (optional).**
+`/mintask-setup` also offers to install a small Claude Code hook.
+When an agent changed files in a tracked repo and is about to finish without updating any ticket, the hook stops it once and asks it to update the board.
+It never fires twice in a row, and `MINTASK_REMINDER=off` turns it off.
+
+**Use it.**
+
+- `/make-tickets plans/search.md` turns a plan file into a milestone on your board.
+- "Work on WEB-4" or "pick up the next ticket" starts work, and you can watch the ticket move.
+- "Approved" moves a ticket in review to done.
+
+The skills let Claude read and update tickets without asking each time.
+Deleting tickets or projects, importing plans and changing your settings still ask you first.
 
 ### macOS app (Tauri)
 
@@ -292,7 +317,7 @@ The Mac app uses email and password instead, and the same account works everywhe
 
 Create an API key in the app and give it to the agent.
 The agent uses `mt` or the HTTP API to list tickets, create them, move them and add notes.
-For Claude Code, install the [`mintask-setup`](skills/mintask-setup/SKILL.md) skill so it knows the commands and the workflow.
+For Claude Code, install the two skills from [AI agent workflow](#ai-agent-workflow), so it turns plans into tickets and keeps them updated as it works.
 Each key can be revoked at any time.
 
 </details>
