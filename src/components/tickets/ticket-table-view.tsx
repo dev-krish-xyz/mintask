@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react"
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react"
 
+import { ModelBadge } from "@/components/tickets/model-badge"
 import {
   DueDateLabel,
   KIND_META,
@@ -43,14 +44,18 @@ const COLUMNS: readonly Column[] = [
   { id: "priority", label: "Priority", sortKey: "priority", className: "w-[112px]" },
   { id: "due", label: "Due date", sortKey: "due", className: "w-[112px]" },
   { id: "milestone", label: "Milestone", sortKey: null, className: "w-[128px]" },
+  { id: "model", label: "Model", sortKey: null, className: "w-[136px]" },
   { id: "progress", label: "Progress", sortKey: "progress", className: "w-[168px]" },
 ]
 
-/** Desktop: Task gets at least 300px next to 660px of fixed columns. */
+/**
+ * Desktop: Task gets at least 300px next to 796px of fixed columns.
+ * Phone: the 240px frozen Task column plus the same 796px.
+ */
 const tableClass = (isPhone: boolean) =>
   cn(
     "w-full table-fixed border-separate border-spacing-0 text-left",
-    isPhone ? "min-w-[900px]" : "min-w-[960px]"
+    isPhone ? "min-w-[1036px]" : "min-w-[1096px]"
   )
 
 const thClass =
@@ -321,6 +326,19 @@ function TableRow({
         )}
       </td>
       <td className={tdClass}>
+        {ticket.model ? (
+          <ModelBadge
+            model={ticket.model}
+            className="flex max-w-full"
+            logoClassName="size-3.5"
+            textClassName="text-3 text-muted-foreground"
+            srLabel={false}
+          />
+        ) : (
+          <EmptyCell label="No model" />
+        )}
+      </td>
+      <td className={tdClass}>
         {progress ? (
           <ProgressBar done={progress.done} total={progress.total} />
         ) : (
@@ -368,6 +386,7 @@ const SKELETON_BARS: Record<string, string> = {
   priority: "w-14",
   due: "w-14",
   milestone: "w-16",
+  model: "w-16",
   progress: "w-28",
 }
 

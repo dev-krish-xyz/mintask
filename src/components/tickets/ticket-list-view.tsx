@@ -2,6 +2,7 @@
 
 import { CirclePlus, ListTree, MessageSquare } from "lucide-react"
 
+import { ModelBadge } from "@/components/tickets/model-badge"
 import {
   DueDateLabel,
   KIND_META,
@@ -250,6 +251,16 @@ function DesktopRow({ ticket, highlighted, onOpen }: RowProps) {
       </span>
 
       <span className="flex items-center gap-4">
+        {/* Hidden below 1100px so the title keeps its room on narrow screens. */}
+        <span className="hidden w-[112px] min-w-0 min-[1100px]:flex">
+          {ticket.model ? (
+            <ModelBadge
+              model={ticket.model}
+              logoClassName="size-3.5"
+              textClassName="text-2 text-muted-foreground"
+            />
+          ) : null}
+        </span>
         <span className="flex w-[96px] min-w-0">
           {showMilestone ? (
             <span className="max-w-full truncate rounded-full bg-foreground/[0.06] px-1.5 py-0.5 text-1 font-medium text-muted-foreground">
@@ -293,7 +304,7 @@ function DesktopRow({ ticket, highlighted, onOpen }: RowProps) {
   )
 }
 
-/** Phone: title on line one, key and due date on line two, priority dot. */
+/** Phone: title on line one, key, due date and model on line two, priority dot. */
 function PhoneRow({ ticket, highlighted, onOpen }: RowProps) {
   return (
     <button
@@ -317,6 +328,13 @@ function PhoneRow({ ticket, highlighted, onOpen }: RowProps) {
             status={ticket.status}
             className="whitespace-nowrap"
           />
+          {ticket.model ? (
+            <ModelBadge
+              model={ticket.model}
+              logoClassName="size-3"
+              textClassName="text-1 text-muted-foreground"
+            />
+          ) : null}
         </span>
       </span>
       {ticket.priority ? (
