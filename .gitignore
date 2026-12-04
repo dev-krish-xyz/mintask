@@ -52,3 +52,7 @@ next-env.d.ts
 /reports/
 /research_notes/
 /.commandcode/
+
+# AI coding tool instructions (Next.js writes AGENTS.md during next dev); kept local
+/AGENTS.md
+/CLAUDE.md
