@@ -4,7 +4,7 @@ import { Resend } from "resend"
 
 import { firstName } from "@/lib/auth/helpers"
 
-// The three login emails from docs/design/auth-ui-spec.md section 12.
+// The three login emails: verify, already registered, and reset.
 // Sent with Resend when RESEND_API_KEY and EMAIL_FROM are set. Without them,
 // local development prints the subject, recipient and link to the server
 // console. Anywhere else, email is off: no verification, no password reset

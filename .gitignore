@@ -47,5 +47,8 @@ skills-lock.json
 *.tsbuildinfo
 next-env.d.ts
 
-# Internal working notes (handoffs, plans); kept local, not published
+# Internal working notes, research and tool folders; kept local, not published
 /notes/
+/reports/
+/research_notes/
+/.commandcode/
