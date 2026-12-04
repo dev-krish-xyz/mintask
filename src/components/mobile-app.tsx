@@ -2,7 +2,6 @@
 
 import { useMemo, useState } from "react"
 import Link from "next/link"
-import { UserButton } from "@clerk/nextjs"
 import {
   Ellipsis,
   Import,
@@ -14,6 +13,7 @@ import {
   Trash2,
 } from "lucide-react"
 
+import { UserMenu } from "@/components/auth/user-menu"
 import { DayProgressCard } from "@/components/day-progress"
 import { EditableTitle } from "@/components/editable-title"
 import { IdeasList } from "@/components/ideas-list"
@@ -145,13 +145,9 @@ export function MobileApp({
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
       <header className="flex shrink-0 items-center gap-2.5 px-4 pt-3 pb-2">
-        <UserButton
-          appearance={{
-            elements: {
-              rootBox: "size-8",
-              avatarBox: "size-8 rounded-full",
-            },
-          }}
+        <UserMenu
+          align="start"
+          className="relative after:absolute after:-inset-1.5 after:content-['']"
         />
         <p className="min-w-0 flex-1 text-[17px] font-semibold tracking-[-0.03em] text-foreground">
           mintask

@@ -56,8 +56,38 @@ Plan: `docs/auth-migration-plan.md` (approved by Krish 2026-12-03, including new
 - Unrelated bug seen by the designer, not yet reproduced: in light mode at 1280px the day view progress card text ("Overall progress") is almost invisible (white text in a `mix-blend-difference` wrapper).
   Reproduce and fix during Phase 4.
 
+## Phase 2 and 3 progress (2026-12-03, second session)
+
+- Krish chose to build before Phase 0 inputs and approved `bcryptjs`.
+  Google stays off until `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` exist; without Resend, emails print to the dev server console (local only, never on Vercel).
+- Built: `src/lib/auth/**` (lazy `getAuth()`, session helpers, emails, helpers), `src/app/api/auth/[...all]`, `src/proxy.ts` cookie check, actions and pages on `requireUserId`/`requirePageUserId`, five pages in `src/app/(auth)/`, `src/components/auth/**`, user menu in sidebar and phone header, Clerk packages and pages removed, `.env.example` updated.
+- Import script: `scripts/import-clerk-users.mjs` (dry run by default; `--apply` needs `--confirm-host=<db host>`).
+- Reviews: code review SHIP WITH FIXES, security PASS WITH FIXES; two fix rounds done, all findings fixed (lazy auth for builds, email send after response, unverified squatter replaced by one conditional delete, server actions skip the cookie cache, hashed reset tokens, reset token kept per tab after URL cleanup, `BETTER_AUTH_URL` required outside local dev).
+- Pre-account-takeover via Google linking is blocked (`requireLocalEmailVerified: true`, pinned).
+- Accepted: an attacker can cancel someone's pending unverified sign-up (only the owner can verify); sign-up with a known email answers slightly faster (library behavior); no per-email cap on resend.
+- Checks: tsc and eslint clean; auth and import unit tests 29/29; conditional delete checked live on `auth-dev`.
+  `next build` passes with no env at all (checked in an isolated copy, so the shared `.next` was not touched).
+  Not run: full API/CLI suites, any browser test.
+- Another session (`mintask-55`) is redesigning the tickets board in this folder and owns `src/components/tickets/**`, `src/lib/tickets/**`, `src/hooks/use-tickets.ts`, `tests/**`, `bin/mt.mjs`, the tickets block of `src/db/schema.ts`.
+  It added a dev-only sign-in skip (`src/lib/auth/dev-bypass.ts`, `DEV_AUTH_USER_ID` in `.env.development.local`), said to be approved by Krish (unconfirmed); it runs only under `next dev` off Vercel.
+  It runs the dev server on 3001; port 3100 is taken by another project, so ours moves to 3300 (pending Krish).
+
+## Browser testing (2026-12-04)
+
+- Krish approved swapping the dev server; tests ran on our own server on port 3300 with the sign-in skip off (secret passed in the process env, never written), then 3001 was handed back to `mintask-55`.
+- All login flows pass in a real browser: signed-out redirects, sign up and verify link, sign in and out (Back shows no data), wrong password, unsafe `?redirect=` blocked, unverified account replaced on re-sign-up, unverified sign-in sends a new link, forgot and reset password including a reload after the token leaves the URL, used and missing reset links, `/verify-email?error=`, revoked session cannot save.
+- `mt` CLI tests 18/18 against the new login; full suite earlier: build, tsc, lint, 265 unit and API tests.
+- Five auth screens match the spec at 1280 and 375, light and dark (sizes, copy, focus order, validation, contrast).
+- Fixed during testing: the day view "Overall progress" text was invisible in light mode (blend had no backdrop; `day-progress.tsx`), a signed-out save failed silently (now redirects to `/sign-in`; `store.ts`), focus rings were about 2:1 app-wide (`--ring` token in `globals.css`, now 3.15:1 light and 3.33:1 dark).
+- Not tested: Google (no keys), real email delivery (no Resend), Mac app user agent, iPhone home-screen app, 200% zoom, offline and 429 banners.
+- Accepted: footer text links on phone are 17 to 20px tall (spec allows it).
+- Board findings (phone Table width, lane fade, phone tap targets, Return/⌘Return in the dialog, possible NULL `ref`) were sent to `mintask-55`, which owns that code.
+
 ## Next step
 
-1. Done 2026-12-03: Krish approved the schema and the design spec, with the section 17 defaults.
-2. Krish provides Phase 0 inputs: Clerk production user export (saved outside the repo), Google OAuth client, Resend install and sending domain.
-3. Then Phase 2 of `docs/auth-migration-plan.md`.
+1. Krish decides on committing the auth work (all uncommitted; `src/app/layout.tsx` also holds the white theme color, `src/app/globals.css` the focus ring token).
+2. Before Phase 4, add a permanent `BETTER_AUTH_SECRET` and `BETTER_AUTH_URL` to `.env.development.local`.
+3. Phase 0 inputs (Clerk export, Google client, Resend domain), then Phase 4 on `auth-dev`: run the import (dry run, then `--apply --confirm-host=...`), sign in as Krish with password and Google, test Google on web and iPhone.
+4. Phase 5 production switch, each step with Krish's OK.
+5. Phase 5 warning: the board redesign (commit 2f0dcc2) reads `tickets.priority` and `tickets.due_date`, which exist only on `auth-dev`.
+   The production schema push (Phase 5 step 1) adds them with the auth tables; it must run before any deploy of this branch, or the Tickets page breaks for everyone.

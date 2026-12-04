@@ -1,8 +1,8 @@
 "use server"
 
-import { auth } from "@clerk/nextjs/server"
 import { z } from "zod"
 
+import { requireUserId, UnauthorizedError } from "@/lib/auth/session"
 import { isTicketError, safeErrorSummary } from "@/lib/tickets/server/errors"
 import {
   createApiKey,
@@ -39,7 +39,7 @@ import {
 
 /*
  * Thin server actions over the tickets data layer for the board UI.
- * Every action authenticates with Clerk, validates its input with the shared
+ * Every action checks the signed-in session, validates its input with the shared
  * Zod schemas and returns a result union instead of throwing, so the client
  * can show the spec's copy. Unexpected errors become a generic `internal`.
  */
@@ -59,14 +59,6 @@ const moveSchema = z.object({
   orderedIds: z.array(idSchema).min(1).max(5_000),
 })
 
-class Unauthorized extends Error {}
-
-async function requireUserId() {
-  const { userId } = await auth()
-  if (!userId) throw new Unauthorized()
-  return userId
-}
-
 function fail<T>(code: ApiErrorCode, message: string): TicketActionResult<T> {
   return { ok: false, error: { code, message } }
 }
@@ -84,7 +76,7 @@ async function run<T>(
     const userId = await requireUserId()
     return { ok: true, data: await body(userId) }
   } catch (error) {
-    if (error instanceof Unauthorized) {
+    if (error instanceof UnauthorizedError) {
       return fail("unauthorized", "Sign in to continue")
     }
     if (error instanceof z.ZodError) {

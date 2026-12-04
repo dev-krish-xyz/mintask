@@ -2,8 +2,7 @@
 
 import type { Workspace } from "@/lib/tasks"
 
-import { UserButton } from "@clerk/nextjs"
-
+import { UserMenu } from "@/components/auth/user-menu"
 import { MonthCalendar } from "@/components/month-calendar"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { WorkspaceList } from "@/components/workspace-list"
@@ -32,7 +31,7 @@ export function WorkspaceSidebar({
         </div>
         <div className="flex items-center gap-1">
           <ThemeToggle />
-          <UserButton />
+          <UserMenu align="end" tooltip />
         </div>
       </div>
 

@@ -66,7 +66,7 @@
   --destructive: oklch(0.577 0.245 27.325);
   --border: oklch(0.2 0 0 / 9%);
   --input: oklch(0.2 0 0 / 12%);
-  --ring: oklch(0.55 0 0);
+  --ring: oklch(0.25 0 0); /* at the usual /50 focus ring: 3.2:1 on white (WCAG 1.4.11) */
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
@@ -101,7 +101,7 @@
   --destructive: oklch(0.704 0.191 22.216);
   --border: oklch(1 0 0 / 9%);
   --input: oklch(1 0 0 / 12%);
-  --ring: oklch(0.62 0 0);
+  --ring: oklch(0.8 0 0); /* at /50: 3.3:1 on the dark card */
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);

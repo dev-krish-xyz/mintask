@@ -22,7 +22,10 @@ export function DayProgressCard({
       <div className="flex items-center gap-4">
         <ProgressRing percent={percent} />
 
-        <div className="relative isolate min-h-[72px] min-w-0 flex-1 overflow-hidden">
+        {/* bg-card inside the isolated group gives the difference blend a real
+            backdrop; without it the white label blends with nothing and stays
+            white on the white light-mode card. */}
+        <div className="relative isolate min-h-[72px] min-w-0 flex-1 overflow-hidden rounded-[10px] bg-card">
           {percent > 0 ? (
             <div
               aria-hidden
@@ -50,7 +53,7 @@ export function DayProgressCard({
             </div>
           ) : null}
 
-          <div className="relative z-10 flex h-full min-h-[72px] flex-col justify-center mix-blend-difference">
+          <div className="relative z-10 flex h-full min-h-[72px] flex-col justify-center px-3 mix-blend-difference">
             <p className="text-[11px] font-medium tracking-[0.04em] text-white uppercase">
               {label}
             </p>
