@@ -153,7 +153,9 @@ export function TaskApp() {
   const isToday = today !== "" && activeDate === today
 
   const ideasPanel = (
-    <div className="sticky top-7 flex max-h-[calc(100dvh-3.5rem)] w-[340px] shrink-0 flex-col">
+    // Ends 18px above the window's bottom edge at rest (74px header band + 18px),
+    // matching the page's top inset; sticks 18px from the top once scrolled.
+    <div className="sticky top-[18px] flex max-h-[calc(100dvh-92px)] w-[340px] shrink-0 flex-col">
       <IdeasPanel
         ideas={ideas}
         onAdd={addIdea}
@@ -240,7 +242,7 @@ export function TaskApp() {
         ) : (
           <main className="min-h-0 flex-1 overflow-y-auto">
             {/* 18px top: the 36px header row then centres on the sidebar's logo row. */}
-            <div className="flex min-h-full flex-col gap-5 px-6 pt-[18px] pb-12 min-[1100px]:px-9">
+            <div className="flex min-h-full flex-col gap-5 px-6 pt-[18px] pb-[18px] min-[1100px]:px-9">
               <HomeHeader
                 workspace={ready ? workspace : null}
                 activeDate={activeDate}

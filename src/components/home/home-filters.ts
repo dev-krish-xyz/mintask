@@ -1,3 +1,4 @@
+import { addDaysToKey, formatShortDate, parseDateKey, toDateKey } from "@/lib/dates"
 import type { IdeaLabel } from "@/lib/idea-labels"
 import { getTaskProgress, type Idea, type Task } from "@/lib/tasks"
 
@@ -75,4 +76,41 @@ export type IdeaFilter = IdeaLabel | "all"
 export function visibleIdeas(ideas: Idea[], filter: IdeaFilter): Idea[] {
   if (filter === "all") return ideas
   return ideas.filter((idea) => idea.label === filter)
+}
+
+export type IdeaDayGroup = { day: string; ideas: Idea[] }
+
+/**
+ * Ideas grouped by the local day they were captured, in the order each day
+ * first appears (the vault is newest first, so the days are too).
+ */
+export function groupIdeasByDay(ideas: Idea[]): IdeaDayGroup[] {
+  const groups = new Map<string, Idea[]>()
+  for (const idea of ideas) {
+    const day = toDateKey(new Date(idea.createdAt))
+    const group = groups.get(day)
+    if (group) group.push(idea)
+    else groups.set(day, [idea])
+  }
+  return Array.from(groups, ([day, items]) => ({ day, ideas: items }))
+}
+
+/**
+ * Heading for a day of ideas: "Today", "Yesterday", "Thu 3 Dec", or with the
+ * year once it is not this year. `today` is `""` before the client clock is
+ * known, which falls back to the plain date.
+ */
+export function ideaDayLabel(day: string, today: string): string {
+  if (today) {
+    if (day === today) return "Today"
+    if (day === addDaysToKey(today, -1)) return "Yesterday"
+    if (day.slice(0, 4) !== today.slice(0, 4)) {
+      return parseDateKey(day).toLocaleDateString(undefined, {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      })
+    }
+  }
+  return formatShortDate(day)
 }

@@ -1,8 +1,9 @@
 "use client"
 
 import { useId, useRef, useState } from "react"
-import { ListFilter } from "lucide-react"
+import { ArrowUp, ListFilter, StickyNote } from "lucide-react"
 
+import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -12,16 +13,20 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { useEnterIds, useFlipList, useSwapIn } from "@/hooks/use-motion"
+import { useToday } from "@/hooks/use-today"
 import { IDEA_LABELS, type IdeaLabel } from "@/lib/idea-labels"
 import { ghostExit } from "@/lib/motion"
 import type { Idea } from "@/lib/tasks"
 import { cn } from "@/lib/utils"
 
 import { IdeaCard, IDEA_LABEL_DOT } from "./idea-card"
-import { visibleIdeas, type IdeaFilter } from "./home-filters"
-import { focusRing } from "./home-styles"
+import { groupIdeasByDay, ideaDayLabel, visibleIdeas, type IdeaFilter } from "./home-filters"
 
 type IdeasPanelProps = {
   ideas: Idea[]
@@ -36,7 +41,16 @@ type IdeasPanelProps = {
   className?: string
 }
 
-/** Ideas panel: quick capture with a type filter, and idea cards. */
+/** Header icon and filter buttons: quiet until hovered, 44px hit area on touch. */
+const headerButton = cn(
+  "relative text-muted-foreground hover:text-foreground",
+  "pointer-coarse:after:absolute pointer-coarse:after:-inset-2"
+)
+
+/**
+ * Ideas panel: one card holding the header (count, type filter, quick note),
+ * the capture field, and the vault as rows grouped by the day they were saved.
+ */
 export function IdeasPanel({
   ideas,
   onAdd,
@@ -50,10 +64,13 @@ export function IdeasPanel({
   const [filter, setFilter] = useState<IdeaFilter>("all")
   const [draft, setDraft] = useState("")
   const headingId = useId()
+  const today = useToday()
   const shown = visibleIdeas(ideas, filter)
+  const groups = groupIdeasByDay(shown)
+  const hasDraft = draft.trim() !== ""
 
   // The list (or its empty state, whichever is mounted) fades on a filter change.
-  const listRef = useRef<HTMLUListElement | null>(null)
+  const listRef = useRef<HTMLDivElement | null>(null)
   const swapRef = useRef<HTMLElement | null>(null)
   useSwapIn(swapRef, filter, { variant: "fade" })
   // A pointer-captured idea drops in from the field above while the others
@@ -64,15 +81,15 @@ export function IdeasPanel({
   )
   useFlipList(listRef, { resetKey: filter })
 
-  // The deleted card fades out as a ghost while the real one leaves at once,
-  // so the cards below glide into the gap at the same time.
+  // The deleted row fades out as a ghost while the real one leaves at once,
+  // so the rows below glide into the gap at the same time.
   function deleteIdea(id: string) {
     ghostExit(listRef.current, id)
     onDelete(id)
   }
 
   function save() {
-    if (!draft.trim()) return
+    if (!hasDraft) return
     // A selected type labels the new idea so it stays in view.
     onAdd(draft, filter === "all" ? null : filter)
     setDraft("")
@@ -82,128 +99,181 @@ export function IdeasPanel({
     <section
       aria-labelledby={headingId}
       className={cn(
-        "flex min-h-0 flex-col gap-3 rounded-[18px] border border-black/[0.05] bg-foreground/[0.02] p-4 dark:border-white/10 dark:bg-foreground/[0.035]",
+        "flex min-h-0 flex-col overflow-hidden rounded-[18px] border border-black/[0.07] bg-card shadow-[0_1px_2px_oklch(0_0_0/0.04),0_6px_20px_oklch(0_0_0/0.035)] dark:border-white/10 dark:shadow-[inset_0_1px_0_oklch(1_0_0/0.07)]",
         className
       )}
     >
-      <div className="flex items-center justify-between px-0.5">
-        <h2 id={headingId} className="text-4 font-bold text-foreground">
+      <div className="flex h-12 shrink-0 items-center gap-2 pr-2.5 pl-4">
+        <h2 id={headingId} className="text-4 font-semibold text-foreground">
           Ideas
         </h2>
-        <button
-          type="button"
-          onClick={onCapture}
-          aria-label="Open quick note"
-          title="Quick note (⌘I)"
-          className={cn(
-            focusRing,
-            "relative rounded-md border border-black/10 bg-card px-1.5 py-0.5 font-mono text-1 text-muted-foreground transition-colors hover:text-foreground dark:border-white/15",
-            // 44px hit area on touch; the key cap stays small.
-            "pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-inset-y-3"
-          )}
-        >
-          <kbd className="font-mono">⌘I</kbd>
-        </button>
+        {ideas.length > 0 ? (
+          <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-foreground/[0.05] px-1.5 text-2 font-medium text-muted-foreground tabular-nums dark:bg-foreground/[0.08]">
+            {filter === "all" ? ideas.length : `${shown.length}/${ideas.length}`}
+          </span>
+        ) : null}
+
+        <div className="ml-auto flex items-center gap-0.5">
+          <DropdownMenu>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size={filter === "all" ? "icon-sm" : "sm"}
+                    aria-label={
+                      filter === "all"
+                        ? "Filter ideas by type"
+                        : `Filter ideas by type, showing ${filter}`
+                    }
+                    className={cn(
+                      headerButton,
+                      filter !== "all" && "gap-1.5 bg-muted px-2 text-2 text-foreground capitalize"
+                    )}
+                  >
+                    {filter === "all" ? (
+                      <ListFilter aria-hidden="true" className="size-[15px]" />
+                    ) : (
+                      <>
+                        <span
+                          aria-hidden="true"
+                          className={cn("size-[7px] rounded-full", IDEA_LABEL_DOT[filter])}
+                        />
+                        {filter}
+                      </>
+                    )}
+                  </Button>
+                </DropdownMenuTrigger>
+              </TooltipTrigger>
+              <TooltipContent>Filter by type</TooltipContent>
+            </Tooltip>
+            <DropdownMenuContent align="end" className="min-w-40">
+              <DropdownMenuLabel className="text-2 text-muted-foreground">Idea type</DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                value={filter}
+                onValueChange={(value) => setFilter(value as IdeaFilter)}
+              >
+                <DropdownMenuRadioItem value="all">All ideas</DropdownMenuRadioItem>
+                <DropdownMenuSeparator />
+                {IDEA_LABELS.map((label) => (
+                  <DropdownMenuRadioItem key={label} value={label} className="capitalize">
+                    <span aria-hidden="true" className={cn("size-[7px] rounded-full", IDEA_LABEL_DOT[label])} />
+                    {label}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={onCapture}
+                aria-label="Open quick note"
+                aria-keyshortcuts="Meta+I"
+                className={cn(headerButton, "gap-1.5 px-1.5 pointer-coarse:size-7 pointer-coarse:px-0")}
+              >
+                <StickyNote aria-hidden="true" className="size-[15px]" />
+                {/* The shortcut, like the N under New task; touch has no keyboard. */}
+                <kbd className="rounded-[5px] border border-black/10 px-1 py-px font-mono text-1 leading-none text-muted-foreground pointer-coarse:hidden dark:border-white/15">
+                  ⌘I
+                </kbd>
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Quick note</TooltipContent>
+          </Tooltip>
+        </div>
       </div>
 
-      <div className="relative">
-        <label className="block">
-          <span className="sr-only">Capture an idea</span>
-          <textarea
-            rows={1}
-            value={draft}
-            placeholder="What's on your mind?"
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-                event.preventDefault()
-                save()
-              }
-            }}
-            className="field-sizing-content block max-h-40 min-h-11 w-full resize-none rounded-[11px] border border-black/[0.08] bg-card py-[10px] pr-11 md:min-h-10 md:py-[9px] pl-3 text-5 text-foreground md:text-4 outline-none transition-[border-color,box-shadow] placeholder:text-placeholder focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:border-white/10"
-          />
-        </label>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              aria-label={filter === "all" ? "Filter ideas by type" : `Filter ideas by type, showing ${filter}`}
-              title="Filter by type"
-              className={cn(
-                focusRing,
-                "absolute top-1.5 right-1.5 grid size-8 md:top-1 md:right-1 place-items-center rounded-[7px] transition-colors duration-150 data-[state=open]:bg-muted",
-                filter === "all"
-                  ? "text-muted-foreground hover:bg-muted hover:text-foreground"
-                  : "bg-muted text-foreground",
-                // 44px hit area on touch; the button stays small.
-                "pointer-coarse:after:absolute pointer-coarse:after:-inset-1.5"
-              )}
-            >
-              <ListFilter className="size-4" aria-hidden="true" />
-              {filter === "all" ? null : (
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "absolute top-1 right-1 size-[7px] rounded-full ring-2 ring-card",
-                    IDEA_LABEL_DOT[filter]
-                  )}
-                />
-              )}
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="min-w-40">
-            <DropdownMenuLabel className="text-2 text-muted-foreground">Idea type</DropdownMenuLabel>
-            <DropdownMenuRadioGroup
-              value={filter}
-              onValueChange={(value) => setFilter(value as IdeaFilter)}
-            >
-              <DropdownMenuRadioItem value="all">All ideas</DropdownMenuRadioItem>
-              <DropdownMenuSeparator />
-              {IDEA_LABELS.map((label) => (
-                <DropdownMenuRadioItem key={label} value={label} className="capitalize">
-                  <span aria-hidden="true" className={cn("size-[7px] rounded-full", IDEA_LABEL_DOT[label])} />
-                  {label}
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
+      <div className="shrink-0 px-3 pb-3">
+        <div className="relative">
+          <label className="block">
+            <span className="sr-only">Capture an idea</span>
+            <textarea
+              rows={1}
+              value={draft}
+              placeholder="What's on your mind?"
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                  event.preventDefault()
+                  save()
+                }
+              }}
+              className="field-sizing-content block max-h-40 min-h-11 w-full resize-none rounded-[11px] border border-black/[0.08] bg-foreground/[0.02] py-[10px] pr-11 pl-3 text-5 text-foreground outline-none transition-[border-color,box-shadow,background-color] placeholder:text-placeholder hover:border-black/[0.12] focus-visible:border-ring focus-visible:bg-card focus-visible:ring-3 focus-visible:ring-ring/50 md:min-h-10 md:py-[9px] md:text-4 dark:border-white/10 dark:bg-foreground/[0.03] dark:hover:border-white/15"
+            />
+          </label>
+          <Button
+            type="button"
+            size="icon-xs"
+            aria-label="Save idea"
+            tabIndex={hasDraft ? 0 : -1}
+            aria-hidden={hasDraft ? undefined : true}
+            onClick={save}
+            className={cn(
+              "absolute right-2 bottom-2 rounded-[7px] bg-foreground text-background transition-[opacity,scale] duration-150 hover:bg-foreground/85 md:bottom-[7px]",
+              "pointer-coarse:after:absolute pointer-coarse:after:-inset-2",
+              hasDraft ? "opacity-100" : "pointer-events-none scale-90 opacity-0"
+            )}
+          >
+            <ArrowUp aria-hidden="true" className="size-3.5" strokeWidth={2.4} />
+          </Button>
+        </div>
       </div>
 
-      {shown.length === 0 ? (
+      {groups.length === 0 ? (
         <p
           ref={(node) => {
             swapRef.current = node
           }}
-          className="px-0.5 py-1 text-3 leading-relaxed text-muted-foreground"
+          className="border-t border-black/[0.06] px-4 py-4 text-3 leading-relaxed text-muted-foreground dark:border-white/10"
         >
           {ideas.length === 0
             ? "Your idea vault is empty. Type above or press ⌘I to save a thought."
             : `No ${filter} ideas yet.`}
         </p>
       ) : (
-        <ul
+        <div
           ref={(node) => {
             listRef.current = node
             swapRef.current = node
           }}
-          aria-label="Ideas"
           className={cn(
-            "-m-1 flex flex-col gap-2 p-1",
+            "border-t border-black/[0.06] px-1.5 pb-1.5 dark:border-white/10",
             scrollable && "no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain"
           )}
         >
-          {shown.map((idea) => (
-            <IdeaCard
-              key={idea.id}
-              idea={idea}
-              className={entering.has(idea.id) ? "mt-enter-down" : undefined}
-              onUpdate={onUpdate}
-              onUpdateLabel={onUpdateLabel}
-              onDelete={deleteIdea}
-            />
+          {groups.map((group) => (
+            <section key={group.day} aria-labelledby={`${headingId}-${group.day}`}>
+              <h3
+                id={`${headingId}-${group.day}`}
+                data-flip-key={`day-${group.day}`}
+                className={cn(
+                  "z-[1] bg-card px-2.5 pt-3 pb-1 text-2 font-medium text-muted-foreground",
+                  scrollable && "sticky top-0"
+                )}
+              >
+                {ideaDayLabel(group.day, today)}
+              </h3>
+              <ul className="flex flex-col">
+                {group.ideas.map((idea) => (
+                  <IdeaCard
+                    key={idea.id}
+                    idea={idea}
+                    className={entering.has(idea.id) ? "mt-enter-down" : undefined}
+                    onUpdate={onUpdate}
+                    onUpdateLabel={onUpdateLabel}
+                    onDelete={deleteIdea}
+                  />
+                ))}
+              </ul>
+            </section>
           ))}
-        </ul>
+        </div>
       )}
     </section>
   )
