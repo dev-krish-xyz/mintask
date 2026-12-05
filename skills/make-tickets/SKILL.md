@@ -1,7 +1,6 @@
 ---
 name: make-tickets
 description: Break a plan, spec, or the current conversation into tracer-bullet tickets with blocking edges, then publish them to the user's mintask board with `mt import`, as one milestone with its slices underneath.
-disable-model-invocation: true
 allowed-tools: Bash(date:*), Bash(mt projects:*), Bash(mt list:*), Bash(mt show:*), Bash(mt board:*), Bash(mt help:*)
 ---
 
@@ -13,6 +12,10 @@ allowed-tools: Bash(date:*), Bash(mt projects:*), Bash(mt list:*), Bash(mt show:
 > Replace step 5 with **"Publish to mintask"** at the end of this file.
 > Where the two disagree, the mintask section wins.
 > Use the `mintask-setup` skill for `mt` commands, connection errors and project lookup.
+>
+> **When a `make-spec` spec exists** (in `notes/plans/`), read it first in step 1.
+> Build the tickets from its Pieces and file ownership, its Acceptance checks and the blockers each piece names.
+> Write each ticket's blockers as a `**Blocked by:** <refs>` line in its body.
 
 # To Tickets
 
@@ -205,7 +208,8 @@ Rules for the body:
 - Drop the `Status: ready-for-agent` line and the "Parent" section from the original templates. mintask's status and parent fields replace them.
 - Keep the original rule about file paths and code snippets.
 
-**Milestone ticket body**: the plan's goal in two or three sentences, then a Markdown list with one item per slice in build order, like `- M3-1: Cache tickets locally`.
+**Milestone ticket body**: when a `make-spec` spec exists, the spec's file path and a one-paragraph summary of it; otherwise the plan's goal in two or three sentences.
+Then a Markdown list with one item per slice in build order, like `- M3-1: Cache tickets locally`.
 Use list items, because plain lines separated by single newlines run together into one paragraph on the board.
 
 ### 5e. Preview, then import
