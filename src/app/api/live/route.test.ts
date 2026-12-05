@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { getDb } from "@/db"
 import { projects } from "@/db/schema"
 import type { Hub } from "@/lib/live/hub"
+import { MAX_STREAMS_PER_USER, streamLimiter } from "@/lib/live/stream-limit"
 import { bumpProjectVersion } from "@/lib/live/version"
 import { createProject } from "@/lib/tickets/server/projects"
 
@@ -156,6 +157,35 @@ describe("GET /api/live", () => {
     const text = await readUntil(reader, (t) => t.includes("event: gone"))
     expect(text).toContain("event: gone\ndata: {}\n\n")
     expect((await reader.read()).done).toBe(true)
+    expect(hubSize()).toBe(0)
+  })
+
+  it("refuses streams beyond the per-user cap until one closes", async () => {
+    vi.mocked(requireReadUserId).mockResolvedValue(userId)
+    const readers: ReadableStreamDefaultReader<Uint8Array>[] = []
+    for (let i = 0; i < MAX_STREAMS_PER_USER; i++) {
+      const res = await GET(liveRequest(`?project=${KEY}`))
+      expect(res.status).toBe(200)
+      readers.push(res.body!.getReader())
+    }
+    expect(streamLimiter().count(userId)).toBe(MAX_STREAMS_PER_USER)
+
+    const refused = await GET(liveRequest(`?project=${KEY}`))
+    expect(refused.status).toBe(429)
+    expect(await refused.json()).toMatchObject({ error: { code: "rate_limited" } })
+    expect(hubSize()).toBe(MAX_STREAMS_PER_USER)
+
+    // Version checks are not streams and stay allowed.
+    const check = await GET(liveRequest(`?project=${KEY}&once=1`))
+    expect(check.status).toBe(200)
+
+    await readers.pop()!.cancel()
+    const again = await GET(liveRequest(`?project=${KEY}`))
+    expect(again.status).toBe(200)
+    readers.push(again.body!.getReader())
+
+    await Promise.all(readers.map((reader) => reader.cancel()))
+    expect(streamLimiter().count(userId)).toBe(0)
     expect(hubSize()).toBe(0)
   })
 })

@@ -117,6 +117,7 @@ export type ApiErrorCode =
   | "validation_failed"
   | "payload_too_large"
   | "confirmation_required"
+  | "rate_limited"
   | "internal"
 
 export type ApiErrorBody = {

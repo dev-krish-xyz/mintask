@@ -1,6 +1,7 @@
 import { json } from "@/app/api/v1/_lib/handler"
 import { requireReadUserId, UnauthorizedError } from "@/lib/auth/session"
 import { watchProject } from "@/lib/live/hub"
+import { MAX_STREAMS_PER_USER, streamLimiter } from "@/lib/live/stream-limit"
 import { isTicketError, safeErrorSummary } from "@/lib/tickets/server/errors"
 import { requireProject } from "@/lib/tickets/server/projects"
 import type { ApiErrorCode } from "@/lib/tickets/types"
@@ -15,6 +16,9 @@ import type { ApiErrorCode } from "@/lib/tickets/types"
  * `&once=1` answers one version check instead, as JSON `{"version":"<n>"}`
  * (poll mode and the stream's fallback). `&id=<uuid>` pins the project row:
  * a project deleted and recreated under the same key is a 404 (or `gone`).
+ *
+ * One user holds at most 10 streams per instance; beyond that the stream
+ * answers `429 rate_limited` and the board falls back to version checks.
  */
 
 export const maxDuration = 300
@@ -32,9 +36,10 @@ const versionEvent = (version: string) =>
 
 export async function GET(request: Request): Promise<Response> {
   const params = new URL(request.url).searchParams
+  let userId: string
   let project
   try {
-    const userId = await requireReadUserId()
+    userId = await requireReadUserId()
     const key = params.get("project")
     if (!key) return errorResponse(400, "bad_request", "Missing project")
     project = await requireProject(userId, key)
@@ -58,6 +63,15 @@ export async function GET(request: Request): Promise<Response> {
   // `json` sends `Cache-Control: no-store`.
   if (params.get("once") === "1") return json({ version: initial })
 
+  const release = streamLimiter().acquire(userId)
+  if (!release) {
+    return errorResponse(
+      429,
+      "rate_limited",
+      `Too many live streams (at most ${MAX_STREAMS_PER_USER} at once)`
+    )
+  }
+
   let stop = () => {}
 
   const stream = new ReadableStream<Uint8Array>({
@@ -80,6 +94,7 @@ export async function GET(request: Request): Promise<Response> {
       stop = () => {
         if (closed) return
         closed = true
+        release()
         unsubscribe()
         clearInterval(ping)
         clearTimeout(end)
