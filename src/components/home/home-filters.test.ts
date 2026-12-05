@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import type { Idea, Task } from "@/lib/tasks"
 
 import {
-  groupIdeasByDay,
+  ideaDay,
   ideaDayLabel,
   newlyCompletedIds,
   nextHeldIds,
@@ -139,25 +139,10 @@ describe("visibleIdeas", () => {
   })
 })
 
-describe("groupIdeasByDay", () => {
-  const at = (day: string, hour: number) => new Date(`${day}T${String(hour).padStart(2, "0")}:00:00`).getTime()
-  const idea = (id: string, createdAt: number): Idea => ({ id, text: id, createdAt })
-
-  it("groups by local day in first-appearance order, keeping order inside a day", () => {
-    const groups = groupIdeasByDay([
-      idea("a", at("2026-12-05", 18)),
-      idea("b", at("2026-12-05", 9)),
-      idea("c", at("2026-12-03", 22)),
-      idea("d", at("2026-12-05", 1)),
-    ])
-    expect(groups.map((group) => [group.day, group.ideas.map((item) => item.id)])).toEqual([
-      ["2026-12-05", ["a", "b", "d"]],
-      ["2026-12-03", ["c"]],
-    ])
-  })
-
-  it("returns no groups for no ideas", () => {
-    expect(groupIdeasByDay([])).toEqual([])
+describe("ideaDay", () => {
+  it("is the local day the idea was captured", () => {
+    const createdAt = new Date("2026-12-05T23:30:00").getTime()
+    expect(ideaDay({ id: "a", text: "a", createdAt })).toBe("2026-12-05")
   })
 })
 

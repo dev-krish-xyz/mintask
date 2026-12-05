@@ -1,6 +1,6 @@
 "use client"
 
-import { useId, useRef, useState } from "react"
+import { useId, useLayoutEffect, useRef, useState } from "react"
 import { ArrowUp, ListFilter, StickyNote } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -26,7 +26,7 @@ import type { Idea } from "@/lib/tasks"
 import { cn } from "@/lib/utils"
 
 import { IdeaCard, IDEA_LABEL_DOT } from "./idea-card"
-import { groupIdeasByDay, ideaDayLabel, visibleIdeas, type IdeaFilter } from "./home-filters"
+import { ideaDay, ideaDayLabel, visibleIdeas, type IdeaFilter } from "./home-filters"
 
 type IdeasPanelProps = {
   ideas: Idea[]
@@ -49,7 +49,8 @@ const headerButton = cn(
 
 /**
  * Ideas panel: one card holding the header (count, type filter, quick note),
- * the capture field, and the vault as rows grouped by the day they were saved.
+ * the capture field, and the vault as rows under a pinned label naming the
+ * day of the idea at the top of the view.
  */
 export function IdeasPanel({
   ideas,
@@ -66,7 +67,7 @@ export function IdeasPanel({
   const headingId = useId()
   const today = useToday()
   const shown = visibleIdeas(ideas, filter)
-  const groups = groupIdeasByDay(shown)
+  const firstDay = shown.length > 0 ? ideaDay(shown[0]) : ""
   const hasDraft = draft.trim() !== ""
 
   // The list (or its empty state, whichever is mounted) fades on a filter change.
@@ -80,6 +81,44 @@ export function IdeasPanel({
     filter
   )
   useFlipList(listRef, { resetKey: filter })
+
+  // One date label pinned to the top of the list, naming the day of the idea
+  // at the top of the view. It follows whichever area scrolls (the panel's
+  // own list on desktop, the page on phones).
+  const dayLabelRef = useRef<HTMLDivElement | null>(null)
+  const [topDay, setTopDay] = useState(firstDay)
+
+  useLayoutEffect(() => {
+    const list = listRef.current
+    const label = dayLabelRef.current
+    if (!list || !label) return
+    let frame = 0
+    const update = () => {
+      frame = 0
+      const edge = label.getBoundingClientRect().bottom
+      let day = ""
+      for (const row of list.querySelectorAll<HTMLElement>("li[data-day]")) {
+        const rowDay = row.dataset.day
+        if (!rowDay) continue
+        day ||= rowDay
+        if (row.getBoundingClientRect().bottom > edge + 1) {
+          day = rowDay
+          break
+        }
+      }
+      setTopDay(day)
+    }
+    update()
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(update)
+    }
+    document.addEventListener("scroll", onScroll, { capture: true, passive: true })
+    return () => {
+      document.removeEventListener("scroll", onScroll, { capture: true })
+      cancelAnimationFrame(frame)
+    }
+  }, [shown.length, firstDay, filter])
+  useSwapIn(dayLabelRef, topDay, { variant: "fade" })
 
   // The deleted row fades out as a ghost while the real one leaves at once,
   // so the rows below glide into the gap at the same time.
@@ -99,7 +138,7 @@ export function IdeasPanel({
     <section
       aria-labelledby={headingId}
       className={cn(
-        "flex min-h-0 flex-col overflow-hidden rounded-[18px] border border-black/[0.07] bg-card shadow-[0_1px_2px_oklch(0_0_0/0.04),0_6px_20px_oklch(0_0_0/0.035)] dark:border-white/10 dark:shadow-[inset_0_1px_0_oklch(1_0_0/0.07)]",
+        "flex min-h-0 flex-col overflow-clip rounded-[18px] border border-black/[0.07] bg-card shadow-[0_1px_2px_oklch(0_0_0/0.04),0_6px_20px_oklch(0_0_0/0.035)] dark:border-white/10 dark:shadow-[inset_0_1px_0_oklch(1_0_0/0.07)]",
         className
       )}
     >
@@ -225,7 +264,7 @@ export function IdeasPanel({
         </div>
       </div>
 
-      {groups.length === 0 ? (
+      {shown.length === 0 ? (
         <p
           ref={(node) => {
             swapRef.current = node
@@ -247,32 +286,26 @@ export function IdeasPanel({
             scrollable && "no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain"
           )}
         >
-          {groups.map((group) => (
-            <section key={group.day} aria-labelledby={`${headingId}-${group.day}`}>
-              <h3
-                id={`${headingId}-${group.day}`}
-                data-flip-key={`day-${group.day}`}
-                className={cn(
-                  "z-[1] bg-card px-2.5 pt-3 pb-1 text-2 font-medium text-muted-foreground",
-                  scrollable && "sticky top-0"
-                )}
-              >
-                {ideaDayLabel(group.day, today)}
-              </h3>
-              <ul className="flex flex-col">
-                {group.ideas.map((idea) => (
-                  <IdeaCard
-                    key={idea.id}
-                    idea={idea}
-                    className={entering.has(idea.id) ? "mt-enter-down" : undefined}
-                    onUpdate={onUpdate}
-                    onUpdateLabel={onUpdateLabel}
-                    onDelete={deleteIdea}
-                  />
-                ))}
-              </ul>
-            </section>
-          ))}
+          <div
+            ref={dayLabelRef}
+            aria-hidden="true"
+            className="sticky top-0 z-[1] bg-card px-2.5 pt-3 pb-1 text-2 font-medium text-muted-foreground"
+          >
+            {ideaDayLabel(topDay || firstDay, today)}
+          </div>
+          <ul aria-label="Ideas" className="flex flex-col">
+            {shown.map((idea) => (
+              <IdeaCard
+                key={idea.id}
+                idea={idea}
+                savedLabel={ideaDayLabel(ideaDay(idea), today)}
+                className={entering.has(idea.id) ? "mt-enter-down" : undefined}
+                onUpdate={onUpdate}
+                onUpdateLabel={onUpdateLabel}
+                onDelete={deleteIdea}
+              />
+            ))}
+          </ul>
         </div>
       )}
     </section>

@@ -9,6 +9,7 @@ import type { IdeaLabel } from "@/lib/idea-labels"
 import type { Idea } from "@/lib/tasks"
 import { cn } from "@/lib/utils"
 
+import { ideaDay } from "./home-filters"
 import { focusRing } from "./home-styles"
 
 export const IDEA_LABEL_DOT: Record<IdeaLabel, string> = {
@@ -21,6 +22,8 @@ export const IDEA_LABEL_DOT: Record<IdeaLabel, string> = {
 
 type IdeaCardProps = {
   idea: Idea
+  /** The day it was saved ("Today", "Thu 22 Oct"), read out after the text; the panel shows it pinned above. */
+  savedLabel?: string
   /** Extra classes for the root `<li>`, such as an enter animation. */
   className?: string
   onUpdate: (id: string, text: string) => void
@@ -30,9 +33,9 @@ type IdeaCardProps = {
 
 /**
  * One idea as a row in the panel's card: the text (up to four lines), then
- * its type. The day it was saved is the group heading above. Click to edit the text and type; delete shows on hover.
+ * its type. The day it was saved shows in the panel's pinned label. Click to edit the text and type; delete shows on hover.
  */
-export function IdeaCard({ idea, className, onUpdate, onUpdateLabel, onDelete }: IdeaCardProps) {
+export function IdeaCard({ idea, savedLabel, className, onUpdate, onUpdateLabel, onDelete }: IdeaCardProps) {
   const [editing, setEditing] = useState(false)
   const [label, setLabel] = useState<IdeaLabel | null>(idea.label ?? null)
 
@@ -48,7 +51,7 @@ export function IdeaCard({ idea, className, onUpdate, onUpdateLabel, onDelete }:
   }
 
   return (
-    <li data-flip-key={idea.id} className={cn("group/idea relative rounded-[10px]", className)}>
+    <li data-flip-key={idea.id} data-day={ideaDay(idea)} className={cn("group/idea relative rounded-[10px]", className)}>
       {editing ? (
         <div className="my-0.5 rounded-[10px] bg-foreground/[0.035] px-2.5 py-2 ring-1 ring-foreground/10 dark:bg-foreground/[0.05]">
           <textarea
@@ -83,6 +86,7 @@ export function IdeaCard({ idea, className, onUpdate, onUpdateLabel, onDelete }:
           <span className="line-clamp-4 text-4 leading-[1.4] font-[450] break-words whitespace-pre-wrap text-foreground">
             {idea.text}
           </span>
+          {savedLabel ? <span className="sr-only">, saved {savedLabel}</span> : null}
           {idea.label ? (
             <span className="inline-flex items-center gap-1.5 text-2 text-muted-foreground">
               <span aria-hidden="true" className={cn("size-1.5 rounded-full", IDEA_LABEL_DOT[idea.label])} />

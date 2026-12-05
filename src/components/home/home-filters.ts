@@ -78,21 +78,9 @@ export function visibleIdeas(ideas: Idea[], filter: IdeaFilter): Idea[] {
   return ideas.filter((idea) => idea.label === filter)
 }
 
-export type IdeaDayGroup = { day: string; ideas: Idea[] }
-
-/**
- * Ideas grouped by the local day they were captured, in the order each day
- * first appears (the vault is newest first, so the days are too).
- */
-export function groupIdeasByDay(ideas: Idea[]): IdeaDayGroup[] {
-  const groups = new Map<string, Idea[]>()
-  for (const idea of ideas) {
-    const day = toDateKey(new Date(idea.createdAt))
-    const group = groups.get(day)
-    if (group) group.push(idea)
-    else groups.set(day, [idea])
-  }
-  return Array.from(groups, ([day, items]) => ({ day, ideas: items }))
+/** The local day an idea was captured, as a date key. */
+export function ideaDay(idea: Idea): string {
+  return toDateKey(new Date(idea.createdAt))
 }
 
 /**
