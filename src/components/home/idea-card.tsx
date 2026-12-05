@@ -9,7 +9,8 @@ import type { IdeaLabel } from "@/lib/idea-labels"
 import type { Idea } from "@/lib/tasks"
 import { cn } from "@/lib/utils"
 
-import { focusRing, hairline } from "./home-styles"
+import { ideaDay } from "./home-filters"
+import { focusRing } from "./home-styles"
 
 export const IDEA_LABEL_DOT: Record<IdeaLabel, string> = {
   article: "bg-amber-500",
@@ -21,6 +22,8 @@ export const IDEA_LABEL_DOT: Record<IdeaLabel, string> = {
 
 type IdeaCardProps = {
   idea: Idea
+  /** The day it was saved ("Today", "Thu 22 Oct"), read out after the text; the panel shows it pinned above. */
+  savedLabel?: string
   /** Extra classes for the root `<li>`, such as an enter animation. */
   className?: string
   onUpdate: (id: string, text: string) => void
@@ -28,8 +31,11 @@ type IdeaCardProps = {
   onDelete: (id: string) => void
 }
 
-/** One idea: click to edit its text and label, delete on hover. */
-export function IdeaCard({ idea, className, onUpdate, onUpdateLabel, onDelete }: IdeaCardProps) {
+/**
+ * One idea as a row in the panel's card: the text (up to four lines), then
+ * its type. The day it was saved shows in the panel's pinned label. Click to edit the text and type; delete shows on hover.
+ */
+export function IdeaCard({ idea, savedLabel, className, onUpdate, onUpdateLabel, onDelete }: IdeaCardProps) {
   const [editing, setEditing] = useState(false)
   const [label, setLabel] = useState<IdeaLabel | null>(idea.label ?? null)
 
@@ -45,14 +51,14 @@ export function IdeaCard({ idea, className, onUpdate, onUpdateLabel, onDelete }:
   }
 
   return (
-    <li data-flip-key={idea.id} className={cn("group/idea relative rounded-xl border bg-card", hairline, className)}>
+    <li data-flip-key={idea.id} data-day={ideaDay(idea)} className={cn("group/idea relative rounded-[10px]", className)}>
       {editing ? (
-        <div className="p-3">
+        <div className="my-0.5 rounded-[10px] bg-foreground/[0.035] px-2.5 py-2 ring-1 ring-foreground/10 dark:bg-foreground/[0.05]">
           <textarea
             autoFocus
             defaultValue={idea.text}
             aria-label="Edit idea"
-            className="field-sizing-content max-h-60 min-h-16 w-full resize-none bg-transparent text-5 font-medium md:text-4 text-foreground outline-none"
+            className="field-sizing-content block max-h-60 min-h-12 w-full resize-none bg-transparent text-5 leading-[1.4] text-foreground outline-none md:text-4"
             onFocus={(event) => event.currentTarget.select()}
             onBlur={(event) => commit(event.currentTarget.value)}
             onKeyDown={(event) => {
@@ -72,23 +78,21 @@ export function IdeaCard({ idea, className, onUpdate, onUpdateLabel, onDelete }:
         <button
           type="button"
           onClick={startEditing}
-          className={cn(focusRing, "flex w-full flex-col gap-2 rounded-xl p-3 pr-9 text-left")}
+          className={cn(
+            focusRing,
+            "flex w-full flex-col gap-1 rounded-[10px] py-2 pr-9 pl-2.5 text-left transition-colors duration-150 hover:bg-foreground/[0.035] dark:hover:bg-foreground/[0.05]"
+          )}
         >
-          <span className="text-4 font-medium break-words whitespace-pre-wrap text-foreground">
+          <span className="line-clamp-4 text-4 leading-[1.4] font-[450] break-words whitespace-pre-wrap text-foreground">
             {idea.text}
           </span>
-          <span className="inline-flex items-center gap-1.5 text-2 text-muted-foreground">
-            {idea.label ? (
-              <>
-                <span aria-hidden="true" className={cn("size-[7px] rounded-full", IDEA_LABEL_DOT[idea.label])} />
-                <span className="capitalize">{idea.label}</span>
-                <span aria-hidden="true" className="text-muted-foreground/70">
-                  ·
-                </span>
-              </>
-            ) : null}
-            {formatTime(idea.createdAt)}
-          </span>
+          {savedLabel ? <span className="sr-only">, saved {savedLabel}</span> : null}
+          {idea.label ? (
+            <span className="inline-flex items-center gap-1.5 text-2 text-muted-foreground">
+              <span aria-hidden="true" className={cn("size-1.5 rounded-full", IDEA_LABEL_DOT[idea.label])} />
+              <span className="capitalize">{idea.label}</span>
+            </span>
+          ) : null}
         </button>
       )}
 
@@ -99,18 +103,11 @@ export function IdeaCard({ idea, className, onUpdate, onUpdateLabel, onDelete }:
           size="icon-xs"
           aria-label="Delete idea"
           onClick={() => onDelete(idea.id)}
-          className="absolute top-2 right-2 rounded-sm text-muted-foreground opacity-0 group-hover/idea:opacity-100 group-focus-within/idea:opacity-100 hover:text-foreground pointer-coarse:opacity-100"
+          className="absolute top-1.5 right-1.5 text-muted-foreground opacity-0 group-hover/idea:opacity-100 group-focus-within/idea:opacity-100 hover:bg-foreground/[0.06] hover:text-foreground pointer-coarse:opacity-100"
         >
           <Trash2 />
         </Button>
       )}
     </li>
   )
-}
-
-function formatTime(timestamp: number) {
-  return new Date(timestamp).toLocaleTimeString(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  })
 }

@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest"
 import type { Idea, Task } from "@/lib/tasks"
 
 import {
+  ideaDay,
+  ideaDayLabel,
   newlyCompletedIds,
   nextHeldIds,
   taskFilterCounts,
@@ -134,5 +136,31 @@ describe("visibleIdeas", () => {
 
   it("returns only ideas with the label", () => {
     expect(visibleIdeas(ideas, "saas").map((idea) => idea.id)).toEqual(["a"])
+  })
+})
+
+describe("ideaDay", () => {
+  it("is the local day the idea was captured", () => {
+    const createdAt = new Date("2026-12-05T23:30:00").getTime()
+    expect(ideaDay({ id: "a", text: "a", createdAt })).toBe("2026-12-05")
+  })
+})
+
+describe("ideaDayLabel", () => {
+  it("names today and yesterday", () => {
+    expect(ideaDayLabel("2026-12-05", "2026-12-05")).toBe("Today")
+    expect(ideaDayLabel("2026-12-04", "2026-12-05")).toBe("Yesterday")
+    expect(ideaDayLabel("2026-01-01", "2026-01-02")).toBe("Yesterday")
+  })
+
+  it("uses the short date otherwise, with the year only for other years", () => {
+    const sameYear = ideaDayLabel("2026-12-03", "2026-12-05")
+    expect(sameYear).not.toMatch(/2026/)
+    expect(sameYear).toMatch(/3/)
+    expect(ideaDayLabel("2025-12-31", "2026-12-05")).toMatch(/2025/)
+  })
+
+  it("falls back to the plain date before the clock is known", () => {
+    expect(ideaDayLabel("2026-12-05", "")).not.toBe("Today")
   })
 })

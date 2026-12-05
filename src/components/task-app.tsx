@@ -153,7 +153,9 @@ export function TaskApp() {
   const isToday = today !== "" && activeDate === today
 
   const ideasPanel = (
-    <div className="sticky top-7 flex max-h-[calc(100dvh-3.5rem)] w-[340px] shrink-0 flex-col">
+    // Ends 18px above the window's bottom edge at rest (74px header band + 18px),
+    // matching the page's top inset; sticks 18px from the top once scrolled.
+    <div className="sticky top-[18px] flex max-h-[calc(100dvh-92px)] w-[340px] shrink-0 flex-col">
       <IdeasPanel
         ideas={ideas}
         onAdd={addIdea}
@@ -239,7 +241,8 @@ export function TaskApp() {
           />
         ) : (
           <main className="min-h-0 flex-1 overflow-y-auto">
-            <div className="flex min-h-full flex-col gap-6 px-6 pt-7 pb-12 min-[1100px]:px-9">
+            {/* 18px top: the 36px header row then centres on the sidebar's logo row. */}
+            <div className="flex min-h-full flex-col gap-5 px-6 pt-[18px] pb-[18px] min-[1100px]:px-9">
               <HomeHeader
                 workspace={ready ? workspace : null}
                 activeDate={activeDate}
@@ -256,7 +259,7 @@ export function TaskApp() {
                 onCreate={workspace ? createTask : createWorkspace}
               />
 
-              <div ref={contentRef} className="flex flex-col gap-6">
+              <div ref={contentRef} className="flex flex-col gap-5">
                 {!ready ? (
                   <LoadingState />
                 ) : workspace ? (
@@ -379,8 +382,8 @@ const skeletonCard = cn("rounded-2xl border bg-card", hairline)
 /** Placeholder shaped like the loaded page: summary panel, two card columns, ideas column. */
 function LoadingState() {
   return (
-    <div className="flex flex-col gap-6" aria-hidden="true">
-      <div className={cn("grid h-[100px] grid-cols-3 overflow-hidden rounded-[18px] border bg-card", hairline)}>
+    <div className="flex flex-col gap-5" aria-hidden="true">
+      <div className={cn("grid h-[120px] grid-cols-3 overflow-hidden rounded-[18px] border bg-card", hairline)}>
         <div className="flex items-center gap-4 px-[22px]">
           <div className={cn(pulse, "size-[60px] shrink-0 rounded-full bg-foreground/[0.07]")} />
           <div className="flex flex-col gap-2">

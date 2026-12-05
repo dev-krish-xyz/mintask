@@ -78,6 +78,14 @@ export function WorkspaceSidebar({
         ) : null}
       </div>
 
+      <SidebarCalendar
+        framed={false}
+        today={today}
+        selectedDate={selectedDate}
+        workspaces={workspaces}
+        onSelectDate={onSelectDate}
+      />
+
       <nav aria-label="Main" className="flex flex-col gap-0.5">
         <button
           type="button"
@@ -110,13 +118,6 @@ export function WorkspaceSidebar({
           Tickets
         </Link>
       </nav>
-
-      <SidebarCalendar
-        today={today}
-        selectedDate={selectedDate}
-        workspaces={workspaces}
-        onSelectDate={onSelectDate}
-      />
 
       <RecentDays
         today={today}
