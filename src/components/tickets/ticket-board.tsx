@@ -423,7 +423,7 @@ function Lane({
             : "bg-background"
         )}
       >
-        <StatusIcon status={status} />
+        <StatusIcon status={status} active={tickets.length > 0} />
         <h2
           id={headingId}
           className="truncate text-4 font-medium text-foreground"

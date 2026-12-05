@@ -134,13 +134,17 @@ const STATUS_ICON_COLOR: Record<TicketStatus, string> = {
  * (dashed, empty, half, three quarters, checked), in the status colour, so
  * the shape alone tells the stage. Ring r=5.5 with a 1.5 stroke; the pie
  * (r=3) keeps a clear gap inside it so it never reads as the task icon's
- * centre dot.
+ * centre dot. When `active` (the lane holds tickets) the in progress pie
+ * sweeps round like a clock hand, filling and emptying without pause, and
+ * the in review pie slowly glows and fades. Reduced motion keeps them still.
  */
 export function StatusIcon({
   status,
+  active = false,
   className,
 }: {
   status: TicketStatus
+  active?: boolean
   className?: string
 }) {
   const ring = (
@@ -178,10 +182,28 @@ export function StatusIcon({
       ) : (
         <>
           {ring}
-          {status === "in_progress" ? (
-            <path d="M7 7V4a3 3 0 0 1 0 6Z" fill="currentColor" />
-          ) : status === "in_review" ? (
-            <path d="M7 7V4a3 3 0 1 1-3 3Z" fill="currentColor" />
+          {status === "in_progress" || status === "in_review" ? (
+            // A 3px wide stroke on r=1.5 paints the r=3 pie as a wedge that
+            // starts at 12 o'clock, so the dash offset sweeps it like a clock.
+            <circle
+              cx="7"
+              cy="7"
+              r="1.5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="3"
+              pathLength={100}
+              strokeDasharray="100 100"
+              strokeDashoffset={status === "in_progress" ? 50 : 25}
+              transform="rotate(-90 7 7)"
+              className={
+                active
+                  ? status === "in_progress"
+                    ? "mt-status-clock"
+                    : "mt-status-breathe"
+                  : undefined
+              }
+            />
           ) : null}
         </>
       )}
