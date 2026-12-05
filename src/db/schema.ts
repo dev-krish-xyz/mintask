@@ -111,6 +111,9 @@ export const projects = pgTable(
     // Last ticket number handed out in this project. Bumped in the same
     // statement that inserts a ticket, so numbers never collide.
     ticketSeq: integer("ticket_seq").notNull().default(0),
+    // Bumped by 1, atomically with the write, by every change to what the
+    // project's board shows. Live board streams watch it (AGI-18).
+    version: bigint("version", { mode: "number" }).notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

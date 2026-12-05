@@ -179,6 +179,7 @@ All settings are environment variables.
 | `SIGNUP_ENABLED` | No | Set to `false` to stop new accounts, including through Google. Open when unset. Any value other than `true` or `false` also closes sign-up. |
 | `RESEND_API_KEY`, `EMAIL_FROM` | No | Set both to turn on email verification and password reset. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | No | Turn on "Continue with Google". |
+| `MINTASK_LIVE_UPDATES` | No | How open boards pick up changes by default: `stream` (live, under a second) or `poll` (every 5 seconds). Defaults to `poll` on Vercel and `stream` everywhere else. Each browser can override it in the Tickets menu under "Live updates". See [Live updates](#live-updates). |
 
 ### First account and passwords
 
@@ -204,6 +205,19 @@ A good setup for a personal server is `SIGNUP_ENABLED=false` plus one account ma
 
 mintask also runs anywhere else Next.js runs.
 Behind your own reverse proxy, make the proxy overwrite the `X-Forwarded-For` header with the real client address, because sign-in rate limits count requests per client IP.
+
+### Live updates
+
+Open boards pick up changes from the web app and from `mt` without a reload.
+In `stream` mode the server keeps a connection open to each visible board and signals a change in under a second.
+In `poll` mode the board checks every 5 seconds while it is visible.
+Either way, a hidden tab stops checking and catches up when you return.
+
+On Vercel, an open stream holds function memory for as long as the tab is visible.
+On the Hobby plan, one board open most of the day can pass the included memory, and Vercel then pauses the whole site.
+That is why `poll` is the default on Vercel.
+On Vercel Pro, set `MINTASK_LIVE_UPDATES=stream` to make live streaming the default.
+Behind your own reverse proxy, turn off response buffering for `/api/live` so changes are not held back.
 
 ### Tickets CLI and API
 

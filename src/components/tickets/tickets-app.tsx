@@ -2,7 +2,14 @@
 
 import "@/styles/motion.css"
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react"
 import { useRouter } from "next/navigation"
 
 import { ApiKeysDialog } from "@/components/tickets/api-keys-dialog"
@@ -29,6 +36,14 @@ import {
 } from "@/components/tickets/use-ticket-params"
 import { useMobileLayout } from "@/hooks/use-mobile-layout"
 import { useProjectTickets, useTicketProjects } from "@/hooks/use-tickets"
+import {
+  effectiveLiveMode,
+  readLiveChoice,
+  serverLiveChoice,
+  subscribeLiveChoice,
+  writeLiveChoice,
+  type LiveMode,
+} from "@/lib/live/mode"
 import { installInputModality, isKeyboardIntent } from "@/lib/motion"
 import { defaultNewTicketStatus } from "@/lib/tickets/filters"
 import type { TicketStatus } from "@/lib/tickets/status"
@@ -56,8 +71,19 @@ function readLastProject() {
  * renders the desktop board or the phone layout. Pass 2 fills `p2` with the
  * dialogs and sheet it adds.
  */
-export function TicketsApp() {
+export function TicketsApp({
+  serverLiveMode,
+}: {
+  /** The server's default live update mode, used when the browser picks "Auto". */
+  serverLiveMode: LiveMode
+}) {
   const isPhone = useMobileLayout()
+  const liveChoice = useSyncExternalStore(
+    subscribeLiveChoice,
+    readLiveChoice,
+    serverLiveChoice
+  )
+  const liveMode = effectiveLiveMode(liveChoice, serverLiveMode)
   const { params, setParams } = useTicketParams()
   const projectsState = useTicketProjects()
 
@@ -85,7 +111,12 @@ export function TicketsApp() {
     }
   }, [activeProject])
 
-  const ticketsState = useProjectTickets(activeProject)
+  // A project deleted elsewhere: reloading the list moves the board on.
+  const ticketsState = useProjectTickets(
+    activeProject,
+    liveMode,
+    projectsState.reload
+  )
   const { tickets, move, applyTicket, removeTicket, adjustNoteCount } =
     ticketsState
 
@@ -465,6 +496,11 @@ export function TicketsApp() {
     onDeleteProject: activeProject ? onDeleteProject : undefined,
     projectMenuRef,
     onOpenApiKeys,
+    liveUpdates: {
+      choice: liveChoice,
+      serverMode: serverLiveMode,
+      onChoiceChange: writeLiveChoice,
+    },
     renderProjectTitle,
   }
 

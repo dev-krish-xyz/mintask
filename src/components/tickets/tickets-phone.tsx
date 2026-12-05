@@ -22,6 +22,7 @@ import {
 } from "lucide-react"
 import { useTheme } from "next-themes"
 
+import { LiveUpdatesMenu } from "@/components/tickets/live-updates-menu"
 import { TicketCard } from "@/components/tickets/ticket-card"
 import {
   FilterMenuItems,
@@ -110,6 +111,7 @@ export function TicketsPhone(props: TicketsPhoneProps) {
     onDeleteProject,
     projectMenuRef,
     onOpenApiKeys,
+    liveUpdates,
     onOpenTicket,
     renderProjectTitle,
     highlightId,
@@ -218,6 +220,12 @@ export function TicketsPhone(props: TicketsPhoneProps) {
                 <KeyRound />
                 API keys
               </DropdownMenuItem>
+              {liveUpdates ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <LiveUpdatesMenu setting={liveUpdates} inline itemClassName={ITEM} />
+                </>
+              ) : null}
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 className={ITEM}

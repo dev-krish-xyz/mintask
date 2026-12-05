@@ -56,7 +56,8 @@ export async function renameProject(
   const normalized = key.trim().toUpperCase()
   const [row] = await getDb()
     .update(projects)
-    .set({ name: input.name })
+    // The version bump shares the statement, so live boards see the rename.
+    .set({ name: input.name, version: sql`${projects.version} + 1` })
     .where(and(eq(projects.userId, userId), eq(projects.key, normalized)))
     .returning()
   if (!row) throw notFound(`Project ${normalized} not found`)

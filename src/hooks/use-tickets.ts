@@ -3,10 +3,12 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 
 import {
+  listBoardTicketsAction,
   listProjectsAction,
-  listTicketsAction,
   moveTicketAction,
 } from "@/actions/tickets"
+import { useLiveUpdates, type RefreshResult } from "@/hooks/use-live-updates"
+import type { LiveMode } from "@/lib/live/mode"
 import { compareBoardTickets } from "@/lib/tickets/sort"
 import type { TicketStatus } from "@/lib/tickets/status"
 import type { ProjectDTO, TicketDTO } from "@/lib/tickets/types"
@@ -15,8 +17,6 @@ export type LoadStatus = "loading" | "error" | "ready"
 
 const EMPTY_PROJECTS: ProjectDTO[] = []
 const EMPTY_TICKETS: TicketDTO[] = []
-/** Focus and tab-visible refetches run at most this often. */
-const REFRESH_THROTTLE_MS = 10_000
 
 /** Board column order: sort order, then ticket number. */
 export function compareBoardOrder(a: TicketDTO, b: TicketDTO) {
@@ -245,26 +245,44 @@ type TicketsResult = {
 /**
  * Every ticket in one project, with optimistic board moves. The cache is keyed
  * by project id as well as key, so a recreated project never shows the
- * deleted one's cards.
+ * deleted one's cards. `liveMode` picks how changes made elsewhere arrive;
+ * `onProjectGone` runs when live updates find the project deleted (the caller
+ * reloads its project list).
  */
-export function useProjectTickets(project: Pick<ProjectDTO, "id" | "key"> | null) {
+export function useProjectTickets(
+  project: Pick<ProjectDTO, "id" | "key"> | null,
+  liveMode: LiveMode,
+  onProjectGone?: () => void
+) {
   const projectKey = project?.key ?? null
   const projectId = project?.id ?? null
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState<TicketsResult | null>(null)
 
+  // The project version of the tickets on the board (AGI-18), set together
+  // with them so live updates can compare at once, before React re-renders.
+  const shownVersionRef = useRef<{ projectId: string; version: string } | null>(
+    null
+  )
+
   useEffect(() => {
     if (!projectKey || !projectId) return
     let cancelled = false
-    listTicketsAction({ project: projectKey })
+    listBoardTicketsAction(projectKey)
       .then((response) => {
         if (cancelled) return
+        // A key that now names a re-created project is not this board's
+        // project; live updates report it gone and the project list reloads.
+        const ok = response.ok && response.data.projectId === projectId
+        if (ok) {
+          shownVersionRef.current = { projectId, version: response.data.version }
+        }
         setResult({
           projectId,
           key: projectKey,
           attempt,
-          ok: response.ok,
-          tickets: response.ok ? response.data : [],
+          ok,
+          tickets: ok ? response.data.tickets : [],
         })
       })
       .catch(() => {
@@ -308,58 +326,71 @@ export function useProjectTickets(project: Pick<ProjectDTO, "id" | "key"> | null
   const reload = useCallback(() => setAttempt((value) => value + 1), [])
 
   // Background refresh bookkeeping. Agents change tickets through the API, so
-  // the board refetches after a failed move and when the tab regains focus.
+  // the board refetches after a failed move and on live updates.
   const dragActiveRef = useRef(false)
   const movesInFlightRef = useRef(0)
   const localEditsRef = useRef(0)
-  const lastRefreshRef = useRef(0)
 
   const setDragActive = useCallback((active: boolean) => {
     dragActiveRef.current = active
   }, [])
 
+  // The project the board shows now, so a refresh that finishes after a
+  // project switch never records its version for the new project.
+  const currentProjectIdRef = useRef(projectId)
+  useEffect(() => {
+    currentProjectIdRef.current = projectId
+  }, [projectId])
+
   /**
    * Refetches the project's tickets in place, without the loading state.
-   * The result is dropped if a local change happened while it was in flight,
-   * so it never undoes an optimistic move or a just-saved edit.
+   * The result is dropped (`stale`) if a local change happened while it was
+   * in flight, so it never undoes an optimistic move or a just-saved edit.
    */
-  const refresh = useCallback(async () => {
-    if (!projectKey) return
+  const refresh = useCallback(async (): Promise<RefreshResult> => {
+    if (!projectKey || !projectId) return "failed"
     const key = projectKey
+    const id = projectId
+    if (movesInFlightRef.current > 0 || dragActiveRef.current) return "stale"
     const edits = localEditsRef.current
-    lastRefreshRef.current = Date.now()
     try {
-      const response = await listTicketsAction({ project: key })
+      const response = await listBoardTicketsAction(key)
+      if (!response.ok) return "failed"
+      // The key now names a different (re-created) project; the version
+      // check reports it gone, so don't show its tickets under this one.
+      if (response.data.projectId !== id) return "failed"
       if (
-        !response.ok ||
+        currentProjectIdRef.current !== id ||
         localEditsRef.current !== edits ||
         movesInFlightRef.current > 0 ||
         dragActiveRef.current
       ) {
-        return
+        return "stale"
       }
-      updateTickets(key, () => response.data)
+      shownVersionRef.current = { projectId: id, version: response.data.version }
+      updateTickets(key, () => response.data.tickets)
+      return "applied"
     } catch {
       // A background refresh failing is not worth an error state.
+      return "failed"
     }
-  }, [projectKey, updateTickets])
+  }, [projectKey, projectId, updateTickets])
 
-  useEffect(() => {
-    if (!projectKey) return
-    lastRefreshRef.current = Date.now()
-    function onReturn() {
-      if (document.visibilityState !== "visible") return
-      if (dragActiveRef.current || movesInFlightRef.current > 0) return
-      if (Date.now() - lastRefreshRef.current < REFRESH_THROTTLE_MS) return
-      void refresh()
-    }
-    window.addEventListener("focus", onReturn)
-    document.addEventListener("visibilitychange", onReturn)
-    return () => {
-      window.removeEventListener("focus", onReturn)
-      document.removeEventListener("visibilitychange", onReturn)
-    }
-  }, [projectKey, refresh])
+  const shownVersion = useCallback(() => {
+    const shown = shownVersionRef.current
+    return shown && shown.projectId === projectId ? shown.version : null
+  }, [projectId])
+
+  const onGone = useCallback(() => onProjectGone?.(), [onProjectGone])
+
+  useLiveUpdates({
+    projectKey,
+    projectId,
+    mode: liveMode,
+    refresh,
+    shownVersion,
+    onGone,
+  })
 
   /**
    * Moves a ticket into `status` at its place among `visibleIds` (the lane's

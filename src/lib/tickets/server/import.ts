@@ -6,6 +6,7 @@ import type { PgUpdateSetSource } from "drizzle-orm/pg-core"
 
 import { getDb } from "@/db"
 import { projects, tickets } from "@/db/schema"
+import { bumpProjectVersion } from "@/lib/live/version"
 import { formatTicketId } from "@/lib/tickets/ids"
 import {
   conflict,
@@ -252,7 +253,7 @@ async function reserveNumbers(
 }
 
 /**
- * One atomic batch. New rows go in a single INSERT; Postgres checks the
+ * One atomic batch, starting with the project's version bump. New rows go in a single INSERT; Postgres checks the
  * self-referencing parent foreign key at the end of that statement, so
  * parents and children can arrive together in any order.
  */
@@ -287,7 +288,8 @@ async function writeBatch(
   const [first, ...rest] = statements
   if (!first) return
   try {
-    await db.batch([first, ...rest])
+    // Project row first, like every board write, so writes never deadlock.
+    await db.batch([bumpProjectVersion(project.id), first, ...rest])
   } catch (error) {
     if (isUniqueViolation(error, "tickets_project_ref")) {
       throw conflict(

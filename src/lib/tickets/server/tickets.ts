@@ -33,10 +33,12 @@ import {
   type TicketRecord,
 } from "@/lib/tickets/server/map"
 import { appendModel } from "@/lib/tickets/server/models"
+import { bumpProjectVersion, VERSION_BUMP } from "@/lib/live/version"
 import { requireProject } from "@/lib/tickets/server/projects"
 import { compareBoardTickets, compareTickets } from "@/lib/tickets/sort"
 import { isTicketStatus, type TicketStatus } from "@/lib/tickets/status"
 import type {
+  BoardTicketsDTO,
   TicketDetailDTO,
   TicketDTO,
   TicketNoteDTO,
@@ -66,10 +68,7 @@ const parentTicket = alias(tickets, "parent_ticket")
  * (`tickets_parent_id_idx`, `ticket_notes_ticket_id_idx`), so a list is still
  * one round trip.
  */
-async function loadRecords(
-  userId: string,
-  where: SQL | undefined
-): Promise<TicketRecord[]> {
+function recordsQuery(userId: string, where: SQL | undefined) {
   return getDb()
     .select({
       ticket: tickets,
@@ -102,6 +101,13 @@ async function loadRecords(
       )
     )
     .where(and(eq(tickets.userId, userId), where))
+}
+
+async function loadRecords(
+  userId: string,
+  where: SQL | undefined
+): Promise<TicketRecord[]> {
+  return recordsQuery(userId, where)
 }
 
 const byListOrder = (a: TicketRecord, b: TicketRecord) =>
@@ -276,6 +282,43 @@ export async function listTickets(
   return records.map(toTicketDTO)
 }
 
+/**
+ * Every ticket in one project for the board (list order), with the project's
+ * live-updates version (AGI-18). The version is read first and the tickets
+ * second in one batch, so the version is never newer than the tickets: a
+ * board that compares it with `/api/live` never misses a change. Not part of
+ * the public v1 API.
+ */
+export async function listBoardTickets(
+  userId: string,
+  projectKey: string
+): Promise<BoardTicketsDTO> {
+  const key = projectKey.trim().toUpperCase()
+  const db = getDb()
+  // One round trip: the project's version first, then its tickets, so the
+  // version is never newer than the list it comes with.
+  const [found, records] = await db.batch([
+    db
+      .select({ id: projects.id, version: projects.version })
+      .from(projects)
+      .where(and(eq(projects.userId, userId), eq(projects.key, key)))
+      .limit(1),
+    recordsQuery(userId, eq(projects.key, key)),
+  ])
+  const [project] = found
+  if (!project) throw notFound(`Project ${key} not found`)
+  records.sort(byListOrder)
+  return {
+    projectId: project.id,
+    version: String(project.version),
+    // A project re-created between the two reads has a new id; keep only
+    // the tickets of the row the version belongs to.
+    tickets: records
+      .filter((record) => record.ticket.projectId === project.id)
+      .map(toTicketDTO),
+  }
+}
+
 /** The ticket, its parent, its children (list order) and notes (oldest first). */
 export async function getTicketDetail(
   userId: string,
@@ -339,7 +382,7 @@ export async function createTicket(
   try {
     const result = await getDb().execute(sql`
       with n as (
-        update projects set ticket_seq = ticket_seq + 1
+        update projects set ticket_seq = ticket_seq + 1, ${VERSION_BUMP}
         where id = ${project.id}::uuid and user_id = ${userId}
         returning ticket_seq
       )
@@ -423,11 +466,15 @@ export async function updateTicket(
     set.parentId = parentId
   }
 
+  const db = getDb()
   try {
-    await getDb()
-      .update(tickets)
-      .set(set)
-      .where(and(eq(tickets.id, ticket.id), eq(tickets.userId, userId)))
+    await db.batch([
+      bumpProjectVersion(ticket.projectId),
+      db
+        .update(tickets)
+        .set(set)
+        .where(and(eq(tickets.id, ticket.id), eq(tickets.userId, userId))),
+    ])
   } catch (error) {
     throw refConflict(error, projectKey, patch.ref)
   }
@@ -440,9 +487,13 @@ export async function deleteTicket(
   address: string
 ): Promise<string> {
   const { ticket, projectKey } = await resolveRecord(userId, address)
-  await getDb()
-    .delete(tickets)
-    .where(and(eq(tickets.id, ticket.id), eq(tickets.userId, userId)))
+  const db = getDb()
+  await db.batch([
+    bumpProjectVersion(ticket.projectId),
+    db
+      .delete(tickets)
+      .where(and(eq(tickets.id, ticket.id), eq(tickets.userId, userId))),
+  ])
   return formatTicketId(projectKey, ticket.number)
 }
 
@@ -465,11 +516,13 @@ export async function addNote(
     .insert(ticketNotes)
     .values({ ticketId: ticket.id, text, author, model })
     .returning()
+  const bump = bumpProjectVersion(ticket.projectId)
   if (!model) {
-    const [row] = await insert
+    const [, [row]] = await db.batch([bump, insert])
     return toTicketNoteDTO(row)
   }
-  const [[row]] = await db.batch([
+  const [, [row]] = await db.batch([
+    bump,
     insert,
     db
       .update(tickets)
@@ -563,6 +616,8 @@ export async function moveTicket(
         ]
   )
 
-  await db.batch([first, ...reorders])
+  // The project row is locked first, like every other board write (createTicket
+  // bumps it before inserting), so concurrent writes never deadlock.
+  await db.batch([bumpProjectVersion(moved.projectId), first, ...reorders])
   return getTicketById(userId, ticketId)
 }

@@ -1,5 +1,6 @@
 import type { ReactNode, RefObject } from "react"
 
+import type { LiveChoice, LiveMode } from "@/lib/live/mode"
 import type {
   ModelFilterOption,
   PriorityFilter,
@@ -21,6 +22,13 @@ export const VIEW_LABELS: Record<TicketsView, string> = {
   table: "Table",
 }
 
+/** This browser's live update choice, and the server default "Auto" means. */
+export type LiveUpdatesSetting = {
+  choice: LiveChoice
+  serverMode: LiveMode
+  onChoiceChange: (choice: LiveChoice) => void
+}
+
 /** Page-level actions: dialogs, the sheet and the project switcher. */
 export type TicketsP2Callbacks = {
   onNewTicket?: (status?: TicketStatus) => void
@@ -31,6 +39,8 @@ export type TicketsP2Callbacks = {
   /** The header's "More" menu button; focus returns here after a dialog it opened. */
   projectMenuRef?: RefObject<HTMLButtonElement | null>
   onOpenApiKeys?: () => void
+  /** The "Live updates" choice in the More menu. */
+  liveUpdates?: LiveUpdatesSetting
   onOpenTicket?: (ticket: TicketDTO) => void
   onNewTicketInStatus?: (status: TicketStatus) => void
   /** Opens the project switcher; otherwise the name renders as a plain title. */

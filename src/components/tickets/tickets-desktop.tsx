@@ -13,6 +13,7 @@ import {
 } from "lucide-react"
 
 import { ThemeToggle } from "@/components/theme-toggle"
+import { LiveUpdatesMenu } from "@/components/tickets/live-updates-menu"
 import { TicketBoard } from "@/components/tickets/ticket-board"
 import { TicketListView } from "@/components/tickets/ticket-list-view"
 import {
@@ -92,6 +93,7 @@ export function TicketsDesktop(props: TicketsDesktopProps) {
     onDeleteProject,
     projectMenuRef,
     onOpenApiKeys,
+    liveUpdates,
     onOpenTicket,
     onNewTicketInStatus,
     renderProjectTitle,
@@ -226,7 +228,7 @@ export function TicketsDesktop(props: TicketsDesktopProps) {
                   <Ellipsis />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="min-w-44">
+              <DropdownMenuContent align="end" className="min-w-60">
                 <DropdownMenuItem onSelect={() => onNewProject?.()}>
                   <Plus />
                   New project
@@ -251,6 +253,7 @@ export function TicketsDesktop(props: TicketsDesktopProps) {
                   <KeyRound />
                   API keys
                 </DropdownMenuItem>
+                {liveUpdates ? <LiveUpdatesMenu setting={liveUpdates} /> : null}
               </DropdownMenuContent>
             </DropdownMenu>
             <ThemeToggle />

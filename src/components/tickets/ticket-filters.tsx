@@ -92,7 +92,7 @@ export function MilestoneRadioGroup({
   )
 }
 
-const menuLabelClass =
+export const menuLabelClass =
   "text-1 font-semibold tracking-caps text-muted-foreground uppercase"
 
 /** Picking an item keeps the menu open. */

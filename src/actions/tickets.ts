@@ -2,7 +2,11 @@
 
 import { z } from "zod"
 
-import { requireUserId, UnauthorizedError } from "@/lib/auth/session"
+import {
+  requireReadUserId,
+  requireUserId,
+  UnauthorizedError,
+} from "@/lib/auth/session"
 import { isTicketError, safeErrorSummary } from "@/lib/tickets/server/errors"
 import {
   createApiKey,
@@ -20,13 +24,14 @@ import {
   createTicket,
   deleteTicket,
   getTicketDetail,
-  listTickets,
+  listBoardTickets,
   moveTicket,
   updateTicket,
 } from "@/lib/tickets/server/tickets"
 import type {
   ApiErrorCode,
   ApiKeyDTO,
+  BoardTicketsDTO,
   ProjectDeleteResultDTO,
   ProjectDTO,
   TicketDTO,
@@ -41,7 +46,6 @@ import {
   projectRenameSchema,
   statusSchema,
   ticketCreateSchema,
-  ticketListQuerySchema,
   ticketPatchSchema,
 } from "@/lib/tickets/validation"
 
@@ -78,10 +82,11 @@ function fail<T>(code: ApiErrorCode, message: string): TicketActionResult<T> {
  */
 async function run<T>(
   name: string,
-  body: (userId: string) => Promise<T>
+  body: (userId: string) => Promise<T>,
+  currentUserId: () => Promise<string> = requireUserId
 ): Promise<TicketActionResult<T>> {
   try {
-    const userId = await requireUserId()
+    const userId = await currentUserId()
     return { ok: true, data: await body(userId) }
   } catch (error) {
     if (error instanceof UnauthorizedError) {
@@ -141,11 +146,15 @@ export async function deleteProjectAction(
   )
 }
 
-export async function listTicketsAction(
-  query: z.input<typeof ticketListQuerySchema>
-): Promise<TicketActionResult<TicketDTO[]>> {
-  return run("listTickets", (userId) =>
-    listTickets(userId, ticketListQuerySchema.parse(query))
+/** The board's load: one project's tickets and its live-updates version. */
+export async function listBoardTicketsAction(
+  project: string
+): Promise<TicketActionResult<BoardTicketsDTO>> {
+  // Read-only and run on every live refresh: the cached session is enough.
+  return run(
+    "listBoardTickets",
+    (userId) => listBoardTickets(userId, projectKeySchema.parse(project)),
+    requireReadUserId
   )
 }
 

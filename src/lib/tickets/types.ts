@@ -17,6 +17,18 @@ export type ProjectDTO = {
   created_at: string
 }
 
+/**
+ * The board's load of one project (app only, not the v1 API): its tickets and
+ * the project's live-updates version (decimal string) they are at least as
+ * new as.
+ */
+export type BoardTicketsDTO = {
+  /** The project row the list belongs to; a re-created project has a new id. */
+  projectId: string
+  version: string
+  tickets: TicketDTO[]
+}
+
 /** What `DELETE /projects/:key` removed: the project key and its ticket count. */
 export type ProjectDeleteResultDTO = {
   deleted: string
