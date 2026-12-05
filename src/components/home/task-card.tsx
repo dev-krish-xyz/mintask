@@ -114,7 +114,7 @@ export function TaskCard({
             }}
             placeholder="New task"
             className={cn(
-              "relative rounded-md text-[17px] leading-[1.3] font-bold tracking-[-0.022em] break-words",
+              "relative rounded-md text-5 font-bold break-words",
               // 44px tall hit area on touch without changing the layout.
               "pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-3",
               isComplete ? "text-muted-foreground" : "text-foreground"
@@ -127,7 +127,7 @@ export function TaskCard({
         </h3>
 
         {hasSubtasks ? (
-          <span className="inline-flex shrink-0 items-center gap-1.5 pt-0.5 text-[12px] font-medium whitespace-nowrap text-muted-foreground tabular-nums">
+          <span className="inline-flex shrink-0 items-center gap-1.5 pt-0.5 text-2 font-medium whitespace-nowrap text-muted-foreground tabular-nums">
             <span className="sr-only">Steps done: </span>
             {progress.completedCount}/{progress.total}
             <span

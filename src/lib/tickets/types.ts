@@ -17,6 +17,18 @@ export type ProjectDTO = {
   created_at: string
 }
 
+/**
+ * The board's load of one project (app only, not the v1 API): its tickets and
+ * the project's live-updates version (decimal string) they are at least as
+ * new as.
+ */
+export type BoardTicketsDTO = {
+  /** The project row the list belongs to; a re-created project has a new id. */
+  projectId: string
+  version: string
+  tickets: TicketDTO[]
+}
+
 /** What `DELETE /projects/:key` removed: the project key and its ticket count. */
 export type ProjectDeleteResultDTO = {
   deleted: string
@@ -44,6 +56,10 @@ export type TicketDTO = {
   parent: string | null
   brief_path: string | null
   pr_url: string | null
+  /** AI model of the latest change that named one, for example `claude-opus-5-5`. */
+  model: string | null
+  /** Every AI model that changed the ticket or wrote a note on it, first seen first. */
+  models: string[]
   sort_order: number
   created_at: string
   updated_at: string
@@ -60,6 +76,8 @@ export type TicketNoteDTO = {
   /** `me` for notes written in the app, otherwise the API key's name. */
   author: string
   text: string
+  /** AI model that wrote the note, or null. */
+  model: string | null
   created_at: string
 }
 
@@ -99,6 +117,7 @@ export type ApiErrorCode =
   | "validation_failed"
   | "payload_too_large"
   | "confirmation_required"
+  | "rate_limited"
   | "internal"
 
 export type ApiErrorBody = {

@@ -65,7 +65,7 @@ export function MobileTabBar({ tab, onTabChange }: MobileTabBarProps) {
                   onClick={() => onTabChange(id)}
                   className={cn(
                     focusRing,
-                    "group relative z-10 flex min-h-12 w-full flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] whitespace-nowrap transition-colors",
+                    "group relative z-10 flex min-h-12 w-full flex-col items-center justify-center gap-0.5 rounded-xl text-1 whitespace-nowrap transition-colors",
                     active
                       ? "font-semibold text-foreground"
                       : "font-medium text-muted-foreground hover:text-foreground"

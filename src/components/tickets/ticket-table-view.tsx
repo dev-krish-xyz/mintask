@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react"
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react"
 
+import { ModelBadge } from "@/components/tickets/model-badge"
 import {
   DueDateLabel,
   KIND_META,
@@ -43,18 +44,22 @@ const COLUMNS: readonly Column[] = [
   { id: "priority", label: "Priority", sortKey: "priority", className: "w-[112px]" },
   { id: "due", label: "Due date", sortKey: "due", className: "w-[112px]" },
   { id: "milestone", label: "Milestone", sortKey: null, className: "w-[128px]" },
+  { id: "model", label: "Model", sortKey: null, className: "w-[136px]" },
   { id: "progress", label: "Progress", sortKey: "progress", className: "w-[168px]" },
 ]
 
-/** Desktop: Task gets at least 300px next to 660px of fixed columns. */
+/**
+ * Desktop: Task gets at least 300px next to 796px of fixed columns.
+ * Phone: the 240px frozen Task column plus the same 796px.
+ */
 const tableClass = (isPhone: boolean) =>
   cn(
     "w-full table-fixed border-separate border-spacing-0 text-left",
-    isPhone ? "min-w-[900px]" : "min-w-[960px]"
+    isPhone ? "min-w-[1036px]" : "min-w-[1096px]"
   )
 
 const thClass =
-  "sticky top-0 z-[2] h-10 border-b border-border bg-card px-3 text-[12.5px] font-medium whitespace-nowrap text-muted-foreground first:pl-4 last:pr-4"
+  "sticky top-0 z-[2] h-10 border-b border-border bg-card px-3 text-3 font-medium whitespace-nowrap text-muted-foreground first:pl-4 last:pr-4"
 
 const tdClass =
   "border-b border-border/70 px-3 py-3 align-middle first:pl-4 last:pr-4 [tr:last-child>&]:border-b-0"
@@ -111,9 +116,14 @@ export function TicketTableView({
   if (projectEmpty) return <NoTickets onNewTicket={() => onNewTicket?.()} />
 
   return (
-    <div className={cn(surfaceClass, "flex min-h-0 flex-1 flex-col", className)}>
+    <div className={cn(surfaceClass, "flex min-h-0 max-h-full flex-col", className)}>
+      {/*
+       * `relative` makes the scroller the containing block of the sr-only
+       * (absolute) labels in the cells; without it they escape the scroller's
+       * clip and widen the page's scroll box on phone.
+       */}
       <div
-        className="no-scrollbar min-h-0 flex-1 overflow-auto overscroll-contain"
+        className="no-scrollbar relative min-h-0 flex-1 overflow-auto overscroll-contain"
         onScroll={(event) => setScrolled(event.currentTarget.scrollLeft > 0)}
       >
         <table className={tableClass(isPhone)}>
@@ -196,7 +206,7 @@ function HeaderCell({
       <button
         type="button"
         className={cn(
-          "group/sort -ml-1.5 inline-flex h-7 items-center gap-1 rounded-md px-1.5 outline-none transition-colors duration-150 ease-out hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
+          "group/sort relative -ml-1.5 inline-flex h-7 items-center before:absolute before:inset-x-0 before:top-1/2 before:h-11 before:-translate-y-1/2 gap-1 rounded-md px-1.5 outline-none transition-colors duration-150 ease-out hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
           active && "text-foreground"
         )}
         onClick={() => onSortChange(nextTableSort(sort, sortKey))}
@@ -219,7 +229,7 @@ function HeaderCell({
 
 function EmptyCell({ label }: { label: string }) {
   return (
-    <span className="text-[12px] text-muted-foreground/60">
+    <span className="text-2 text-muted-foreground/60">
       <span aria-hidden="true">–</span>
       <span className="sr-only">{label}</span>
     </span>
@@ -265,13 +275,13 @@ function TableRow({
         <div className="flex min-w-0 items-center gap-2">
           <KindIcon kind={ticket.kind} />
           <span className="sr-only">{KIND_META[ticket.kind].label}</span>
-          <span className="shrink-0 font-mono text-[11.5px] text-muted-foreground tabular-nums">
+          <span className="shrink-0 font-mono text-2 text-muted-foreground tabular-nums">
             {ticket.key}
           </span>
           <button
             type="button"
             data-ticket-id={ticket.key}
-            className="min-w-0 truncate rounded-sm text-left text-[14.5px] font-bold text-foreground outline-none focus-visible:underline focus-visible:decoration-2 focus-visible:ring-2 focus-visible:ring-ring/50"
+            className="min-w-0 truncate rounded-sm text-left text-4 font-bold text-foreground outline-none focus-visible:underline focus-visible:decoration-2 focus-visible:ring-2 focus-visible:ring-ring/50"
             onClick={(event) => {
               event.stopPropagation()
               onOpen()
@@ -281,13 +291,13 @@ function TableRow({
           </button>
         </div>
         {excerpt ? (
-          <p className="mt-0.5 truncate text-[12.5px] text-muted-foreground">
+          <p className="mt-0.5 truncate text-3 text-muted-foreground">
             {excerpt}
           </p>
         ) : null}
       </td>
       <td className={tdClass}>
-        <span className="inline-flex h-6 items-center gap-1.5 rounded-full bg-foreground/[0.05] px-2 text-[12px] font-medium whitespace-nowrap text-foreground dark:bg-white/[0.07]">
+        <span className="inline-flex h-6 items-center gap-1.5 rounded-full bg-foreground/[0.05] px-2 text-2 font-medium whitespace-nowrap text-foreground dark:bg-white/[0.07]">
           <StatusDot status={ticket.status} />
           {STATUS_META[ticket.status].label}
         </span>
@@ -308,11 +318,24 @@ function TableRow({
       </td>
       <td className={tdClass}>
         {ticket.milestone ? (
-          <span className="block truncate text-[13px] text-muted-foreground">
+          <span className="block truncate text-3 text-muted-foreground">
             {ticket.milestone}
           </span>
         ) : (
           <EmptyCell label="No milestone" />
+        )}
+      </td>
+      <td className={tdClass}>
+        {ticket.model ? (
+          <ModelBadge
+            model={ticket.model}
+            className="flex max-w-full"
+            logoClassName="size-3.5"
+            textClassName="text-3 text-muted-foreground"
+            srLabel={false}
+          />
+        ) : (
+          <EmptyCell label="No model" />
         )}
       </td>
       <td className={tdClass}>
@@ -349,7 +372,7 @@ function ProgressBar({ done, total }: { done: number; total: number }) {
       </span>
       <span
         aria-hidden="true"
-        className="w-9 text-right text-[12px] text-muted-foreground tabular-nums"
+        className="w-9 text-right text-2 text-muted-foreground tabular-nums"
       >
         {percent}%
       </span>
@@ -363,6 +386,7 @@ const SKELETON_BARS: Record<string, string> = {
   priority: "w-14",
   due: "w-14",
   milestone: "w-16",
+  model: "w-16",
   progress: "w-28",
 }
 
@@ -378,11 +402,11 @@ export function TableSkeleton({
     <div
       aria-busy="true"
       aria-label="Loading tickets"
-      className={cn(surfaceClass, "flex min-h-0 flex-1 flex-col", className)}
+      className={cn(surfaceClass, "flex min-h-0 max-h-full flex-col", className)}
     >
       <div
         aria-hidden="true"
-        className="no-scrollbar min-h-0 flex-1 overflow-auto overscroll-contain"
+        className="no-scrollbar relative min-h-0 flex-1 overflow-auto overscroll-contain"
       >
         <table className={tableClass(isPhone)}>
           <thead>

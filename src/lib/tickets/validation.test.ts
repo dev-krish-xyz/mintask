@@ -5,6 +5,7 @@ import {
   isCalendarDate,
   noteCreateSchema,
   LIMITS,
+  modelSchema,
   projectCreateSchema,
   projectRenameSchema,
   ticketCreateSchema,
@@ -284,4 +285,24 @@ describe("importSchema", () => {
     expect(importSchema.safeParse({ project: "CB", tickets: [{ title: "x" }] }).success).toBe(false)
     expect(importSchema.safeParse({ project: "CB", tickets: [{ ref: "A" }] }).success).toBe(false)
   })
+})
+
+describe("modelSchema", () => {
+  it.each([
+    "claude-opus-5-5",
+    "gpt-5.1",
+    "anthropic/claude-sonnet-4@20250514",
+    "org:model_v2+beta",
+    "x",
+    `a${"b".repeat(63)}`,
+  ])("accepts %s", (value) => {
+    expect(modelSchema.safeParse(value).success).toBe(true)
+  })
+
+  it.each(["", "a".repeat(65), "bad model", "-x", ".x", "claude\n", "modèle"])(
+    "rejects %j",
+    (value) => {
+      expect(modelSchema.safeParse(value).success).toBe(false)
+    }
+  )
 })

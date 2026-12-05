@@ -45,6 +45,16 @@ Its folder has mode 700 and the file has mode 600, so only you can read it.
 An env var wins over the config file, one setting at a time.
 A trailing slash on the URL is ignored.
 
+## AI model
+
+`add`, `move`, `edit`, `link`, `note` and `import` take `--model NAME`, the AI model making the change, for example `--model claude-opus-5-5`.
+Without the flag, `mt` uses the `MINTASK_MODEL` env var, so an agent can set it once per session.
+The flag wins over the env var, and an empty value (`--model ""` or `MINTASK_MODEL=`) means no model.
+`mt` sends the model as the `X-Mintask-Model` header, and only on those writes.
+The server checks it: 1 to 64 characters of letters, digits and `. _ : / @ + -`, starting with a letter or digit.
+A bad value fails with the server's message, for example `mt: X-Mintask-Model: use 1 to 64 characters: ...`.
+A note keeps its model, and a ticket shows the model of its latest change that named one.
+
 ## Ticket ids and statuses
 
 A ticket id is either `KEY-NUMBER`, like `CB-12`, or `KEY:REF`, like `CB:M0-2`.
@@ -144,6 +154,7 @@ ref        M0-2
 brief      briefs/M0-2.md
 pr         -
 done_at    -
+model      claude-opus-5-5
 
 Short markdown.
 
@@ -151,16 +162,17 @@ children (1):
   CB-14  backlog  M0  M0-3  policies
 
 notes (1):
-  2026-12-02 10:31  claude-dev  Opened PR, waiting on review.
+  2026-12-02 10:31  claude-dev (claude-opus-5-5)  Opened PR, waiting on review.
 ```
 
 Note times are in UTC.
+A note written with a model shows it in brackets after the author.
 
 ### mt add TITLE --project KEY
 
 Creates a ticket and prints its line.
 New tickets default to kind `task` and status `backlog`.
-Optional flags: `--milestone`, `--kind`, `--parent` (`CB-3`, `CB:M0` or a bare ref like `M0`), `--brief PATH`, `--ref REF`, `--body TEXT`, `--status`, `--priority P` and `--due YYYY-MM-DD`.
+Optional flags: `--milestone`, `--kind`, `--parent` (`CB-3`, `CB:M0` or a bare ref like `M0`), `--brief PATH`, `--ref REF`, `--body TEXT`, `--status`, `--priority P`, `--due YYYY-MM-DD` and `--model NAME` (see [AI model](#ai-model)).
 
 ```sh
 $ mt add "db roles and RLS" --project CB --milestone M0 --kind brief --ref M0-2 --parent M0
@@ -204,10 +216,11 @@ pr  https://github.com/acme/citedby/pull/4
 
 Adds a note to a ticket.
 The note's author is the name of your API key.
+`--model NAME` records the AI model that wrote it.
 
 ```sh
-$ mt note CB-12 "Opened PR, waiting on review."
-2026-12-02 10:31  claude-dev  Opened PR, waiting on review.
+$ mt note CB-12 "Opened PR, waiting on review." --model claude-opus-5-5
+2026-12-02 10:31  claude-dev (claude-opus-5-5)  Opened PR, waiting on review.
 ```
 
 ### mt rm ID
@@ -275,6 +288,7 @@ Unknown flags are errors.
 ## For AI agents
 
 - Set `MINTASK_API_KEY` (and `MINTASK_URL` if needed) in the environment, or have a human run `mt login` once.
+- Name your model on every write with `--model claude-opus-5-5`, or set `MINTASK_MODEL` once per session.
 - Use `--json` whenever you parse output.
 - Always pass `--yes` to `mt rm`, because there is no terminal to confirm on.
 - Check the exit code: 0 means it worked, 1 means it did not, and stderr says why.

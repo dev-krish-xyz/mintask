@@ -4,8 +4,35 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* App type scale: steps 1 to 8. The role table in notes/design/type-scale-spec.md says which step each role uses. */
+@theme {
+  --text-*: initial;
+  --text-1: 0.6875rem;
+  --text-1--line-height: calc(14 / 11);
+  --text-2: 0.75rem;
+  --text-2--line-height: calc(16 / 12);
+  --text-3: 0.8125rem;
+  --text-3--line-height: calc(18 / 13);
+  --text-4: 0.875rem;
+  --text-4--line-height: calc(20 / 14);
+  --text-5: 1rem;
+  --text-5--line-height: calc(22 / 16);
+  --text-5--letter-spacing: -0.015em;
+  --text-6: 1.25rem;
+  --text-6--line-height: calc(26 / 20);
+  --text-6--letter-spacing: -0.03em;
+  --text-7: 1.75rem;
+  --text-7--line-height: calc(32 / 28);
+  --text-7--letter-spacing: -0.04em;
+  --text-8: 2.125rem;
+  --text-8--line-height: calc(36 / 34);
+  --text-8--letter-spacing: -0.045em;
+  --tracking-caps: 0.05em;
+}
+
 @theme inline {
   --color-background: var(--background);
+  --color-placeholder: var(--placeholder);
   --color-foreground: var(--foreground);
   --font-sans: "Geist", "Geist Fallback", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Geist Mono", "Geist Mono Fallback", ui-monospace, monospace;
@@ -61,6 +88,7 @@
   --secondary-foreground: oklch(0.2 0 0);
   --muted: oklch(0.965 0 0);
   --muted-foreground: oklch(0.47 0 0);
+  --placeholder: oklch(0.54 0 0); /* about 5.1:1 on white, 4.6:1 on --muted */
   --accent: oklch(0.965 0 0);
   --accent-foreground: oklch(0.2 0 0);
   --destructive: oklch(0.577 0.245 27.325);
@@ -96,6 +124,7 @@
   --secondary-foreground: oklch(0.97 0 0);
   --muted: oklch(0.28 0 0);
   --muted-foreground: oklch(0.7 0 0);
+  --placeholder: oklch(0.62 0 0); /* about 4.7:1 on --card, 5.3:1 on --background */
   --accent: oklch(0.28 0 0);
   --accent-foreground: oklch(0.97 0 0);
   --destructive: oklch(0.704 0.191 22.216);

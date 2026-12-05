@@ -47,6 +47,21 @@ export async function requireUserId(): Promise<string> {
 }
 
 /**
+ * For the board's live version checks and stream, which reveal only a version
+ * number: the signed-in user id, or throws UnauthorizedError. Uses the
+ * 5-minute session cookie cache, as page rendering does, which saves a
+ * database round trip per check. Anything that returns data or writes uses
+ * `requireUserId`.
+ */
+export async function requireReadUserId(): Promise<string> {
+  const bypassUserId = devBypassUserId()
+  if (bypassUserId) return bypassUserId
+  const session = await getSession()
+  if (!session) throw new UnauthorizedError()
+  return session.user.id
+}
+
+/**
  * For pages: the signed-in user id, or a redirect to sign in that brings the
  * person back to `path` afterwards.
  */

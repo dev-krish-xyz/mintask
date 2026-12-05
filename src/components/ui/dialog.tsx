@@ -64,7 +64,7 @@ function DialogContent({
         // Motion: --mt-ease-out, --mt-dur-base (200ms) in from scale 0.96,
         // --mt-dur-exit (140ms) out to scale 0.98. Scale is motion-safe only.
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] outline-none data-closed:duration-140 sm:max-w-sm data-open:animate-in data-open:fade-in-0 motion-safe:data-open:zoom-in-96 data-closed:animate-out data-closed:fade-out-0 motion-safe:data-closed:zoom-out-98",
+          "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-3 text-popover-foreground ring-1 ring-foreground/10 duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] outline-none data-closed:duration-140 sm:max-w-sm data-open:animate-in data-open:fade-in-0 motion-safe:data-open:zoom-in-96 data-closed:animate-out data-closed:fade-out-0 motion-safe:data-closed:zoom-out-98",
           className
         )}
         {...props}
@@ -133,7 +133,7 @@ function DialogTitle({
     <DialogPrimitive.Title
       data-slot="dialog-title"
       className={cn(
-        "font-heading text-base leading-none font-medium",
+        "font-heading text-5 font-medium",
         className
       )}
       {...props}
@@ -149,7 +149,7 @@ function DialogDescription({
     <DialogPrimitive.Description
       data-slot="dialog-description"
       className={cn(
-        "text-sm text-muted-foreground *:[a]:underline *:[a]:underline-offset-3 *:[a]:hover:text-foreground",
+        "text-4 text-muted-foreground *:[a]:underline *:[a]:underline-offset-3 *:[a]:hover:text-foreground",
         className
       )}
       {...props}

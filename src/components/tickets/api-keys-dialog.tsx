@@ -27,6 +27,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { useToday } from "@/hooks/use-today"
 import type { ApiKeyDTO } from "@/lib/tickets/types"
 import { apiKeyCreateSchema, LIMITS } from "@/lib/tickets/validation"
 
@@ -53,12 +54,12 @@ export function ApiKeysDialog({ open, onOpenChange }: ApiKeysDialogProps) {
 }
 
 /** "Created Nov 3", with the year when it is not this year. */
-function formatCreated(iso: string) {
+function formatCreated(iso: string, today: string) {
   const date = new Date(iso)
   return date.toLocaleDateString(undefined, {
     month: "short",
     day: "numeric",
-    ...(date.getFullYear() === new Date().getFullYear()
+    ...(String(date.getFullYear()) === today.slice(0, 4)
       ? {}
       : { year: "numeric" }),
   })
@@ -81,6 +82,8 @@ type ListState = {
 }
 
 function ApiKeysPanel() {
+  // Keys load client-side after opening, so `today` is known when they show.
+  const today = useToday()
   const [attempt, setAttempt] = useState(0)
   const [list, setList] = useState<ListState | null>(null)
 
@@ -213,10 +216,10 @@ function ApiKeysPanel() {
   return (
     <>
       <div className="shrink-0 px-5 pt-5 pb-4">
-        <DialogTitle className="text-[13px] font-medium tracking-[0.04em] text-muted-foreground uppercase">
+        <DialogTitle className="text-3 font-medium tracking-caps text-muted-foreground uppercase">
           API keys
         </DialogTitle>
-        <DialogDescription className="mt-1 text-[12.5px]">
+        <DialogDescription className="mt-1 text-3">
           Keys let agents read and update your tickets. Each key acts as you.
         </DialogDescription>
 
@@ -225,11 +228,11 @@ function ApiKeysPanel() {
             role="status"
             className="mt-4 rounded-[10px] bg-foreground/[0.04] p-3 ring-1 ring-foreground/10"
           >
-            <p className="text-[12.5px] font-medium text-foreground">
+            <p className="text-3 font-medium text-foreground">
               New key for {shown.name}
             </p>
             <div className="mt-2 flex items-center gap-2 rounded-[14px] bg-card px-2.5 py-2 ring-1 ring-black/[0.05] dark:ring-white/10">
-              <code className="min-w-0 flex-1 font-mono text-[12.5px] break-all text-foreground select-all">
+              <code className="min-w-0 flex-1 font-mono text-3 break-all text-foreground select-all">
                 {shown.key}
               </code>
               <Button
@@ -244,7 +247,7 @@ function ApiKeysPanel() {
                 {copied ? "Copied" : "Copy"}
               </Button>
             </div>
-            <p className="mt-2 flex items-start gap-1.5 text-[12px] text-foreground">
+            <p className="mt-2 flex items-start gap-1.5 text-2 text-foreground">
               <TriangleAlert
                 aria-hidden="true"
                 className="mt-px size-3.5 shrink-0 text-muted-foreground"
@@ -275,7 +278,7 @@ function ApiKeysPanel() {
                 aria-invalid={createError ? true : undefined}
                 autoComplete="off"
                 spellCheck={false}
-                className="h-8 min-w-0 flex-1 font-mono text-[13px]"
+                className="min-w-0 flex-1 font-mono"
                 onChange={(event) => {
                   setName(event.target.value)
                   setCreateError(null)
@@ -283,14 +286,14 @@ function ApiKeysPanel() {
               />
               <Button
                 type="submit"
-                className="h-8 shrink-0 rounded-full px-3.5"
+                className="h-11 shrink-0 rounded-full px-3.5 md:h-10"
                 disabled={!name.trim() || creating}
               >
                 {creating ? "Creating…" : "Create key"}
               </Button>
             </div>
             {createError ? (
-              <p role="alert" className="mt-2 text-[12px] text-destructive">
+              <p role="alert" className="mt-2 text-2 text-destructive">
                 {createError}
               </p>
             ) : null}
@@ -310,7 +313,7 @@ function ApiKeysPanel() {
           </ul>
         ) : status === "error" ? (
           <div role="alert" className="flex flex-col items-center px-5 py-8 text-center">
-            <p className="text-[13px] text-muted-foreground">
+            <p className="text-3 text-muted-foreground">
               Couldn&apos;t load your keys.
             </p>
             <Button
@@ -324,7 +327,7 @@ function ApiKeysPanel() {
             </Button>
           </div>
         ) : keys.length === 0 ? (
-          <p className="px-5 py-8 text-center text-[13px] text-muted-foreground">
+          <p className="px-5 py-8 text-center text-3 text-muted-foreground">
             No keys yet. Create one to let an agent work on your tickets.
           </p>
         ) : (
@@ -332,23 +335,25 @@ function ApiKeysPanel() {
             {keys.map((apiKey) => (
               <li key={apiKey.id} className="flex items-start gap-3 px-5 py-3">
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[14px] font-medium tracking-[-0.015em] text-foreground">
+                  <p className="truncate text-4 font-medium text-foreground">
                     {apiKey.name}
                   </p>
                   {revokeErrors[apiKey.id] ? (
                     <p
                       role="alert"
-                      className="mt-0.5 text-[11.5px] text-destructive"
+                      className="mt-0.5 text-2 text-destructive"
                     >
                       Couldn&apos;t revoke {apiKey.name}. Try again.
                     </p>
                   ) : (
-                    <p className="mt-0.5 flex flex-wrap gap-x-1.5 text-[11.5px] text-muted-foreground">
+                    <p className="mt-0.5 flex flex-wrap gap-x-1.5 text-2 text-muted-foreground">
                       <span className="font-mono">{apiKey.prefix}…</span>
                       <span aria-hidden="true">·</span>
                       <span>{formatLastUsed(apiKey.last_used_at)}</span>
                       <span aria-hidden="true">·</span>
-                      <span>Created {formatCreated(apiKey.created_at)}</span>
+                      <span>
+                        Created {formatCreated(apiKey.created_at, today)}
+                      </span>
                     </p>
                   )}
                 </div>

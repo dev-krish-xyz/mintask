@@ -3,6 +3,7 @@
 import { useEffect, useRef, type ReactNode, type RefObject } from "react"
 import { X } from "lucide-react"
 
+import { ModelLogo } from "@/components/tickets/model-badge"
 import {
   BOARD_STATUSES,
   KIND_META,
@@ -27,6 +28,7 @@ import {
   DropdownMenuSubTrigger,
 } from "@/components/ui/dropdown-menu"
 import { PRIORITY_FILTERS, toggleListValue } from "@/lib/tickets/filters"
+import { modelProvider } from "@/lib/tickets/model-provider"
 import { TICKET_KINDS } from "@/lib/tickets/status"
 import { cn } from "@/lib/utils"
 
@@ -36,20 +38,22 @@ export function milestoneLabel(milestone: string) {
   return milestone === NO_MILESTONE ? "No milestone" : milestone
 }
 
-/** "In progress, High, M1a, Bug" for the phone filter summary. */
+/** "In progress, High, M1a, Bug, Opus 5.5" for the phone filter summary. */
 export function filterSummary({
   statuses = [],
   priorities = [],
   milestone,
   kinds,
+  models = [],
   query,
 }: Pick<TicketsViewProps, "milestone" | "kinds" | "query"> &
-  Partial<Pick<TicketsViewProps, "statuses" | "priorities">>) {
+  Partial<Pick<TicketsViewProps, "statuses" | "priorities" | "models">>) {
   const parts: string[] = []
   for (const status of statuses) parts.push(STATUS_META[status].label)
   for (const priority of priorities) parts.push(PRIORITY_META[priority].label)
   if (milestone) parts.push(milestoneLabel(milestone))
   for (const kind of kinds) parts.push(KIND_META[kind].label)
+  parts.push(...models)
   if (query.trim()) parts.push(`“${query.trim()}”`)
   return parts.join(", ")
 }
@@ -88,8 +92,8 @@ export function MilestoneRadioGroup({
   )
 }
 
-const menuLabelClass =
-  "text-[11px] font-medium tracking-[0.04em] text-muted-foreground uppercase"
+export const menuLabelClass =
+  "text-1 font-semibold tracking-caps text-muted-foreground uppercase"
 
 /** Picking an item keeps the menu open. */
 const keepOpen = (event: Event) => event.preventDefault()
@@ -99,17 +103,23 @@ type FilterMenuProps = Pick<
   | "statuses"
   | "priorities"
   | "kinds"
+  | "models"
+  | "modelOptions"
   | "milestones"
   | "milestone"
   | "filtersActive"
   | "onStatusesChange"
   | "onPrioritiesChange"
   | "onToggleKind"
+  | "onModelsChange"
   | "onMilestoneChange"
   | "onClearFilters"
 > & {
-  /** Phone: milestone radios inline instead of a submenu. */
-  milestoneInline?: boolean
+  /**
+   * Phone: the open-ended lists (model, milestone) inline instead of as
+   * submenus, which keep the desktop menu a fixed height.
+   */
+  inlineLists?: boolean
   itemClassName?: string
 }
 
@@ -118,17 +128,41 @@ export function FilterMenuItems({
   statuses,
   priorities,
   kinds,
+  models,
+  modelOptions,
   milestones,
   milestone,
   filtersActive,
   onStatusesChange,
   onPrioritiesChange,
   onToggleKind,
+  onModelsChange,
   onMilestoneChange,
   onClearFilters,
-  milestoneInline = false,
+  inlineLists = false,
   itemClassName,
 }: FilterMenuProps) {
+  const modelItems = modelOptions.map((option) => (
+    <DropdownMenuCheckboxItem
+      key={option.name}
+      checked={models.includes(option.name)}
+      className={itemClassName}
+      onSelect={keepOpen}
+      onCheckedChange={() =>
+        onModelsChange(
+          toggleListValue(
+            models,
+            option.name,
+            modelOptions.map((item) => item.name)
+          )
+        )
+      }
+    >
+      <ModelLogo model={option.model} className="size-3.5" />
+      {option.name}
+    </DropdownMenuCheckboxItem>
+  ))
+
   const radios = (
     <MilestoneRadioGroup
       milestones={milestones}
@@ -190,8 +224,33 @@ export function FilterMenuItems({
         </DropdownMenuCheckboxItem>
       ))}
 
+      {inlineLists && modelOptions.length > 0 ? (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel className={menuLabelClass}>Model</DropdownMenuLabel>
+          {modelItems}
+        </>
+      ) : null}
+
       <DropdownMenuSeparator />
-      {milestoneInline ? (
+      {!inlineLists && modelOptions.length > 0 ? (
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger className={itemClassName}>
+            Model
+            <span className="min-w-0 flex-1 truncate pl-3 text-right text-muted-foreground">
+              {models.length === 0
+                ? "All"
+                : models.length === 1
+                  ? models[0]
+                  : `${models.length} models`}
+            </span>
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent className="max-h-80 min-w-44 overflow-y-auto">
+            {modelItems}
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+      ) : null}
+      {inlineLists ? (
         <>
           <DropdownMenuLabel className={menuLabelClass}>Milestone</DropdownMenuLabel>
           {radios}
@@ -200,7 +259,7 @@ export function FilterMenuItems({
         <DropdownMenuSub>
           <DropdownMenuSubTrigger className={itemClassName}>
             Milestone
-            <span className="ml-auto max-w-[7rem] truncate pl-3 text-muted-foreground">
+            <span className="min-w-0 flex-1 truncate pl-3 text-right text-muted-foreground">
               {milestone ? milestoneLabel(milestone) : "All"}
             </span>
           </DropdownMenuSubTrigger>
@@ -226,7 +285,7 @@ export function FilterMenuItems({
 }
 
 type Chip = {
-  facet: "status" | "priority" | "kind" | "milestone"
+  facet: "status" | "priority" | "kind" | "model" | "milestone"
   name: string
   marks: ReactNode[]
   value: string
@@ -246,10 +305,13 @@ export function FilterChips({
   statuses,
   priorities,
   kinds,
+  models,
+  modelOptions,
   milestone,
   onStatusesChange,
   onPrioritiesChange,
   onKindsChange,
+  onModelsChange,
   onMilestoneChange,
   fallbackFocusRef,
 }: Pick<
@@ -257,10 +319,13 @@ export function FilterChips({
   | "statuses"
   | "priorities"
   | "kinds"
+  | "models"
+  | "modelOptions"
   | "milestone"
   | "onStatusesChange"
   | "onPrioritiesChange"
   | "onKindsChange"
+  | "onModelsChange"
   | "onMilestoneChange"
 > & { fallbackFocusRef: RefObject<HTMLElement | null> }) {
   const chips: Chip[] = []
@@ -310,6 +375,27 @@ export function FilterChips({
       onRemove: () => onKindsChange([]),
     })
   }
+  if (models.length > 0) {
+    // Up to three logos like the other chips, one per provider.
+    const logoModels = new Map<string, string>()
+    for (const name of models) {
+      const model =
+        modelOptions.find((option) => option.name === name)?.model ?? name
+      const key = modelProvider(model) ?? "other"
+      if (!logoModels.has(key)) logoModels.set(key, model)
+    }
+    chips.push({
+      facet: "model",
+      name: "Model",
+      marks: [...logoModels.values()]
+        .slice(0, 3)
+        .map((model) => (
+          <ModelLogo key={model} model={model} className="size-3.5" />
+        )),
+      value: chipValue(models, "models"),
+      onRemove: () => onModelsChange([]),
+    })
+  }
   if (milestone) {
     chips.push({
       facet: "milestone",
@@ -343,14 +429,16 @@ export function FilterChips({
       {chips.map((chip, index) => (
         <span
           key={chip.facet}
-          className="inline-flex h-9 max-w-[18rem] min-w-0 items-center gap-1.5 rounded-[12px] bg-card pr-1 pl-3 text-[13px] ring-1 ring-black/[0.06] dark:ring-white/10"
+          className="inline-flex h-9 max-w-[18rem] min-w-0 items-center gap-1.5 rounded-[12px] bg-card pr-1 pl-3 text-3 ring-1 ring-black/[0.06] dark:ring-white/10"
         >
           <span className="shrink-0 text-muted-foreground">{chip.name}</span>
           {chip.marks.length > 0 ? (
             <span
               className={cn(
                 "flex shrink-0 items-center",
-                chip.facet === "kind" ? "gap-0.5" : "-space-x-0.5"
+                chip.facet === "kind" || chip.facet === "model"
+                  ? "gap-0.5"
+                  : "-space-x-0.5"
               )}
             >
               {chip.marks}

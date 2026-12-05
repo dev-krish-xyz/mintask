@@ -32,10 +32,13 @@ import {
   type ProjectRow,
   type TicketRecord,
 } from "@/lib/tickets/server/map"
+import { appendModel } from "@/lib/tickets/server/models"
+import { bumpProjectVersion, VERSION_BUMP } from "@/lib/live/version"
 import { requireProject } from "@/lib/tickets/server/projects"
 import { compareBoardTickets, compareTickets } from "@/lib/tickets/sort"
 import { isTicketStatus, type TicketStatus } from "@/lib/tickets/status"
 import type {
+  BoardTicketsDTO,
   TicketDetailDTO,
   TicketDTO,
   TicketNoteDTO,
@@ -65,10 +68,7 @@ const parentTicket = alias(tickets, "parent_ticket")
  * (`tickets_parent_id_idx`, `ticket_notes_ticket_id_idx`), so a list is still
  * one round trip.
  */
-async function loadRecords(
-  userId: string,
-  where: SQL | undefined
-): Promise<TicketRecord[]> {
+function recordsQuery(userId: string, where: SQL | undefined) {
   return getDb()
     .select({
       ticket: tickets,
@@ -101,6 +101,13 @@ async function loadRecords(
       )
     )
     .where(and(eq(tickets.userId, userId), where))
+}
+
+async function loadRecords(
+  userId: string,
+  where: SQL | undefined
+): Promise<TicketRecord[]> {
+  return recordsQuery(userId, where)
 }
 
 const byListOrder = (a: TicketRecord, b: TicketRecord) =>
@@ -275,6 +282,43 @@ export async function listTickets(
   return records.map(toTicketDTO)
 }
 
+/**
+ * Every ticket in one project for the board (list order), with the project's
+ * live-updates version (AGI-18). The version is read first and the tickets
+ * second in one batch, so the version is never newer than the tickets: a
+ * board that compares it with `/api/live` never misses a change. Not part of
+ * the public v1 API.
+ */
+export async function listBoardTickets(
+  userId: string,
+  projectKey: string
+): Promise<BoardTicketsDTO> {
+  const key = projectKey.trim().toUpperCase()
+  const db = getDb()
+  // One round trip: the project's version first, then its tickets, so the
+  // version is never newer than the list it comes with.
+  const [found, records] = await db.batch([
+    db
+      .select({ id: projects.id, version: projects.version })
+      .from(projects)
+      .where(and(eq(projects.userId, userId), eq(projects.key, key)))
+      .limit(1),
+    recordsQuery(userId, eq(projects.key, key)),
+  ])
+  const [project] = found
+  if (!project) throw notFound(`Project ${key} not found`)
+  records.sort(byListOrder)
+  return {
+    projectId: project.id,
+    version: String(project.version),
+    // A project re-created between the two reads has a new id; keep only
+    // the tickets of the row the version belongs to.
+    tickets: records
+      .filter((record) => record.ticket.projectId === project.id)
+      .map(toTicketDTO),
+  }
+}
+
 /** The ticket, its parent, its children (list order) and notes (oldest first). */
 export async function getTicketDetail(
   userId: string,
@@ -312,12 +356,20 @@ export async function getTicketDetail(
 }
 
 /**
+ * Options for a write. `model` is the AI model behind it (API callers only):
+ * a string records it on the ticket (and note); absent or null leaves the
+ * ticket's model as it was.
+ */
+export type WriteOptions = { model?: string | null }
+
+/**
  * Creates a ticket at the end of its status column. The project counter bump
  * and the insert are one statement, so concurrent creates get unique numbers.
  */
 export async function createTicket(
   userId: string,
-  input: TicketCreateInput
+  input: TicketCreateInput,
+  { model = null }: WriteOptions = {}
 ): Promise<TicketDTO> {
   const project = await requireProject(userId, input.project)
   const parentId = input.parent
@@ -330,14 +382,15 @@ export async function createTicket(
   try {
     const result = await getDb().execute(sql`
       with n as (
-        update projects set ticket_seq = ticket_seq + 1
+        update projects set ticket_seq = ticket_seq + 1, ${VERSION_BUMP}
         where id = ${project.id}::uuid and user_id = ${userId}
         returning ticket_seq
       )
       insert into tickets (
         user_id, project_id, number, ref, kind, title, body, status,
         priority, due_date,
-        milestone, parent_id, brief_path, pr_url, sort_order, done_at
+        milestone, parent_id, brief_path, pr_url, model, models, sort_order,
+        done_at
       )
       select
         ${userId}, ${project.id}::uuid, n.ticket_seq, ${ref}::text,
@@ -346,7 +399,8 @@ export async function createTicket(
         ${input.priority ?? null}::text, ${input.due_date ?? null}::date,
         ${input.milestone ?? null}::text,
         ${parentId}::uuid, ${input.brief_path ?? null}::text,
-        ${input.pr_url ?? null}::text,
+        ${input.pr_url ?? null}::text, ${model}::text,
+        ${model ? sql`array[${model}::text]` : sql`'{}'::text[]`},
         (
           select coalesce(max(t.sort_order) + 1, 0) from tickets t
           where t.project_id = ${project.id}::uuid
@@ -367,16 +421,23 @@ export async function createTicket(
 
 /**
  * Applies a PATCH. Absent fields are untouched and `null` clears. Status
- * changes maintain `done_at`; `updated_at` is always bumped.
+ * changes maintain `done_at`; `updated_at` is always bumped. A `model`
+ * replaces the ticket's model and joins its `models` if new; without one both
+ * are left alone.
  */
 export async function updateTicket(
   userId: string,
   address: string,
-  patch: TicketPatchInput
+  patch: TicketPatchInput,
+  { model = null }: WriteOptions = {}
 ): Promise<TicketDTO> {
   const { ticket, projectKey } = await resolveRecord(userId, address)
   const set: PgUpdateSetSource<typeof tickets> = { updatedAt: sql`now()` }
 
+  if (model) {
+    set.model = model
+    set.models = appendModel(model)
+  }
   if (patch.title !== undefined) set.title = patch.title
   if (patch.kind !== undefined) set.kind = patch.kind
   if (patch.ref !== undefined) set.ref = patch.ref
@@ -405,11 +466,15 @@ export async function updateTicket(
     set.parentId = parentId
   }
 
+  const db = getDb()
   try {
-    await getDb()
-      .update(tickets)
-      .set(set)
-      .where(and(eq(tickets.id, ticket.id), eq(tickets.userId, userId)))
+    await db.batch([
+      bumpProjectVersion(ticket.projectId),
+      db
+        .update(tickets)
+        .set(set)
+        .where(and(eq(tickets.id, ticket.id), eq(tickets.userId, userId))),
+    ])
   } catch (error) {
     throw refConflict(error, projectKey, patch.ref)
   }
@@ -422,24 +487,48 @@ export async function deleteTicket(
   address: string
 ): Promise<string> {
   const { ticket, projectKey } = await resolveRecord(userId, address)
-  await getDb()
-    .delete(tickets)
-    .where(and(eq(tickets.id, ticket.id), eq(tickets.userId, userId)))
+  const db = getDb()
+  await db.batch([
+    bumpProjectVersion(ticket.projectId),
+    db
+      .delete(tickets)
+      .where(and(eq(tickets.id, ticket.id), eq(tickets.userId, userId))),
+  ])
   return formatTicketId(projectKey, ticket.number)
 }
 
-/** Adds a note. `author` is `me` in the app, else the API key's name. */
+/**
+ * Adds a note. `author` is `me` in the app, else the API key's name. A
+ * `model` is stored on the note and, as the latest change, on the ticket (and
+ * in its `models` if new), in one atomic batch; `updated_at` is not touched
+ * either way.
+ */
 export async function addNote(
   userId: string,
   address: string,
   text: string,
-  author: string
+  author: string,
+  { model = null }: WriteOptions = {}
 ): Promise<TicketNoteDTO> {
   const { ticket } = await resolveRecord(userId, address)
-  const [row] = await getDb()
+  const db = getDb()
+  const insert = db
     .insert(ticketNotes)
-    .values({ ticketId: ticket.id, text, author })
+    .values({ ticketId: ticket.id, text, author, model })
     .returning()
+  const bump = bumpProjectVersion(ticket.projectId)
+  if (!model) {
+    const [, [row]] = await db.batch([bump, insert])
+    return toTicketNoteDTO(row)
+  }
+  const [, [row]] = await db.batch([
+    bump,
+    insert,
+    db
+      .update(tickets)
+      .set({ model, models: appendModel(model) })
+      .where(and(eq(tickets.id, ticket.id), eq(tickets.userId, userId))),
+  ])
   return toTicketNoteDTO(row)
 }
 
@@ -527,6 +616,8 @@ export async function moveTicket(
         ]
   )
 
-  await db.batch([first, ...reorders])
+  // The project row is locked first, like every other board write (createTicket
+  // bumps it before inserting), so concurrent writes never deadlock.
+  await db.batch([bumpProjectVersion(moved.projectId), first, ...reorders])
   return getTicketById(userId, ticketId)
 }

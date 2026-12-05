@@ -3,7 +3,9 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from "react"
 import { ArrowUp, Bot } from "lucide-react"
 
+import { ModelBadge } from "@/components/tickets/model-badge"
 import { Button } from "@/components/ui/button"
+import { useToday } from "@/hooks/use-today"
 import type { TicketNoteDTO } from "@/lib/tickets/types"
 import { cn } from "@/lib/utils"
 
@@ -35,7 +37,8 @@ function formatFullDate(iso: string) {
 
 /**
  * Grows a textarea with its content. `maxRows` caps the height; past it the
- * textarea scrolls.
+ * textarea scrolls. It re-measures when the window resizes, since the text can
+ * rewrap and the padding changes at the `md` breakpoint.
  */
 export function useAutoGrow(
   ref: RefObject<HTMLTextAreaElement | null>,
@@ -45,16 +48,24 @@ export function useAutoGrow(
   useLayoutEffect(() => {
     const element = ref.current
     if (!element || !enabled) return
-    element.style.height = "auto"
-    element.style.height = `${element.scrollHeight}px`
+    const fit = () => {
+      element.style.height = "auto"
+      element.style.height = `${element.scrollHeight}px`
+    }
+    fit()
+    window.addEventListener("resize", fit)
+    return () => window.removeEventListener("resize", fit)
   }, [ref, value, enabled])
 }
 
 /** Notes timeline, oldest first (spec section 11). */
 export function TicketNotes({ notes }: { notes: TicketNoteDTO[] }) {
+  // "" until hydrated: times render only once the client clock is known, and
+  // re-render when the day rolls over.
+  const today = useToday()
   if (notes.length === 0) {
     return (
-      <p className="mt-2 text-[13px] text-muted-foreground">No notes yet.</p>
+      <p className="mt-2 text-3 text-muted-foreground">No notes yet.</p>
     )
   }
 
@@ -67,22 +78,33 @@ export function TicketNotes({ notes }: { notes: TicketNoteDTO[] }) {
       <ol>
       {notes.map((note) => (
         <li key={note.id} className="relative pb-4 pl-5 last:pb-0">
-          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+          <div className="flex items-center gap-1.5 text-2 text-muted-foreground">
             {note.author === "me" ? (
-              <span className="text-[12px] font-medium text-foreground">You</span>
+              <span className="shrink-0 font-medium text-foreground">You</span>
             ) : (
-              <span className="inline-flex items-center gap-1 rounded-full bg-foreground/[0.06] px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+              <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-foreground/[0.06] px-1.5 py-0.5 font-mono text-1 text-muted-foreground">
                 <Bot aria-hidden="true" className="size-3" />
                 <span className="sr-only">Agent</span>
                 {note.author}
               </span>
             )}
-            <span aria-hidden="true">·</span>
-            <time dateTime={note.created_at} title={formatFullDate(note.created_at)}>
-              {formatRelativeTime(note.created_at)}
+            {note.model ? (
+              <ModelBadge
+                model={note.model}
+                logoClassName="size-3"
+                textClassName="text-1"
+              />
+            ) : null}
+            <span aria-hidden="true" className="shrink-0">·</span>
+            <time
+              className="shrink-0 whitespace-nowrap"
+              dateTime={note.created_at}
+              title={today ? formatFullDate(note.created_at) : undefined}
+            >
+              {today ? formatRelativeTime(note.created_at) : null}
             </time>
           </div>
-          <p className="mt-1 text-[13.5px] leading-relaxed tracking-[-0.01em] break-words whitespace-pre-wrap text-foreground">
+          <p className="mt-1 text-4 leading-relaxed break-words whitespace-pre-wrap text-foreground">
             {note.text}
           </p>
         </li>
@@ -155,12 +177,12 @@ export function NoteComposer({
           placeholder="Add a note…"
           aria-label="Add a note"
           aria-describedby={error ? "ticket-note-error" : undefined}
-          className="max-h-[calc(5lh+1rem+2px)] min-h-9 flex-1 resize-none rounded-[10px] border border-input bg-transparent px-3 py-2 text-[13.5px] leading-normal outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+          className="max-h-[calc(5lh+1rem+2px)] min-h-11 flex-1 resize-none rounded-[10px] border border-input bg-transparent px-3 py-2 text-5 leading-normal outline-none placeholder:text-placeholder md:min-h-9 md:text-4 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
         />
         <Button
           type="button"
           size="icon"
-          className="rounded-full"
+          className="size-11 rounded-full md:size-8"
           aria-label="Add note"
           disabled={!canSend}
           onClick={() => void send()}
@@ -172,7 +194,7 @@ export function NoteComposer({
         <p
           id="ticket-note-error"
           role="alert"
-          className="mt-1.5 text-[12px] text-destructive"
+          className="mt-1.5 text-2 text-destructive"
         >
           Couldn&apos;t add the note. Try again.
         </p>

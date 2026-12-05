@@ -15,13 +15,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import type { ProjectDTO } from "@/lib/tickets/types"
-import { cn } from "@/lib/utils"
 
 type ProjectSwitcherProps = {
   title: string
   projects: ProjectDTO[]
   activeKey: string | null
-  isPhone: boolean
   onSelect: (key: string) => void
   onNewProject: () => void
   /** The title button, so the page can move focus to it (after a project delete). */
@@ -33,7 +31,6 @@ export function ProjectSwitcher({
   title,
   projects,
   activeKey,
-  isPhone,
   onSelect,
   onNewProject,
   triggerRef,
@@ -43,24 +40,21 @@ export function ProjectSwitcher({
     // the h1 shrinks its fit-content width below the button's and truncates
     // the title even with room to spare.
     <h1
-      className={cn(
-        "-ml-1.5 min-w-0 text-foreground",
-        isPhone
-          ? "text-[20px] font-bold tracking-[-0.035em]"
-          : "text-[26px] leading-[1.15] font-bold tracking-[-0.04em]"
-      )}
+      className="-ml-1.5 min-w-0 text-6 font-bold text-foreground"
     >
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button
             ref={triggerRef}
             type="button"
-            className="inline-flex max-w-full items-center gap-1 rounded-lg px-1.5 outline-none transition-colors duration-150 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 aria-expanded:bg-muted"
+            className="relative inline-flex max-w-full items-center gap-1 rounded-lg px-1.5 outline-none before:absolute before:inset-x-0 before:top-1/2 before:h-11 before:-translate-y-1/2 transition-colors duration-150 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 aria-expanded:bg-muted"
           >
             <span className="truncate">{title}</span>
+            {/* Optical alignment: centred on the x-height, not the cap
+                height, since titles are mostly lowercase (2px lower). */}
             <ChevronDown
               aria-hidden="true"
-              className="size-4 shrink-0 text-muted-foreground"
+              className="size-4 shrink-0 translate-y-0.5 text-muted-foreground"
             />
             <span className="sr-only">, switch project</span>
           </button>

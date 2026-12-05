@@ -121,10 +121,10 @@ function StateBlock({
         "flex min-h-0 flex-1 flex-col items-center justify-center px-6 py-10 text-center sm:py-16"
       )}
     >
-      <p className="text-[15px] font-semibold tracking-[-0.025em] text-foreground">
+      <p className="text-5 font-semibold text-foreground">
         {title}
       </p>
-      <p className="mt-1.5 max-w-[280px] text-[13px] leading-relaxed text-muted-foreground">
+      <p className="mt-1.5 max-w-[280px] text-3 leading-relaxed text-muted-foreground">
         {body}
       </p>
       {children}
@@ -199,13 +199,13 @@ export function NoMatches({
   className?: string
 }) {
   return (
-    <p className={cn("text-[13px] text-muted-foreground", className)}>
+    <p className={cn("text-3 text-muted-foreground", className)}>
       {text}{" "}
       <Button
         type="button"
         variant="link"
         size="xs"
-        className="h-auto px-0 text-[13px]"
+        className="h-auto px-0 text-3"
         onClick={onClear}
       >
         Clear filters
@@ -342,7 +342,7 @@ function CreatedHiddenNote({
   return (
     <div
       className={cn(
-        "mb-3 flex items-center gap-2 rounded-[12px] bg-foreground/[0.06] py-1.5 pr-1.5 pl-3 text-[12.5px] text-foreground",
+        "mb-3 flex items-center gap-2 rounded-[12px] bg-foreground/[0.06] py-1.5 pr-1.5 pl-3 text-3 text-foreground",
         className
       )}
       onPointerEnter={() => setHovered(true)}
@@ -406,7 +406,7 @@ export function MoveFailedBanner({
     <div role="alert" className="shrink-0">
       <BannerReveal open={open}>
         {shownKey ? (
-          <div className="mb-3 flex items-center gap-2 rounded-[14px] bg-destructive/10 px-3 py-2 text-[12.5px] text-destructive">
+          <div className="mb-3 flex items-center gap-2 rounded-[14px] bg-destructive/10 px-3 py-2 text-3 text-destructive">
             <span className="min-w-0 flex-1">
               Couldn&apos;t move {shownKey}. It&apos;s back where it was.
             </span>

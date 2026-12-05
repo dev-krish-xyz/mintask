@@ -16,7 +16,7 @@ export function AuthShell({ children }: { children: ReactNode }) {
       <div className="w-full max-w-[400px] sm:my-auto">
         <Link
           href="/sign-in"
-          className="mb-5 inline-block rounded-md px-1 text-[15px] font-semibold tracking-[-0.03em] text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="mb-5 inline-block rounded-md px-1 text-5 font-semibold text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
         >
           mintask
         </Link>
@@ -32,7 +32,7 @@ export function AuthTitle({ className, ...props }: ComponentProps<"h1">) {
     <h1
       tabIndex={-1}
       className={cn(
-        "text-[22px] font-semibold tracking-[-0.035em] text-foreground outline-none",
+        "text-6 font-semibold text-foreground outline-none",
         className
       )}
       {...props}
@@ -41,12 +41,12 @@ export function AuthTitle({ className, ...props }: ComponentProps<"h1">) {
 }
 
 export function AuthSubtitle({ children }: { children: ReactNode }) {
-  return <p className="mt-1 text-[13px] text-muted-foreground">{children}</p>
+  return <p className="mt-1 text-3 text-muted-foreground">{children}</p>
 }
 
 export function AuthBody({ children }: { children: ReactNode }) {
   return (
-    <div className="mt-2 flex flex-col gap-1 text-[13px] leading-5 text-muted-foreground">
+    <div className="mt-2 flex flex-col gap-1 text-3 leading-5 text-muted-foreground">
       {children}
     </div>
   )
@@ -54,7 +54,7 @@ export function AuthBody({ children }: { children: ReactNode }) {
 
 export function AuthFooter({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <p className={cn("mt-6 text-center text-[13px] text-muted-foreground", className)}>
+    <p className={cn("mt-6 text-center text-3 text-muted-foreground", className)}>
       {children}
     </p>
   )

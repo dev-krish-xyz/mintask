@@ -1,6 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // The dev-only "N" badge can be dragged to any corner, and every corner
+  // covers a control on some screen (back arrow, New ticket, note box, send).
+  // Errors still show without it. Production is unaffected.
+  devIndicators: false,
   async headers() {
     return [
       {

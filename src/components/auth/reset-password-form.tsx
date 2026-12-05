@@ -115,7 +115,7 @@ export function ResetPasswordForm({
             email.
           </p>
         </AuthBody>
-        <Button asChild className="mt-6 h-11 w-full rounded-full text-sm font-medium sm:h-10">
+        <Button asChild className="mt-6 h-11 w-full rounded-full text-3 font-medium md:h-10">
           <Link href="/forgot-password">Send a new link</Link>
         </Button>
         <AuthFooter>

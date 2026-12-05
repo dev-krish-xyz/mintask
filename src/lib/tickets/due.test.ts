@@ -24,6 +24,12 @@ describe("dueState", () => {
     expect(dueState("2027-01-01", "todo", "2026-12-31")).toBe("tomorrow")
     expect(dueState("2026-12-31", "todo", "2027-01-01")).toBe("overdue")
   })
+
+  it("reads neutrally while today is unknown", () => {
+    expect(dueState("2020-01-01", "todo", "")).toBe("later")
+    expect(dueState("2020-01-01", "done", "")).toBe("done")
+    expect(dueState(null, "todo", "")).toBeNull()
+  })
 })
 
 describe("formatDue", () => {
@@ -41,6 +47,11 @@ describe("formatDue", () => {
   it("adds the year when it differs", () => {
     expect(formatDue("2027-09-04", TODAY)).toBe("Sep 04, 2027")
     expect(formatDue("2025-01-15", TODAY)).toBe("Jan 15, 2025")
+  })
+
+  it("shows only the short date while today is unknown", () => {
+    expect(formatDue("2026-12-03", "")).toBe("Dec 03")
+    expect(formatDue("2027-09-04", "")).toBe("Sep 04")
   })
 })
 

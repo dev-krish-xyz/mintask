@@ -113,7 +113,7 @@ export function ForgotPasswordForm() {
             Send another link
           </SubmitButton>
         </form>
-        <p role="status" className="mt-2 text-center text-[12.5px] text-muted-foreground">
+        <p role="status" className="mt-2 text-center text-3 text-muted-foreground">
           {resent ? COPY.sent : null}
         </p>
         <button
@@ -124,7 +124,7 @@ export function ForgotPasswordForm() {
             setBanner(null)
             setSentTo(null)
           }}
-          className="mx-auto mt-3 block rounded-sm text-center text-[13px] font-medium text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="mx-auto mt-3 block rounded-sm text-center text-3 font-medium text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
         >
           Use a different email
         </button>

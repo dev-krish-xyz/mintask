@@ -319,10 +319,15 @@ function ticketLines(tickets, indent = "") {
   return table(tickets.map(ticketRow), indent)
 }
 
+// "cli-agent" or, when the note names its model, "cli-agent (claude-opus-5-5)".
+function noteAuthor(note) {
+  return note.model ? `${dash(note.author)} (${note.model})` : dash(note.author)
+}
+
 function noteLines(notes, indent = "") {
-  const width = Math.max(0, ...notes.map((note) => dash(note.author).length))
+  const width = Math.max(0, ...notes.map((note) => noteAuthor(note).length))
   return notes.map((note) => {
-    const prefix = `${indent}${stamp(note.created_at)}  ${dash(note.author).padEnd(width)}  `
+    const prefix = `${indent}${stamp(note.created_at)}  ${noteAuthor(note).padEnd(width)}  `
     const text = String(note.text ?? "").replace(/\n/g, `\n${" ".repeat(prefix.length)}`)
     return prefix + text
   })
@@ -338,6 +343,25 @@ function naturalCompare(a, b) {
 // ---------------------------------------------------------------- commands
 
 const PROJECT_FLAG = { type: "string", arg: "KEY", desc: "Project key, for example CB" }
+const MODEL_FLAG = {
+  type: "string",
+  arg: "NAME",
+  desc: "AI model making this change, for example claude-opus-5-5 (default: MINTASK_MODEL)",
+}
+
+// The X-Mintask-Model header for a write: --model wins over MINTASK_MODEL, and
+// an empty value means no model. The server checks the format, but a value
+// outside printable ASCII cannot travel as a header at all (fetch throws), so
+// refuse it here with the server's wording instead of a misleading network error.
+function modelHeaders(values) {
+  const model = values.model ?? process.env.MINTASK_MODEL ?? ""
+  if (/[^\x20-\x7e]/.test(model)) {
+    fail(
+      "X-Mintask-Model: use 1 to 64 characters: letters, digits and . _ : / @ + -, starting with a letter or digit"
+    )
+  }
+  return model ? { "x-mintask-model": model } : {}
+}
 
 const COMMANDS = {
   login: {
@@ -478,6 +502,7 @@ const COMMANDS = {
         ["brief", dash(t.brief_path)],
         ["pr", dash(t.pr_url)],
         ["done_at", t.done_at ? stamp(t.done_at) : "-"],
+        ["model", dash(t.model)],
       ]
       if (t.progress) fields.push(["progress", `${t.progress.done}/${t.progress.total} done`])
 
@@ -505,6 +530,7 @@ const COMMANDS = {
       status: { type: "string", arg: "STATUS", desc: "Starting status (default backlog)" },
       priority: { type: "string", arg: "P", desc: `Priority: ${PRIORITIES.join(", ")} (default none)` },
       due: { type: "string", arg: "DATE", desc: "Due date as YYYY-MM-DD" },
+      model: MODEL_FLAG,
     },
     args: [1, 1, "one quoted title, for example: mt add \"db roles and RLS\" --project CB"],
     async run({ cfg, values, positionals: [title] }) {
@@ -520,7 +546,7 @@ const COMMANDS = {
       if (values.brief) body.brief_path = values.brief
       if (values.ref) body.ref = values.ref
       if (values.body) body.body = values.body
-      const data = await api(cfg(), "POST", "/tickets", body)
+      const data = await api(cfg(), "POST", "/tickets", body, { headers: modelHeaders(values) })
       return { json: data, lines: ticketLines([data.ticket ?? {}]) }
     },
   },
@@ -528,11 +554,15 @@ const COMMANDS = {
   move: {
     usage: "mt move ID STATUS",
     desc: `Change a ticket's status (${STATUSES.join(", ")}; in-progress and In Progress also work)`,
-    options: {},
+    options: {
+      model: MODEL_FLAG,
+    },
     args: [2, 2, "a ticket id and a status, for example: mt move CB-12 in_progress"],
-    async run({ cfg, positionals: [id, status] }) {
+    async run({ cfg, values, positionals: [id, status] }) {
       const target = ticketPath(id)
-      const data = await api(cfg(), "PATCH", target, { status: normalizeStatus(status) })
+      const data = await api(cfg(), "PATCH", target, { status: normalizeStatus(status) }, {
+        headers: modelHeaders(values),
+      })
       return { json: data, lines: ticketLines([data.ticket ?? {}]) }
     },
   },
@@ -551,6 +581,7 @@ const COMMANDS = {
       ref: { type: "string", arg: "REF", desc: "Stable import key" },
       priority: { type: "string", arg: "P", desc: `Priority: ${PRIORITIES.join(", ")}` },
       due: { type: "string", arg: "DATE", desc: "Due date as YYYY-MM-DD" },
+      model: MODEL_FLAG,
     },
     args: [1, 1, "a ticket id, for example: mt edit CB-12 --title \"new title\""],
     async run({ cfg, values, positionals: [id] }) {
@@ -575,7 +606,7 @@ const COMMANDS = {
       }
       if (values.due !== undefined) fields.due_date = values.due.trim() === "" ? null : dueDate(values.due)
       if (Object.keys(fields).length === 0) fail("nothing to change (see mt edit --help)")
-      const data = await api(cfg(), "PATCH", target, fields)
+      const data = await api(cfg(), "PATCH", target, fields, { headers: modelHeaders(values) })
       return { json: data, lines: ticketLines([data.ticket ?? {}]) }
     },
   },
@@ -585,12 +616,13 @@ const COMMANDS = {
     desc: "Attach a pull request URL to a ticket",
     options: {
       pr: { type: "string", arg: "URL", desc: "Pull request URL (required)" },
+      model: MODEL_FLAG,
     },
     args: [1, 1, "a ticket id, for example: mt link CB-12 --pr https://github.com/acme/app/pull/4"],
     async run({ cfg, values, positionals: [id] }) {
       const target = ticketPath(id)
       if (!values.pr) fail("--pr is required")
-      const data = await api(cfg(), "PATCH", target, { pr_url: values.pr })
+      const data = await api(cfg(), "PATCH", target, { pr_url: values.pr }, { headers: modelHeaders(values) })
       const t = data.ticket ?? {}
       return { json: data, lines: [...ticketLines([t]), `pr  ${dash(t.pr_url)}`] }
     },
@@ -599,13 +631,15 @@ const COMMANDS = {
   note: {
     usage: "mt note ID TEXT",
     desc: "Add a note to a ticket",
-    options: {},
+    options: {
+      model: MODEL_FLAG,
+    },
     args: [2, Infinity, "a ticket id and the note text, for example: mt note CB-12 \"Opened PR\""],
-    async run({ cfg, positionals: [id, ...words] }) {
+    async run({ cfg, values, positionals: [id, ...words] }) {
       const target = ticketPath(id)
       const text = words.join(" ")
       if (!text.trim()) fail("note text cannot be empty")
-      const data = await api(cfg(), "POST", `${target}/notes`, { text })
+      const data = await api(cfg(), "POST", `${target}/notes`, { text }, { headers: modelHeaders(values) })
       return { json: data, lines: noteLines([data.note ?? {}]) }
     },
   },
@@ -635,6 +669,7 @@ const COMMANDS = {
     desc: "Create or update tickets from a JSON plan file ({ project, tickets })",
     options: {
       "dry-run": { type: "boolean", desc: "Show what would change without writing anything" },
+      model: MODEL_FLAG,
     },
     args: [1, 1, "a plan file, for example: mt import plan.json --dry-run"],
     async run({ cfg, values, positionals: [file] }) {
@@ -654,7 +689,9 @@ const COMMANDS = {
         fail(`${file} must be a JSON object like { "project": "CB", "tickets": [...] }`)
       }
       const dry = Boolean(values["dry-run"])
-      const data = await api(cfg(), "POST", `/tickets/import${dry ? "?dry_run=1" : ""}`, text)
+      const data = await api(cfg(), "POST", `/tickets/import${dry ? "?dry_run=1" : ""}`, text, {
+        headers: modelHeaders(values),
+      })
       const results = data.results ?? []
       const lines = [
         `${data.dry_run ? "dry run: " : ""}created ${data.created ?? 0}, updated ${data.updated ?? 0}, unchanged ${data.unchanged ?? 0}`,
@@ -745,6 +782,8 @@ function globalHelp() {
     "",
     "config: MINTASK_URL and MINTASK_API_KEY from the environment win over",
     `~/.config/mintask/config.json ({ "url", "api_key" }); the URL defaults to ${DEFAULT_URL}`,
+    "model: MINTASK_MODEL names the AI model making changes, like --model on writes;",
+    "--model wins over it, and an empty value means no model",
     "exit codes: 0 on success, 1 on any error (one line on stderr)",
   )
   return lines

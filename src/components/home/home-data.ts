@@ -44,24 +44,25 @@ export function formatDayMonth(key: string, locale?: string): string {
   return dateFormat({ day: "numeric", month: "long" }, locale).format(parseDateKey(key))
 }
 
-/** "Today", "Thursday 3", "Saturday 28 Nov", or "Monday 1 Dec 2025" for other years (locale order). */
+/**
+ * Short label for a recent day: "Today", "Yesterday", "Thu 3" in the current
+ * month, "Sat 28 Nov" in the current year, "28 Nov 2025" otherwise (locale order).
+ */
 export function recentDayLabel(key: string, today: string, locale?: string): string {
   if (key === today) return "Today"
+  if (key === addDaysToKey(today, -1)) return "Yesterday"
   const date = parseDateKey(key)
   const now = parseDateKey(today)
   if (date.getFullYear() !== now.getFullYear()) {
-    return dateFormat(
-      { weekday: "long", day: "numeric", month: "short", year: "numeric" },
-      locale
-    ).format(date)
+    return dateFormat({ day: "numeric", month: "short", year: "numeric" }, locale).format(date)
   }
   if (date.getMonth() !== now.getMonth()) {
-    return dateFormat({ weekday: "long", day: "numeric", month: "short" }, locale).format(date)
+    return dateFormat({ weekday: "short", day: "numeric", month: "short" }, locale).format(date)
   }
   // Same month: the locale's weekday-day-month order with the month dropped
-  // ("weekday day" alone formats oddly in some locales, e.g. "3 Thursday").
+  // ("weekday day" alone formats oddly in some locales, e.g. "3 Thu").
   const parts = dateFormat(
-    { weekday: "long", day: "numeric", month: "short" },
+    { weekday: "short", day: "numeric", month: "short" },
     locale
   ).formatToParts(date)
   const month = parts.findIndex((part) => part.type === "month")
@@ -71,6 +72,18 @@ export function recentDayLabel(key: string, today: string, locale?: string): str
     .map((part) => part.value)
     .join("")
     .trim()
+}
+
+/** Full date for labels and tooltips: "Saturday 28 November", with the year outside today's year. */
+export function recentDayFullLabel(key: string, today: string, locale?: string): string {
+  const date = parseDateKey(key)
+  const sameYear = date.getFullYear() === parseDateKey(today).getFullYear()
+  return dateFormat(
+    sameYear
+      ? { weekday: "long", day: "numeric", month: "long" }
+      : { weekday: "long", day: "numeric", month: "long", year: "numeric" },
+    locale
+  ).format(date)
 }
 
 export type StepCount = {

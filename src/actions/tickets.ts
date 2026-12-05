@@ -20,13 +20,14 @@ import {
   createTicket,
   deleteTicket,
   getTicketDetail,
-  listTickets,
+  listBoardTickets,
   moveTicket,
   updateTicket,
 } from "@/lib/tickets/server/tickets"
 import type {
   ApiErrorCode,
   ApiKeyDTO,
+  BoardTicketsDTO,
   ProjectDeleteResultDTO,
   ProjectDTO,
   TicketDTO,
@@ -41,7 +42,6 @@ import {
   projectRenameSchema,
   statusSchema,
   ticketCreateSchema,
-  ticketListQuerySchema,
   ticketPatchSchema,
 } from "@/lib/tickets/validation"
 
@@ -141,11 +141,14 @@ export async function deleteProjectAction(
   )
 }
 
-export async function listTicketsAction(
-  query: z.input<typeof ticketListQuerySchema>
-): Promise<TicketActionResult<TicketDTO[]>> {
-  return run("listTickets", (userId) =>
-    listTickets(userId, ticketListQuerySchema.parse(query))
+/** The board's load: one project's tickets and its live-updates version. */
+export async function listBoardTicketsAction(
+  project: string
+): Promise<TicketActionResult<BoardTicketsDTO>> {
+  // Returns full ticket data, so it checks the session in the database like
+  // every other action. It runs only when the project's version moves.
+  return run("listBoardTickets", (userId) =>
+    listBoardTickets(userId, projectKeySchema.parse(project))
   )
 }
 

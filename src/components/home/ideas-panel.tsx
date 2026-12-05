@@ -87,7 +87,7 @@ export function IdeasPanel({
       )}
     >
       <div className="flex items-center justify-between px-0.5">
-        <h2 id={headingId} className="text-[14px] font-bold tracking-[-0.01em] text-foreground">
+        <h2 id={headingId} className="text-4 font-bold text-foreground">
           Ideas
         </h2>
         <button
@@ -97,7 +97,7 @@ export function IdeasPanel({
           title="Quick note (⌘I)"
           className={cn(
             focusRing,
-            "relative rounded-md border border-black/10 bg-card px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground transition-colors hover:text-foreground dark:border-white/15",
+            "relative rounded-md border border-black/10 bg-card px-1.5 py-0.5 font-mono text-1 text-muted-foreground transition-colors hover:text-foreground dark:border-white/15",
             // 44px hit area on touch; the key cap stays small.
             "pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-inset-y-3"
           )}
@@ -120,7 +120,7 @@ export function IdeasPanel({
                 save()
               }
             }}
-            className="field-sizing-content block max-h-40 min-h-10 w-full resize-none rounded-[11px] border border-black/[0.08] bg-card py-[9px] pr-11 pl-3 text-[13.5px] leading-[1.45] text-foreground outline-none transition-[border-color,box-shadow] placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:border-white/10"
+            className="field-sizing-content block max-h-40 min-h-11 w-full resize-none rounded-[11px] border border-black/[0.08] bg-card py-[10px] pr-11 md:min-h-10 md:py-[9px] pl-3 text-5 text-foreground md:text-4 outline-none transition-[border-color,box-shadow] placeholder:text-placeholder focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:border-white/10"
           />
         </label>
         <DropdownMenu>
@@ -131,7 +131,7 @@ export function IdeasPanel({
               title="Filter by type"
               className={cn(
                 focusRing,
-                "absolute top-1 right-1 grid size-8 place-items-center rounded-[7px] transition-colors duration-150 data-[state=open]:bg-muted",
+                "absolute top-1.5 right-1.5 grid size-8 md:top-1 md:right-1 place-items-center rounded-[7px] transition-colors duration-150 data-[state=open]:bg-muted",
                 filter === "all"
                   ? "text-muted-foreground hover:bg-muted hover:text-foreground"
                   : "bg-muted text-foreground",
@@ -152,7 +152,7 @@ export function IdeasPanel({
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="min-w-40">
-            <DropdownMenuLabel className="text-[12px] text-muted-foreground">Idea type</DropdownMenuLabel>
+            <DropdownMenuLabel className="text-2 text-muted-foreground">Idea type</DropdownMenuLabel>
             <DropdownMenuRadioGroup
               value={filter}
               onValueChange={(value) => setFilter(value as IdeaFilter)}
@@ -175,7 +175,7 @@ export function IdeasPanel({
           ref={(node) => {
             swapRef.current = node
           }}
-          className="px-0.5 py-1 text-[13px] leading-relaxed text-muted-foreground"
+          className="px-0.5 py-1 text-3 leading-relaxed text-muted-foreground"
         >
           {ideas.length === 0
             ? "Your idea vault is empty. Type above or press ⌘I to save a thought."

@@ -16,7 +16,8 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover"
-import { addDaysToKey, formatMonthYear, todayKey, WEEKDAYS } from "@/lib/dates"
+import { useToday } from "@/hooks/use-today"
+import { addDaysToKey, formatMonthYear, WEEKDAYS } from "@/lib/dates"
 import {
   addMonthsToKey,
   formatDayLabel,
@@ -45,7 +46,7 @@ const WEEKDAY_NAMES = [
   "Saturday",
 ] as const
 
-const presetClass = "h-7 rounded-full px-2.5 text-[12px]"
+const presetClass = "h-7 rounded-full px-2.5 text-2"
 
 export function TicketDueDatePicker({
   value,
@@ -62,6 +63,7 @@ export function TicketDueDatePicker({
 }) {
   const [open, setOpen] = useState(false)
   const contentRef = useRef<HTMLDivElement>(null)
+  const today = useToday()
 
   function pick(next: string | null) {
     setOpen(false)
@@ -82,7 +84,10 @@ export function TicketDueDatePicker({
             ?.focus()
         }}
       >
-        <DueCalendar value={value} onPick={pick} />
+        {/* The popover only opens after hydration, so `today` is known. */}
+        {today ? (
+          <DueCalendar value={value} today={today} onPick={pick} />
+        ) : null}
       </PopoverContent>
     </Popover>
   )
@@ -90,12 +95,14 @@ export function TicketDueDatePicker({
 
 function DueCalendar({
   value,
+  today,
   onPick,
 }: {
   value: string | null
+  /** `YYYY-MM-DD` from `useToday`, never `""`. */
+  today: string
   onPick: (value: string | null) => void
 }) {
-  const today = todayKey()
   const [focusKey, setFocusKey] = useState(value ?? today)
   const moveFocus = useRef(false)
   const gridRef = useRef<HTMLTableElement>(null)
@@ -158,7 +165,7 @@ function DueCalendar({
         <p
           id={headingId}
           aria-live="polite"
-          className="text-[13px] font-semibold tracking-[-0.02em] text-foreground"
+          className="text-3 font-semibold text-foreground"
         >
           {formatMonthYear(year, month)}
         </p>
@@ -200,7 +207,7 @@ function DueCalendar({
                 key={WEEKDAY_NAMES[index]}
                 scope="col"
                 abbr={WEEKDAY_NAMES[index]}
-                className="pb-1 text-center text-[10px] font-medium tracking-wide text-muted-foreground"
+                className="pb-1 text-center text-1 font-medium tracking-wide text-muted-foreground"
               >
                 <span aria-hidden="true">{day}</span>
                 <span className="sr-only">{WEEKDAY_NAMES[index]}</span>
@@ -234,7 +241,7 @@ function DueCalendar({
                         if (date !== focusKey) setFocusKey(date)
                       }}
                       className={cn(
-                        "mx-auto flex size-8 items-center justify-center rounded-full text-[12px] tabular-nums outline-none transition-colors duration-150 ease-out focus-visible:ring-2 focus-visible:ring-ring/50",
+                        "mx-auto flex size-8 items-center justify-center rounded-full text-2 tabular-nums outline-none transition-colors duration-150 ease-out focus-visible:ring-2 focus-visible:ring-ring/50",
                         isSelected
                           ? "bg-foreground font-semibold text-background"
                           : isToday
@@ -260,7 +267,7 @@ function DueCalendar({
             type="button"
             variant="ghost"
             size="sm"
-            className="h-7 rounded-full px-2.5 text-[12px] text-muted-foreground hover:text-foreground"
+            className="h-7 rounded-full px-2.5 text-2 text-muted-foreground hover:text-foreground"
             onClick={() => onPick(null)}
           >
             Clear due date

@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto"
+import { createHash, randomBytes } from "node:crypto"
 
 import { eq, inArray } from "drizzle-orm"
 
@@ -13,9 +13,11 @@ import type {
   TicketNoteDTO,
 } from "@/lib/tickets/types"
 
+import { testUserId } from "../test-user-id"
+
 /*
  * Shared helpers for API integration tests. Every test file creates its own
- * fake users (`test_<uuid>`), so runs never collide, and removes every row it
+ * fake users (`testUserId()`), so runs never collide, and removes every row it
  * created in `cleanupUsers`.
  */
 
@@ -29,7 +31,8 @@ export type TestUser = {
 const createdUserIds = new Set<string>()
 
 export async function createTestUser(keyName = "agent-test"): Promise<TestUser> {
-  const userId = `test_${randomUUID()}`
+  const userId = testUserId()
+  createdUserIds.add(userId) // register first so a failed insert is still cleaned
   const key = await addApiKey(userId, keyName)
   createdUserIds.add(userId)
   return { userId, ...key }
@@ -55,9 +58,15 @@ export async function cleanupUsers() {
   const ids = [...createdUserIds]
   if (ids.length === 0) return
   const db = getDb()
-  // Projects cascade to tickets and notes.
-  await db.delete(projects).where(inArray(projects.userId, ids))
-  await db.delete(apiKeys).where(inArray(apiKeys.userId, ids))
+  // Projects cascade to tickets and notes; tickets carry their own user_id, so
+  // delete those explicitly too. Each delete is attempted even if one fails.
+  const results = await Promise.allSettled([
+    db.delete(tickets).where(inArray(tickets.userId, ids)),
+    db.delete(projects).where(inArray(projects.userId, ids)),
+    db.delete(apiKeys).where(inArray(apiKeys.userId, ids)),
+  ])
+  const failed = results.find((r) => r.status === "rejected")
+  if (failed) throw (failed as PromiseRejectedResult).reason
   createdUserIds.clear()
 }
 

@@ -2,6 +2,7 @@
 
 import { CirclePlus, ListTree, MessageSquare } from "lucide-react"
 
+import { ModelBadge } from "@/components/tickets/model-badge"
 import {
   DueDateLabel,
   KIND_META,
@@ -23,7 +24,7 @@ import {
 import { ticketExcerpt } from "@/lib/tickets/excerpt"
 import type { TicketStatus } from "@/lib/tickets/status"
 import type { TicketDTO } from "@/lib/tickets/types"
-import { surfaceScrollClass } from "@/lib/surface"
+import { surfaceClass, surfaceScrollClass } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
 export type TicketListViewProps = {
@@ -72,7 +73,17 @@ export function TicketListView({
     : statuses
 
   return (
-    <div className={cn(surfaceScrollClass, className)}>
+    // Phone: hug the rows (flex-initial) and cap at the panel height, so a long
+    // list scrolls inside the card. Desktop: the page scrolls; overflow-clip
+    // (not hidden) keeps the group headers sticky to the page scroller.
+    <div
+      className={cn(
+        isPhone
+          ? cn(surfaceScrollClass, "max-h-full flex-initial")
+          : cn(surfaceClass, "overflow-clip"),
+        className
+      )}
+    >
       {groups.length === 0 ? (
         <NoMatches
           className="px-6 py-16 text-center"
@@ -126,10 +137,10 @@ function ListGroup({
         )}
       >
         <StatusDot status={status} />
-        <h2 id={headingId} className="text-[13px] font-semibold text-foreground">
+        <h2 id={headingId} className="text-3 font-semibold text-foreground">
           {label}
         </h2>
-        <span className="text-[12px] text-muted-foreground tabular-nums">
+        <span className="text-2 text-muted-foreground tabular-nums">
           {tickets.length}
         </span>
         <Tooltip>
@@ -154,7 +165,7 @@ function ListGroup({
       </header>
 
       {tickets.length === 0 ? (
-        <p className="px-4 py-3 text-[12.5px] text-muted-foreground/80">
+        <p className="px-4 py-3 text-3 text-muted-foreground/80">
           No tickets
         </p>
       ) : (
@@ -197,7 +208,7 @@ function KeyLabel({ ticket, className }: { ticket: TicketDTO; className?: string
     <span className={cn("flex min-w-0 items-center gap-1.5", className)}>
       <KindIcon kind={ticket.kind} />
       <span className="sr-only">{KIND_META[ticket.kind].label}</span>
-      <span className="truncate font-mono text-[11.5px] text-muted-foreground tabular-nums">
+      <span className="truncate font-mono text-2 text-muted-foreground tabular-nums">
         {ticket.key}
       </span>
     </span>
@@ -226,13 +237,13 @@ function DesktopRow({ ticket, highlighted, onOpen }: RowProps) {
       <KeyLabel ticket={ticket} />
 
       <span className="flex min-w-0 items-baseline gap-2">
-        <span className="truncate text-[14.5px] font-semibold text-foreground min-[1100px]:max-w-[60%] min-[1100px]:shrink-0">
+        <span className="truncate text-4 font-semibold text-foreground min-[1100px]:max-w-[60%] min-[1100px]:shrink-0">
           {ticket.title}
         </span>
         {excerpt ? (
           <span
             aria-hidden="true"
-            className="hidden min-w-0 truncate text-[12.5px] text-muted-foreground min-[1100px]:block"
+            className="hidden min-w-0 truncate text-3 text-muted-foreground min-[1100px]:block"
           >
             {excerpt}
           </span>
@@ -240,9 +251,19 @@ function DesktopRow({ ticket, highlighted, onOpen }: RowProps) {
       </span>
 
       <span className="flex items-center gap-4">
+        {/* Hidden below 1100px so the title keeps its room on narrow screens. */}
+        <span className="hidden w-[112px] min-w-0 min-[1100px]:flex">
+          {ticket.model ? (
+            <ModelBadge
+              model={ticket.model}
+              logoClassName="size-3.5"
+              textClassName="text-2 text-muted-foreground"
+            />
+          ) : null}
+        </span>
         <span className="flex w-[96px] min-w-0">
           {showMilestone ? (
-            <span className="max-w-full truncate rounded-full bg-foreground/[0.06] px-1.5 py-0.5 text-[10.5px] font-medium text-muted-foreground">
+            <span className="max-w-full truncate rounded-full bg-foreground/[0.06] px-1.5 py-0.5 text-1 font-medium text-muted-foreground">
               {ticket.milestone}
             </span>
           ) : null}
@@ -258,7 +279,7 @@ function DesktopRow({ ticket, highlighted, onOpen }: RowProps) {
             <ProgressRing done={progress.done} total={progress.total} />
           ) : null}
         </span>
-        <span className="flex w-[64px] items-center justify-end gap-2.5 text-[12px] text-muted-foreground tabular-nums">
+        <span className="flex w-[64px] items-center justify-end gap-2.5 text-2 text-muted-foreground tabular-nums">
           {ticket.child_count > 0 ? (
             <span className="inline-flex items-center gap-1">
               <ListTree aria-hidden="true" className="size-3.5" />
@@ -283,7 +304,7 @@ function DesktopRow({ ticket, highlighted, onOpen }: RowProps) {
   )
 }
 
-/** Phone: title on line one, key and due date on line two, priority dot. */
+/** Phone: title on line one, key, due date and model on line two, priority dot. */
 function PhoneRow({ ticket, highlighted, onOpen }: RowProps) {
   return (
     <button
@@ -297,7 +318,7 @@ function PhoneRow({ ticket, highlighted, onOpen }: RowProps) {
       onClick={onOpen}
     >
       <span className="flex min-w-0 flex-col gap-0.5">
-        <span className="truncate text-[14.5px] font-semibold text-foreground">
+        <span className="truncate text-4 font-semibold text-foreground">
           {ticket.title}
         </span>
         <span className="flex min-w-0 items-center gap-2">
@@ -307,6 +328,13 @@ function PhoneRow({ ticket, highlighted, onOpen }: RowProps) {
             status={ticket.status}
             className="whitespace-nowrap"
           />
+          {ticket.model ? (
+            <ModelBadge
+              model={ticket.model}
+              logoClassName="size-3"
+              textClassName="text-1 text-muted-foreground"
+            />
+          ) : null}
         </span>
       </span>
       {ticket.priority ? (

@@ -5,6 +5,7 @@ import { useSortable } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
 import { GitPullRequest, ListTree, MessageSquare } from "lucide-react"
 
+import { ModelBadge } from "@/components/tickets/model-badge"
 import {
   DueDateLabel,
   KIND_META,
@@ -63,13 +64,13 @@ export function TicketCard({
     >
       <p
         className={cn(
-          "line-clamp-2 text-[15px] leading-snug font-bold tracking-[-0.015em] break-words text-foreground"
+          "line-clamp-2 text-5 font-bold break-words text-foreground"
         )}
       >
         {ticket.title}
       </p>
       {excerpt ? (
-        <p className="mt-1 line-clamp-2 text-[12.5px] leading-[1.45] break-words text-muted-foreground">
+        <p className="mt-1 line-clamp-2 text-3 break-words text-muted-foreground">
           {excerpt}
         </p>
       ) : null}
@@ -77,11 +78,11 @@ export function TicketCard({
       <div className="mt-3 flex h-5 min-w-0 items-center gap-2">
         <KindIcon kind={ticket.kind} />
         <span className="sr-only">{KIND_META[ticket.kind].label}</span>
-        <span className="shrink-0 font-mono text-[11.5px] text-muted-foreground tabular-nums">
+        <span className="shrink-0 font-mono text-2 text-muted-foreground tabular-nums">
           {ticket.key}
         </span>
         {showMilestone ? (
-          <span className="max-w-[7rem] truncate rounded-full bg-foreground/[0.06] px-1.5 py-0.5 text-[10.5px] font-medium text-muted-foreground">
+          <span className="max-w-[7rem] truncate rounded-full bg-foreground/[0.06] px-1.5 py-0.5 text-1 font-medium text-muted-foreground">
             {ticket.milestone}
           </span>
         ) : null}
@@ -94,17 +95,25 @@ export function TicketCard({
             <span className="sr-only">Has pull request</span>
           </span>
         ) : null}
+        {ticket.model ? (
+          <ModelBadge
+            model={ticket.model}
+            className="ml-auto max-w-[45%]"
+            logoClassName="size-3.5"
+            textClassName="text-1 text-muted-foreground"
+          />
+        ) : null}
         {progress ? (
           <ProgressRing
             done={progress.done}
             total={progress.total}
-            className="ml-auto"
+            className={ticket.model ? undefined : "ml-auto"}
           />
         ) : null}
       </div>
 
       {showMeta ? (
-        <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px]">
+        <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-2">
           <PriorityLabel priority={ticket.priority} />
           {ticket.priority && ticket.due_date ? (
             <span aria-hidden="true" className="text-muted-foreground/60">
@@ -165,7 +174,9 @@ export function SortableTicketCard({
   } = useSortable({ id: ticket.id, data: { status: ticket.status } })
 
   return (
-    <div role="listitem">
+    // data-board-card: the board's wheel routing scrolls a lane only while the
+    // cursor is on one of its cards (board-wheel.ts).
+    <div role="listitem" data-board-card="">
       <TicketCard
         ref={setNodeRef}
         ticket={ticket}

@@ -26,15 +26,15 @@ const CONTENT =
   "w-[min(100%-2rem,420px)] gap-4 rounded-2xl p-5 sm:max-w-[420px] sm:p-6"
 /** Form dialogs (like New project) use the small uppercase label. */
 const FORM_TITLE =
-  "text-[13px] font-medium tracking-[0.04em] text-muted-foreground uppercase"
+  "text-3 font-medium tracking-caps text-muted-foreground uppercase"
 /** Confirmations ask a question in sentence case. */
 const QUESTION_TITLE =
-  "font-heading text-[15px] leading-snug font-medium break-words text-foreground"
-const LABEL = "mb-1.5 block text-[12.5px] font-medium text-foreground"
-const HELP = "mt-1.5 text-[12px] text-muted-foreground"
-const ERROR = "text-[12px] text-destructive"
+  "font-heading text-5 font-semibold break-words text-foreground"
+const LABEL = "mb-1.5 block text-3 font-medium text-foreground"
+const HELP = "mt-1.5 text-2 text-muted-foreground"
+const ERROR = "text-2 text-destructive"
 const FOOTER = "flex justify-end gap-2"
-const BUTTON = "h-8 rounded-[10px]"
+const BUTTON = "h-11 rounded-[10px] md:h-10"
 
 type ManageDialogProps = {
   open: boolean
@@ -134,7 +134,6 @@ export function RenameProjectDialog({
               autoComplete="off"
               aria-invalid={error ? true : undefined}
               aria-describedby={error ? errorId : undefined}
-              className="h-9"
               onChange={(event) => {
                 setName(event.target.value)
                 setError(null)
@@ -155,7 +154,7 @@ export function RenameProjectDialog({
               value={project.key}
               readOnly
               aria-describedby={keyHelpId}
-              className="h-9 w-28 bg-muted/50 font-mono tracking-[0.04em] text-muted-foreground uppercase dark:bg-input/20"
+              className="w-28 bg-muted/50 font-mono tracking-caps text-muted-foreground uppercase dark:bg-input/20"
             />
             <p id={keyHelpId} className={HELP}>
               Keys can&apos;t change, so ticket IDs like {project.key}-12 keep
@@ -259,7 +258,7 @@ export function DeleteProjectDialog({
         <form className="flex flex-col gap-4" onSubmit={submit} noValidate>
           <div className="flex flex-col gap-1.5">
             <AlertDialogTitle className={QUESTION_TITLE}>{question}</AlertDialogTitle>
-            <AlertDialogDescription className="text-[13px] text-muted-foreground">
+            <AlertDialogDescription className="text-3 text-muted-foreground">
               {ticketCount === 0
                 ? "This can't be undone."
                 : "Their notes are deleted too. This can't be undone."}
@@ -267,7 +266,7 @@ export function DeleteProjectDialog({
           </div>
           <div>
             <label htmlFor={confirmId} className={LABEL}>
-              Type <span className="font-mono tracking-[0.04em]">{project.key}</span>{" "}
+              Type <span className="font-mono tracking-caps">{project.key}</span>{" "}
               to confirm
             </label>
             <Input
@@ -280,7 +279,7 @@ export function DeleteProjectDialog({
               spellCheck={false}
               aria-invalid={error ? true : undefined}
               aria-describedby={error ? errorId : undefined}
-              className="h-9 w-28 font-mono tracking-[0.04em] uppercase"
+              className="w-28 font-mono tracking-caps uppercase"
               onChange={(event) => {
                 setTyped(event.target.value)
                 setError(null)

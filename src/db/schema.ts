@@ -111,6 +111,9 @@ export const projects = pgTable(
     // Last ticket number handed out in this project. Bumped in the same
     // statement that inserts a ticket, so numbers never collide.
     ticketSeq: integer("ticket_seq").notNull().default(0),
+    // Bumped by 1, atomically with the write, by every change to what the
+    // project's board shows. Live board streams watch it (AGI-18).
+    version: bigint("version", { mode: "number" }).notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -153,6 +156,12 @@ export const tickets = pgTable(
     ),
     briefPath: text("brief_path"),
     prUrl: text("pr_url"),
+    // AI model of the latest API change that named one (`X-Mintask-Model`),
+    // for example `claude-opus-5-5`. Changes without a model leave it alone.
+    model: text("model"),
+    // Every AI model that ever changed the ticket or wrote a note on it, in
+    // first-seen order, without duplicates. Writes without a model leave it.
+    models: text("models").array().notNull().default(sql`'{}'::text[]`),
     sortOrder: integer("sort_order").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -192,6 +201,10 @@ export const tickets = pgTable(
       "tickets_parent_not_self",
       sql`${table.parentId} is null or ${table.parentId} <> ${table.id}`
     ),
+    check(
+      "tickets_model_format",
+      sql`${table.model} is null or ${table.model} ~ '^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,63}$'`
+    ),
   ]
 )
 
@@ -204,11 +217,19 @@ export const ticketNotes = pgTable(
       .references(() => tickets.id, { onDelete: "cascade" }),
     author: text("author").notNull(),
     text: text("text").notNull(),
+    // AI model that wrote the note (`X-Mintask-Model`), or null.
+    model: text("model"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
   },
-  (table) => [index("ticket_notes_ticket_id_idx").on(table.ticketId)]
+  (table) => [
+    index("ticket_notes_ticket_id_idx").on(table.ticketId),
+    check(
+      "ticket_notes_model_format",
+      sql`${table.model} is null or ${table.model} ~ '^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,63}$'`
+    ),
+  ]
 )
 
 export const apiKeys = pgTable(

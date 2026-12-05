@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
 
 /** 44px tall on phones, 40px from 640px up, 10px radius. */
-export const authInputClass = "h-11 rounded-[10px] px-3 sm:h-10"
+export const authInputClass = "h-11 rounded-[10px] px-3 md:h-10"
 
 /** aria-invalid and aria-describedby for an input with an optional hint or error. */
 export function describe(
@@ -34,16 +34,16 @@ type FieldProps = {
 export function Field({ id, label, hint, error, note, children }: FieldProps) {
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-[13px] font-medium text-foreground">
+      <label htmlFor={id} className="text-3 font-medium text-foreground">
         {label}
       </label>
       {children}
       {error ? (
-        <p id={`${id}-error`} className="text-[12.5px] text-destructive">
+        <p id={`${id}-error`} className="text-3 text-destructive">
           {error}
         </p>
       ) : hint ? (
-        <p id={`${id}-hint`} className="text-[12.5px] text-muted-foreground">
+        <p id={`${id}-hint`} className="text-2 text-muted-foreground">
           {hint}
         </p>
       ) : null}

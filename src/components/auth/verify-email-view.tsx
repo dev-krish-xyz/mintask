@@ -155,7 +155,7 @@ export function VerifyEmailView({ variant, email, justSent = false, onStartOver 
           {variant === "expired" ? "Send a new link" : "Resend email"}
         </SubmitButton>
       </form>
-      <p role="status" className="mt-2 text-center text-[12.5px] text-muted-foreground">
+      <p role="status" className="mt-2 text-center text-3 text-muted-foreground">
         {sent
           ? variant === "expired"
             ? "If that email needs verifying, a new link is on its way."

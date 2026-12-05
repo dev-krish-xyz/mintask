@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { getDb } from "@/db"
 import { apiKeys } from "@/db/schema"
 
+import { sweepStale } from "../api/global-cleanup"
 import { cleanupUsers, createTestUser, type TestUser } from "../api/helpers"
 
 // Override with MT_TEST_SERVER when a dev server already runs on another port.
@@ -20,7 +21,7 @@ let user: TestUser
 let projectKey = ""
 
 type Result = { code: number; stdout: string; stderr: string }
-type Opts = { key?: string | null; url?: string; stdin?: string; home?: string }
+type Opts = { key?: string | null; url?: string; stdin?: string; home?: string; model?: string }
 
 function mt(args: string[], opts: Opts = {}) {
   const env: NodeJS.ProcessEnv = {
@@ -29,6 +30,7 @@ function mt(args: string[], opts: Opts = {}) {
     HOME: opts.home ?? HOME,
     MINTASK_URL: opts.url ?? SERVER,
   }
+  if (opts.model !== undefined) env.MINTASK_MODEL = opts.model
   const key = opts.key === undefined ? user.key : opts.key
   if (key) env.MINTASK_API_KEY = key
   return new Promise<Result>((resolve) => {
@@ -71,6 +73,8 @@ beforeAll(async () => {
   } catch {
     throw new Error(`CLI tests need a running dev server at ${SERVER} (start it with: npm run dev -- -p 3100)`)
   }
+  // The CLI config has no globalSetup: sweep rows left by crashed runs here.
+  await sweepStale()
   user = await createTestUser("cli-agent")
   const letters = Array.from({ length: 4 }, () => String.fromCharCode(65 + Math.floor(Math.random() * 26)))
   projectKey = `T${letters.join("")}`
@@ -327,6 +331,42 @@ describe("mt cli", () => {
 
   it("an unreachable URL gives a clear one-line message", async () => {
     expectFail(await mt(["projects"], { url: "http://127.0.0.1:9" }), /cannot reach http:\/\/127\.0\.0\.1:9/)
+  })
+
+  it("--model and MINTASK_MODEL record the model on tickets and notes", async () => {
+    type Shown = { ticket: { model: string | null }; notes: { text: string; model: string | null }[] }
+    const show = async (id: string) => JSON.parse(await ok(["show", id, "--json"])) as Shown
+
+    const added = await ok(["add", "model task", "--project", projectKey, "--model", "claude-opus-5-5", "--json"])
+    const id = (JSON.parse(added) as { ticket: { key: string } }).ticket.key
+    expect((await show(id)).ticket.model).toBe("claude-opus-5-5")
+
+    await ok(["move", id, "todo", "--model", "gpt-5.1"])
+    expect((await show(id)).ticket.model).toBe("gpt-5.1")
+
+    await ok(["note", id, "flag note", "--model", "gemini-3-pro"])
+    await ok(["note", id, "env note"], { model: "claude-sonnet-5" })
+    await ok(["note", id, "flag beats env", "--model", "o4-mini"], { model: "claude-sonnet-5" })
+    await ok(["note", id, "no model"], { model: "" })
+    const shown = await show(id)
+    const byText = Object.fromEntries(shown.notes.map((n) => [n.text, n.model]))
+    expect(byText["flag note"]).toBe("gemini-3-pro")
+    expect(byText["env note"]).toBe("claude-sonnet-5")
+    expect(byText["flag beats env"]).toBe("o4-mini")
+    expect(byText["no model"]).toBeNull()
+    // A note without a model leaves the ticket's model as the last one named.
+    expect(shown.ticket.model).toBe("o4-mini")
+
+    const human = await ok(["show", id])
+    expect(human).toMatch(/^model +o4-mini$/m)
+    expect(human).toMatch(/cli-agent \(gemini-3-pro\) +flag note/)
+    expect(human).toMatch(/cli-agent +no model/)
+
+    expectFail(await mt(["note", id, "bad model", "--model=has space"]), /X-Mintask-Model: use 1 to 64 characters/)
+    expectFail(await mt(["move", id, "done"], { model: "x".repeat(65) }), /X-Mintask-Model: use 1 to 64 characters/)
+    expect((await show(id)).notes.map((n) => n.text)).not.toContain("bad model")
+
+    expect(await ok(["rm", id, "--yes"])).toBe(`deleted ${id}\n`)
   })
 
   it("a revoked key exits 1 with the unauthorized message", async () => {

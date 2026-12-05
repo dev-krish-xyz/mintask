@@ -80,7 +80,7 @@ export function PasswordField({
       error={error}
       note={
         capsLock ? (
-          <p id={capsId} className="text-[12.5px] text-muted-foreground">
+          <p id={capsId} className="text-2 text-muted-foreground">
             Caps Lock is on.
           </p>
         ) : null

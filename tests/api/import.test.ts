@@ -330,4 +330,57 @@ describe.concurrent("import", () => {
     expect(second.json).toMatchObject({ created: 0, updated: 0, unchanged: 7 })
     expect((await api.getTicket(`${key}:M0-1`)).json.ticket.status).toBe("done")
   })
+
+  it("X-Mintask-Model is set on created and updated tickets, not on unchanged ones", async () => {
+    const key = await newProject()
+    const first = client(user.key, { "x-mintask-model": "claude-opus-5-5" })
+    const created = await first.importTickets({
+      project: key,
+      tickets: [
+        { ref: "A", title: "Alpha" },
+        { ref: "B", title: "Beta" },
+      ],
+    })
+    expect(created.json).toMatchObject({ created: 2 })
+    expect((await state(key)).rows.map((row) => row.model)).toEqual([
+      "claude-opus-5-5",
+      "claude-opus-5-5",
+    ])
+
+    const second = client(user.key, { "x-mintask-model": "gpt-5.1" })
+    const updated = await second.importTickets({
+      project: key,
+      tickets: [
+        { ref: "A", title: "Alpha 2" },
+        { ref: "B", title: "Beta" },
+      ],
+    })
+    expect(updated.json).toMatchObject({ updated: 1, unchanged: 1 })
+    const byRef = new Map((await state(key)).rows.map((row) => [row.ref, row.model]))
+    expect(byRef.get("A")).toBe("gpt-5.1")
+    expect(byRef.get("B")).toBe("claude-opus-5-5")
+
+    // Without the header, created tickets get no model and updates keep theirs.
+    await api.importTickets({
+      project: key,
+      tickets: [
+        { ref: "A", title: "Alpha 3" },
+        { ref: "C", title: "Gamma" },
+      ],
+    })
+    const after = new Map((await state(key)).rows.map((row) => [row.ref, row.model]))
+    expect(after.get("A")).toBe("gpt-5.1")
+    expect(after.get("C")).toBeNull()
+
+    // models collects every model in first-seen order; writes without one keep it.
+    const models = new Map((await state(key)).rows.map((row) => [row.ref, row.models]))
+    expect(models.get("A")).toEqual(["claude-opus-5-5", "gpt-5.1"])
+    expect(models.get("B")).toEqual(["claude-opus-5-5"])
+    expect(models.get("C")).toEqual([])
+
+    // A repeated model is not added twice.
+    await second.importTickets({ project: key, tickets: [{ ref: "A", title: "Alpha 4" }] })
+    const repeated = (await state(key)).rows.find((row) => row.ref === "A")
+    expect(repeated?.models).toEqual(["claude-opus-5-5", "gpt-5.1"])
+  })
 })

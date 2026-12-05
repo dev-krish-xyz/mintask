@@ -7,7 +7,7 @@ import {
   type LucideIcon,
 } from "lucide-react"
 
-import { todayKey } from "@/lib/dates"
+import { useToday } from "@/hooks/use-today"
 import { daysBetween, dueState, formatDue } from "@/lib/tickets/due"
 import { NO_PRIORITY, type PriorityFilter } from "@/lib/tickets/filters"
 import {
@@ -121,6 +121,96 @@ export function StatusDot({
   )
 }
 
+const STATUS_ICON_COLOR: Record<TicketStatus, string> = {
+  backlog: "text-zinc-400 dark:text-zinc-500",
+  todo: "text-sky-500 dark:text-sky-400",
+  in_progress: "text-violet-500 dark:text-violet-400",
+  in_review: "text-amber-500 dark:text-amber-400",
+  done: "text-emerald-500 dark:text-emerald-400",
+}
+
+/**
+ * Board column title icon: a 14px circle that fills as work moves along
+ * (dashed, empty, half, three quarters, checked), in the status colour, so
+ * the shape alone tells the stage. Ring r=5.5 with a 1.5 stroke; the pie
+ * (r=3) keeps a clear gap inside it so it never reads as the task icon's
+ * centre dot. When `active` (the lane holds tickets) the in progress pie
+ * sweeps round like a clock hand, filling and emptying without pause, and
+ * the in review pie slowly glows and fades. Reduced motion keeps them still.
+ */
+export function StatusIcon({
+  status,
+  active = false,
+  className,
+}: {
+  status: TicketStatus
+  active?: boolean
+  className?: string
+}) {
+  const ring = (
+    <circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+  )
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 14 14"
+      className={cn("size-3.5 shrink-0", STATUS_ICON_COLOR[status], className)}
+    >
+      {status === "backlog" ? (
+        <circle
+          cx="7"
+          cy="7"
+          r="5.5"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeDasharray="2.16 2.16"
+          transform="rotate(-80 7 7)"
+        />
+      ) : status === "done" ? (
+        <>
+          <circle cx="7" cy="7" r="6.25" fill="currentColor" />
+          <path
+            d="M4.6 7.2 6.3 8.8 9.4 5.5"
+            fill="none"
+            className="stroke-background"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      ) : (
+        <>
+          {ring}
+          {status === "in_progress" || status === "in_review" ? (
+            // A 3px wide stroke on r=1.5 paints the r=3 pie as a wedge that
+            // starts at 12 o'clock, so the dash offset sweeps it like a clock.
+            <circle
+              cx="7"
+              cy="7"
+              r="1.5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="3"
+              pathLength={100}
+              strokeDasharray="100 100"
+              strokeDashoffset={status === "in_progress" ? 50 : 25}
+              transform="rotate(-90 7 7)"
+              className={
+                active
+                  ? status === "in_progress"
+                    ? "mt-status-clock"
+                    : "mt-status-breathe"
+                  : undefined
+              }
+            />
+          ) : null}
+        </>
+      )}
+    </svg>
+  )
+}
+
 /** Accepts a ticket's priority (null means none) or a filter value. */
 export function PriorityDot({
   priority,
@@ -157,7 +247,7 @@ export function PriorityLabel({
   if (!priority) {
     if (!emptyDash) return null
     return (
-      <span className={cn("text-[12px] text-muted-foreground/60", className)}>
+      <span className={cn("text-2 text-muted-foreground/60", className)}>
         <span aria-hidden="true">–</span>
         <span className="sr-only">No priority</span>
       </span>
@@ -166,7 +256,7 @@ export function PriorityLabel({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 text-[12px] text-foreground/80",
+        "inline-flex items-center gap-1.5 text-2 text-foreground/80",
         className
       )}
     >
@@ -180,15 +270,14 @@ export function PriorityLabel({
 export function DueDateLabel({
   dueDate,
   status,
-  today = todayKey(),
   className,
 }: {
   dueDate: string | null
   status: TicketStatus
-  /** `YYYY-MM-DD`; defaults to the local today. */
-  today?: string
   className?: string
 }) {
+  // "" until hydrated: the date then renders neutrally, matching the server.
+  const today = useToday()
   const state = dueState(dueDate, status, today)
   if (!dueDate || !state) return null
   const overdueDays = state === "overdue" ? daysBetween(dueDate, today) : 0
@@ -201,7 +290,7 @@ export function DueDateLabel({
           : undefined
       }
       className={cn(
-        "inline-flex items-center gap-1 text-[12px] tabular-nums",
+        "inline-flex items-center gap-1 text-2 tabular-nums",
         state === "overdue"
           ? "font-medium text-red-600 dark:text-red-400"
           : state === "today"
@@ -268,7 +357,7 @@ export function ProgressRing({
       </svg>
       <span
         aria-hidden="true"
-        className="text-[11.5px] text-muted-foreground tabular-nums"
+        className="text-2 text-muted-foreground tabular-nums"
       >
         {Math.round(ratio * 100)}%
       </span>

@@ -6,6 +6,7 @@ import type { PgUpdateSetSource } from "drizzle-orm/pg-core"
 
 import { getDb } from "@/db"
 import { projects, tickets } from "@/db/schema"
+import { bumpProjectVersion } from "@/lib/live/version"
 import { formatTicketId } from "@/lib/tickets/ids"
 import {
   conflict,
@@ -14,6 +15,7 @@ import {
   validationFailed,
 } from "@/lib/tickets/server/errors"
 import type { ProjectRow, TicketRow } from "@/lib/tickets/server/map"
+import { appendModel } from "@/lib/tickets/server/models"
 import { requireProject } from "@/lib/tickets/server/projects"
 import type { TicketStatus } from "@/lib/tickets/status"
 import type { ImportAction, ImportResultDTO } from "@/lib/tickets/types"
@@ -139,12 +141,14 @@ function sortCounters(rows: TicketRow[]) {
  * Imports tickets into a project by ref. New refs are created (status from
  * the payload, default backlog; kind default task); existing refs get only
  * the provided fields that differ, never the status. Re-running the same
- * payload reports every ticket unchanged.
+ * payload reports every ticket unchanged. A `model` is recorded on every
+ * created ticket and on every updated one, and joins their `models` if new
+ * (unchanged tickets keep theirs).
  */
 export async function importTickets(
   userId: string,
   input: ImportInput,
-  { dryRun }: { dryRun: boolean }
+  { dryRun, model = null }: { dryRun: boolean; model?: string | null }
 ): Promise<ImportResultDTO> {
   const db = getDb()
   const project = await requireProject(userId, input.project)
@@ -166,7 +170,9 @@ export async function importTickets(
     if (existing) {
       const changes = diff(plan, existing)
       const changed = Object.keys(changes).length > 0
-      if (changed) updates.push({ id: existing.id, changes })
+      if (changed) {
+        updates.push({ id: existing.id, changes: model ? { ...changes, model } : changes })
+      }
       actions.push(changed ? "updated" : "unchanged")
       continue
     }
@@ -189,6 +195,8 @@ export async function importTickets(
         parentId: plan.parentId ?? null,
         briefPath: item.brief_path ?? null,
         prUrl: item.pr_url ?? null,
+        model,
+        models: model ? [model] : [],
         sortOrder: item.sort_order ?? nextSort(status),
         doneAt: status === "done" ? new Date() : null,
       },
@@ -245,7 +253,7 @@ async function reserveNumbers(
 }
 
 /**
- * One atomic batch. New rows go in a single INSERT; Postgres checks the
+ * One atomic batch, starting with the project's version bump. New rows go in a single INSERT; Postgres checks the
  * self-referencing parent foreign key at the end of that statement, so
  * parents and children can arrive together in any order.
  */
@@ -263,6 +271,7 @@ async function writeBatch(
       ...changes,
       updatedAt: sql`now()`,
     }
+    if (changes.model) set.models = appendModel(changes.model)
     statements.push(
       db
         .update(tickets)
@@ -279,7 +288,8 @@ async function writeBatch(
   const [first, ...rest] = statements
   if (!first) return
   try {
-    await db.batch([first, ...rest])
+    // Project row first, like every board write, so writes never deadlock.
+    await db.batch([bumpProjectVersion(project.id), first, ...rest])
   } catch (error) {
     if (isUniqueViolation(error, "tickets_project_ref")) {
       throw conflict(

@@ -57,7 +57,36 @@
   }
 }
 
+/*
+ * Lane status icons sweep their pie like a clock hand. The pie is a stroked
+ * circle with pathLength 100, so a dash offset of 100 is empty, 0 is full and
+ * -100 has erased it again clockwise.
+ */
+@keyframes mt-status-clock {
+  from {
+    stroke-dashoffset: 100;
+  }
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+
+/* In review slowly glows and fades. */
+@keyframes mt-status-breathe {
+  50% {
+    opacity: 0.4;
+  }
+}
+
 @layer components {
+  .mt-status-clock {
+    animation: mt-status-clock 2.4s linear infinite;
+  }
+
+  .mt-status-breathe {
+    animation: mt-status-breathe 2.4s ease-in-out infinite;
+  }
+
   .mt-enter {
     animation: mt-enter var(--mt-dur-base) var(--mt-ease-out) backwards;
   }
@@ -165,7 +194,9 @@ html[data-mt-vt="theme"] .mt-vt-main {
     animation-name: mt-fade-in;
   }
 
-  .mt-settle {
+  .mt-settle,
+  .mt-status-clock,
+  .mt-status-breathe {
     animation: none;
   }
 

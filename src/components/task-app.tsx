@@ -354,10 +354,10 @@ function EmptyWorkspace({
         "flex min-h-[320px] min-w-0 flex-1 flex-col items-center justify-center px-6 py-16 text-center"
       )}
     >
-      <p className="text-[17px] font-semibold tracking-[-0.025em] text-foreground">
+      <p className="text-5 font-semibold text-foreground">
         {isToday ? "Start today's workspace" : "Create a workspace"}
       </p>
-      <p className="mt-1.5 max-w-[280px] text-[13px] leading-relaxed text-muted-foreground">
+      <p className="mt-1.5 max-w-[280px] text-3 leading-relaxed text-muted-foreground">
         A workspace holds the tasks for this day. Ideas live in one shared
         vault. Press ⌘I anytime to capture a thought.
       </p>

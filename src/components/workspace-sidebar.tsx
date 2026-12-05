@@ -28,7 +28,7 @@ type WorkspaceSidebarProps = {
 }
 
 const navItem = cn(
-  "flex h-9 items-center gap-2.5 rounded-[10px] px-2.5 text-[13.5px] transition-colors [&_svg]:size-4 [&_svg]:shrink-0",
+  "flex h-9 items-center gap-2.5 rounded-[10px] px-2.5 text-3 transition-colors [&_svg]:size-4 [&_svg]:shrink-0",
   focusRing
 )
 
@@ -57,7 +57,7 @@ export function WorkspaceSidebar({
         >
           <Check className="size-[15px]" strokeWidth={2.6} />
         </span>
-        <span className="text-[16px] font-bold tracking-[-0.03em] text-foreground">
+        <span className="text-5 font-bold text-foreground">
           mintask
         </span>
         {onClose ? (
@@ -93,7 +93,7 @@ export function WorkspaceSidebar({
           <CalendarDays aria-hidden="true" />
           Today
           {openCount > 0 ? (
-            <span className="ml-auto text-[12px] font-normal tabular-nums text-muted-foreground">
+            <span className="ml-auto text-2 font-normal tabular-nums text-muted-foreground">
               {openCount}
               <span className="sr-only"> open</span>
             </span>
@@ -129,7 +129,7 @@ export function WorkspaceSidebar({
       <div className={cn("flex items-center gap-2.5 border-t px-1.5 pt-2", hairline)}>
         <UserMenu align="start" tooltip />
         {userLabel ? (
-          <span className="min-w-0 truncate text-[13px] font-[550] text-foreground">
+          <span className="min-w-0 truncate text-3 font-[550] text-foreground">
             {userLabel}
           </span>
         ) : null}

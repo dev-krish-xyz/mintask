@@ -5,6 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation"
 
 import { TICKET_VIEWS, type TicketsView } from "@/components/tickets/tickets-view"
 import {
+  parseFreeListParam,
   parseListParam,
   parseSortParam,
   PRIORITY_FILTERS,
@@ -31,6 +32,8 @@ export type TicketParams = {
   priorities: PriorityFilter[]
   milestone: string | null
   kinds: TicketKind[]
+  /** Model short names ("Opus 5.5"), URL order; empty means all. */
+  models: string[]
   q: string
   ticket: string | null
   /** Phone Board only: the selected lane tab. */
@@ -47,6 +50,7 @@ export type TicketParamsPatch = Partial<
     | "priority"
     | "milestone"
     | "kind"
+    | "model"
     | "q"
     | "ticket"
     | "lane"
@@ -76,6 +80,7 @@ export function useTicketParams() {
       priorities: parseListParam(searchParams.get("priority"), PRIORITY_FILTERS),
       milestone: searchParams.get("milestone")?.trim() || null,
       kinds: parseListParam(searchParams.get("kind"), TICKET_KINDS),
+      models: parseFreeListParam(searchParams.get("model")),
       q: searchParams.get("q") ?? "",
       ticket: searchParams.get("ticket")?.trim() || null,
       lane: isTicketStatus(lane) ? lane : "in_progress",

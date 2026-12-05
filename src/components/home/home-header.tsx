@@ -59,11 +59,11 @@ type HomeHeaderProps = {
 
 /** Outlined pill used by the header's secondary buttons. */
 export const outlinePill = cn(
-  "inline-flex h-9 shrink-0 items-center gap-[7px] rounded-[10px] border border-black/[0.09] bg-card text-[13.5px] font-[550] text-foreground transition-colors hover:border-black/[0.16] hover:bg-foreground/[0.03] aria-expanded:bg-foreground/[0.04] dark:border-white/[0.16] dark:bg-white/[0.06] dark:hover:border-white/25 [&_svg]:shrink-0",
+  "inline-flex h-9 shrink-0 items-center gap-[7px] rounded-[10px] border border-black/[0.09] bg-card text-3 font-[550] text-foreground transition-colors hover:border-black/[0.16] hover:bg-foreground/[0.03] aria-expanded:bg-foreground/[0.04] dark:border-white/[0.16] dark:bg-white/[0.06] dark:hover:border-white/25 [&_svg]:shrink-0",
   focusRing
 )
 
-const desktopTitle = "text-[34px] leading-[1.05] font-extrabold tracking-[-0.045em]"
+const desktopTitle = "text-8 font-extrabold"
 
 /** Desktop home header: week eyebrow, big date, carry over, new task, and a "more" menu. */
 export function HomeHeader({
@@ -152,7 +152,7 @@ export function HomeHeader({
               type="button"
               onClick={onCreate}
               className={cn(
-                "inline-flex h-9 shrink-0 items-center gap-[7px] rounded-[10px] border border-transparent bg-foreground pr-3.5 pl-3 text-[13.5px] font-[550] text-background transition-colors hover:bg-foreground/90",
+                "inline-flex h-9 shrink-0 items-center gap-[7px] rounded-[10px] border border-transparent bg-foreground pr-3.5 pl-3 text-3 font-[550] text-background transition-colors hover:bg-foreground/90",
                 focusRing
               )}
             >
@@ -184,6 +184,8 @@ type HomeTitleProps = {
   onRename: (title: string) => void
   /** Size and weight of the date heading. */
   titleClassName: string
+  /** Extra classes for the eyebrow row (workspace name and week). */
+  eyebrowClassName?: string
   className?: string
 }
 
@@ -195,6 +197,7 @@ export function HomeTitle({
   onEditingTitleChange,
   onRename,
   titleClassName,
+  eyebrowClassName,
   className,
 }: HomeTitleProps) {
   const heading = cn("text-foreground", titleClassName)
@@ -207,7 +210,12 @@ export function HomeTitle({
     <div ref={titleRef} className={cn("flex min-w-0 flex-col gap-1.5", className)}>
       {activeDate ? (
         <>
-          <div className="flex min-w-0 items-center gap-1.5 text-[13px] font-[550] text-muted-foreground">
+          <div
+            className={cn(
+              "flex min-w-0 items-center gap-1.5 text-3 font-[550] text-muted-foreground",
+              eyebrowClassName
+            )}
+          >
             {workspace ? (
               <EditableTitle
                 value={workspace.title}
@@ -217,9 +225,11 @@ export function HomeTitle({
                 onEmptyCommit={() => onEditingTitleChange(false)}
                 placeholder="Workspace name"
                 className={cn(
-                  "w-auto max-w-[28ch] min-w-0 truncate rounded-[4px] text-[13px] font-[550] text-muted-foreground hover:text-foreground",
+                  "w-auto max-w-[28ch] min-w-0 truncate rounded-[4px] text-3 font-[550] text-muted-foreground hover:text-foreground",
                   focusRing
                 )}
+                // 16px while typing below md, so iOS does not zoom on focus.
+                inputClassName="text-5 md:text-3"
               />
             ) : (
               <span className="truncate">{formatWeekday(activeDate)}</span>

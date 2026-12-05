@@ -15,6 +15,7 @@ import {
   Copy,
 } from "lucide-react"
 
+import { ModelBadge } from "@/components/tickets/model-badge"
 import { useAutoGrow } from "@/components/tickets/ticket-detail-notes"
 import { TicketDueDatePicker } from "@/components/tickets/ticket-due-date-picker"
 import { TicketMarkdown } from "@/components/tickets/ticket-markdown"
@@ -28,7 +29,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
-import { todayKey } from "@/lib/dates"
+import { useToday } from "@/hooks/use-today"
 import { dueState } from "@/lib/tickets/due"
 import { dueHint, formatDueFull } from "@/lib/tickets/due-picker"
 import type { TicketStatus } from "@/lib/tickets/status"
@@ -43,7 +44,7 @@ import { cn } from "@/lib/utils"
  */
 
 export const sectionLabelClass =
-  "text-[11px] font-medium tracking-[0.04em] text-muted-foreground uppercase"
+  "text-1 font-semibold tracking-caps text-muted-foreground uppercase"
 
 /** A draft that resets whenever the saved value changes. */
 function useDraft(value: string) {
@@ -112,7 +113,7 @@ export function TitleField({
           event.currentTarget.blur()
         }
       }}
-      className="mt-2 -mx-1.5 w-[calc(100%+0.75rem)] resize-none overflow-hidden rounded-md bg-transparent px-1.5 text-[20px] leading-snug font-semibold tracking-[-0.03em] text-foreground outline-none hover:bg-muted/60 focus-visible:bg-transparent focus-visible:ring-3 focus-visible:ring-ring/50"
+      className="mt-2 -mx-1.5 w-[calc(100%+0.75rem)] resize-none overflow-hidden rounded-md bg-transparent px-1.5 py-[9px] md:py-0 text-6 font-semibold text-foreground outline-none hover:bg-muted/60 focus-visible:bg-transparent focus-visible:ring-3 focus-visible:ring-ring/50"
     />
   )
 }
@@ -174,7 +175,7 @@ export function TextProperty({
         onBlur={commit}
         onKeyDown={onKeyDown}
         className={cn(
-          "-ml-2 h-7 rounded-md border-transparent bg-transparent px-2 text-[13px] shadow-none hover:bg-muted/60 focus-visible:border-ring md:text-[13px] dark:bg-transparent",
+          "-ml-2 h-11 rounded-md border-transparent bg-transparent px-2 text-5 text-foreground shadow-none placeholder:font-sans hover:bg-muted/60 focus-visible:border-ring md:h-7 md:text-3 dark:bg-transparent",
           className
         )}
       />
@@ -260,7 +261,7 @@ export function PropertyMenu<T extends string>({
           variant="ghost"
           size="sm"
           aria-labelledby={`${labelId} ${buttonId}`}
-          className="-ml-2 h-7 max-w-full justify-start gap-1.5 justify-self-start rounded-md px-2 text-[13px] font-normal text-foreground"
+          className="-ml-2 h-11 max-w-full justify-start gap-1.5 justify-self-start rounded-md px-2 text-5 font-normal text-foreground md:h-7 md:text-3"
         >
           {current?.icon}
           <span className="truncate">{current?.label ?? "None"}</span>
@@ -305,7 +306,8 @@ export function DueDateProperty({
   onChange: (value: string | null) => void
 }) {
   const buttonId = `${labelId}-button`
-  const today = todayKey()
+  // "" until hydrated: no relative hint or emphasis until the clock is known.
+  const today = useToday()
   const state = dueState(value, status, today)
 
   return (
@@ -316,7 +318,7 @@ export function DueDateProperty({
         variant="ghost"
         size="sm"
         aria-labelledby={`${labelId} ${buttonId}`}
-        className="-ml-2 h-7 max-w-full justify-start gap-1.5 justify-self-start rounded-md px-2 text-[13px] font-normal text-foreground"
+        className="-ml-2 h-11 max-w-full justify-start gap-1.5 justify-self-start rounded-md px-2 text-5 font-normal text-foreground md:h-7 md:text-3"
       >
         <CalendarDays aria-hidden="true" className="text-muted-foreground" />
         {value ? (
@@ -332,7 +334,7 @@ export function DueDateProperty({
                     : "text-muted-foreground"
               )}
             >
-              {dueHint(value, today)}
+              {today ? dueHint(value, today) : null}
             </span>
           </span>
         ) : (
@@ -340,6 +342,39 @@ export function DueDateProperty({
         )}
       </Button>
     </TicketDueDatePicker>
+  )
+}
+
+/**
+ * Model row: the AI model of the ticket's latest change that named one.
+ * Read-only plain text, sized and aligned like the editable rows' values.
+ * Renders nothing when no model is known.
+ */
+export function ModelProperty({
+  labelId,
+  labelClassName,
+  model,
+}: {
+  labelId: string
+  labelClassName: string
+  model: string | null
+}) {
+  if (!model) return null
+  return (
+    <>
+      <span id={labelId} className={labelClassName}>
+        Model
+      </span>
+      <span className="flex h-11 min-w-0 items-center md:h-7">
+        <ModelBadge
+          model={model}
+          srLabel={false}
+          className="gap-1.5"
+          logoClassName="size-4 md:size-3.5"
+          textClassName="text-5 text-foreground md:text-3"
+        />
+      </span>
+    </>
   )
 }
 
@@ -400,7 +435,7 @@ export function DescriptionField({
             event.currentTarget.blur()
           }
         }}
-        className="mt-2 -mx-1.5 min-h-[72px] w-[calc(100%+0.75rem)] resize-none overflow-hidden rounded-md bg-transparent px-1.5 text-[14px] leading-relaxed tracking-[-0.01em] text-foreground outline-none placeholder:text-muted-foreground/60 hover:bg-muted/60 focus-visible:bg-transparent focus-visible:ring-3 focus-visible:ring-ring/50"
+        className="mt-2 -mx-1.5 min-h-[72px] w-[calc(100%+0.75rem)] resize-none overflow-hidden rounded-md bg-transparent px-1.5 text-5 leading-relaxed text-foreground outline-none placeholder:text-placeholder hover:bg-muted/60 md:text-4 focus-visible:bg-transparent focus-visible:ring-3 focus-visible:ring-ring/50"
       />
     )
   }
@@ -410,7 +445,7 @@ export function DescriptionField({
       <button
         type="button"
         onClick={() => setEditing(true)}
-        className="mt-2 -mx-1.5 flex min-h-[72px] w-[calc(100%+0.75rem)] items-start rounded-md px-1.5 text-left text-[14px] leading-relaxed tracking-[-0.01em] text-muted-foreground/60 outline-none hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50"
+        className="mt-2 -mx-1.5 flex min-h-[72px] w-[calc(100%+0.75rem)] items-start rounded-md px-1.5 text-left text-5 leading-relaxed text-placeholder outline-none hover:bg-muted/60 md:text-4 focus-visible:ring-3 focus-visible:ring-ring/50"
       >
         Add a description…
       </button>
@@ -457,7 +492,7 @@ export function ChildrenSection({
         </h3>
         {total > 0 ? (
           <>
-            <span className="text-[11px] text-muted-foreground tabular-nums">
+            <span className="text-2 text-muted-foreground tabular-nums">
               {done}/{total}
             </span>
             <span
@@ -477,7 +512,7 @@ export function ChildrenSection({
         ) : null}
       </div>
       {total === 0 ? (
-        <p className="mt-2 text-[13px] text-muted-foreground">No children yet.</p>
+        <p className="mt-2 text-3 text-muted-foreground">No children yet.</p>
       ) : (
         <ul className="mt-2 -mx-1.5">
           {items.map((child) => (
@@ -485,14 +520,14 @@ export function ChildrenSection({
               <button
                 type="button"
                 onClick={() => onOpen(child)}
-                className="flex w-full items-center gap-2 rounded-md px-1.5 py-1.5 text-left outline-none hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50"
+                className="flex min-h-11 w-full items-center gap-2 rounded-md px-1.5 py-1.5 text-left outline-none md:min-h-0 hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50"
               >
                 <StatusDot status={child.status} />
                 <span className="sr-only">{STATUS_META[child.status].label}</span>
-                <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
+                <span className="shrink-0 font-mono text-2 text-muted-foreground tabular-nums">
                   {child.key}
                 </span>
-                <span className="truncate text-[13px] text-foreground">
+                <span className="truncate text-3 text-foreground">
                   {child.title}
                 </span>
               </button>

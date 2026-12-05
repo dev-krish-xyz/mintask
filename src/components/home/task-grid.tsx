@@ -183,7 +183,7 @@ export function TaskGrid({
                 onKeyDown={(event) => onTabKeyDown(event, index)}
                 className={cn(
                   focusRing,
-                  "relative z-10 rounded-[9px] px-[13px] py-1.5 text-[13px] transition-colors duration-150",
+                  "relative z-10 rounded-[9px] px-[13px] py-1.5 text-3 transition-colors duration-150",
                   // 44px tall hit area on touch; the pill stays compact.
                   "pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-[7px]",
                   selected
@@ -200,7 +200,7 @@ export function TaskGrid({
           })}
         </div>
         {showHint ? (
-          <span className="text-[12.5px] text-muted-foreground">Click a step to tick it off</span>
+          <span className="text-3 text-muted-foreground">Click a step to tick it off</span>
         ) : null}
       </div>
 
@@ -219,10 +219,10 @@ export function TaskGrid({
         {visible.length === 0 ? (
           <>
             <div className="flex flex-col items-center gap-1 rounded-2xl bg-foreground/[0.025] px-6 py-9 text-center dark:bg-foreground/[0.04]">
-              <p className="text-[14px] font-semibold tracking-[-0.015em] text-foreground">
+              <p className="text-5 font-semibold text-foreground">
                 {EMPTY_FILTER[filter].title}
               </p>
-              <p className="max-w-[280px] text-[13px] leading-relaxed text-muted-foreground">
+              <p className="max-w-[280px] text-3 leading-relaxed text-muted-foreground">
                 {EMPTY_FILTER[filter].body}
               </p>
             </div>
@@ -284,15 +284,15 @@ function NewTaskTile({ onCreate, empty = false }: { onCreate: () => void; empty?
     >
       {empty ? (
         <>
-          <span className="text-[15px] font-semibold tracking-[-0.025em] text-foreground">No tasks yet</span>
-          <span className="mb-2 max-w-[260px] text-center text-[13px] leading-relaxed">
+          <span className="text-5 font-semibold text-foreground">No tasks yet</span>
+          <span className="mb-2 max-w-[260px] text-center text-3 leading-relaxed">
             Add a task and break it into steps when the work needs it.
           </span>
         </>
       ) : null}
       <Plus aria-hidden="true" className="size-5" />
-      <span className="text-[13.5px] font-medium">New task</span>
-      <kbd className="rounded-[5px] border border-black/10 px-1.5 py-px font-mono text-[11px] text-muted-foreground dark:border-white/15">
+      <span className="text-3 font-medium">New task</span>
+      <kbd className="rounded-[5px] border border-black/10 px-1.5 py-px font-mono text-1 text-muted-foreground dark:border-white/15">
         N
       </kbd>
     </button>

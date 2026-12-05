@@ -250,6 +250,19 @@ export const importSchema = z
     })
   })
 
+/**
+ * The AI model behind an API write, sent as the `X-Mintask-Model` header, for
+ * example `claude-opus-5-5`. The database checks the same pattern.
+ */
+export const MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,63}$/
+
+export const modelSchema = z
+  .string()
+  .regex(
+    MODEL_PATTERN,
+    "use 1 to 64 characters: letters, digits and . _ : / @ + -, starting with a letter or digit"
+  )
+
 export const apiKeyCreateSchema = z.object({
   name: z
     .string()

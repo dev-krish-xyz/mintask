@@ -140,7 +140,7 @@ export function ViewTabs({
             aria-controls={VIEW_PANEL_ID}
             tabIndex={selected ? 0 : -1}
             className={cn(
-              "relative z-10 h-7 rounded-[9px] px-3.5 text-[13px] font-medium transition-colors duration-150 ease-out outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+              "relative z-10 h-7 rounded-[9px] px-3.5 text-3 font-medium transition-colors duration-150 ease-out outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
               selected
                 ? "text-foreground"
                 : "text-muted-foreground hover:text-foreground",
@@ -157,111 +157,153 @@ export function ViewTabs({
   )
 }
 
-/** Desktop toolbar (spec section 5): tabs, chips, Clear, search, Filters. */
-export function TicketToolbar(props: TicketsViewProps) {
+/**
+ * Which desktop toolbar pieces show (spec section 5). The tabs always show
+ * once there are projects; search and Filters need a loaded, non-empty
+ * project; chips and Clear also show in an empty project so a stale filter
+ * can go.
+ */
+export function toolbarState({
+  phase,
+  projectEmpty,
+  filtersActive,
+}: Pick<TicketsViewProps, "phase" | "projectEmpty" | "filtersActive">) {
+  const ready = phase === "ready"
+  return {
+    showToolbar: phase !== "no-projects",
+    ready,
+    showSearch: ready && !projectEmpty,
+    showClear: ready && filtersActive,
+  }
+}
+
+/** Clears every filter and the search, then puts focus in search. */
+function ClearFiltersButton({
+  onClearFilters,
+  searchRef,
+}: Pick<TicketsViewProps, "onClearFilters" | "searchRef">) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      className="h-9 shrink-0 rounded-[12px] px-2.5 text-3 text-muted-foreground hover:text-foreground"
+      onClick={() => {
+        onClearFilters()
+        searchRef.current?.focus()
+      }}
+    >
+      Clear
+    </Button>
+  )
+}
+
+type ToolbarPieceProps = TicketsViewProps & {
+  /** The Filters button, which chip removal falls back to for focus. */
+  filtersButtonRef: RefObject<HTMLButtonElement | null>
+}
+
+/**
+ * Active filter chips (spec section 5), as one slim row. Clear sits here only
+ * when search is hidden (an empty project with a stale filter); otherwise it
+ * sits next to search, so typing a query never adds this row and shifts the
+ * board. The row stays mounted while ready, even with nothing in it, so
+ * removing the last chip can still move focus to the Filters button;
+ * `empty:hidden` drops it from the layout until it has content.
+ */
+export function ToolbarChips(props: ToolbarPieceProps & { className?: string }) {
+  const { searchRef, onClearFilters, filtersButtonRef, className } = props
+  const { ready, showClear, showSearch } = toolbarState(props)
+  if (!ready) return null
+
+  return (
+    <div
+      className={cn(
+        "flex min-w-0 flex-wrap items-center gap-2 empty:hidden",
+        className
+      )}
+    >
+      <FilterChips {...props} fallbackFocusRef={filtersButtonRef} />
+      {showClear && !showSearch ? (
+        <ClearFiltersButton onClearFilters={onClearFilters} searchRef={searchRef} />
+      ) : null}
+    </div>
+  )
+}
+
+/** Search field and the Filters menu (spec section 5). */
+export function ToolbarSearch(props: ToolbarPieceProps & { className?: string }) {
   const {
-    phase,
-    projectEmpty,
-    view,
-    onViewChange,
     query,
-    filtersActive,
     menuFilterCount,
     searchRef,
     onQueryChange,
+    filtersButtonRef,
     onClearFilters,
+    className,
   } = props
-  const filtersButtonRef = useRef<HTMLButtonElement>(null)
-
-  if (phase === "no-projects") return null
-  const ready = phase === "ready"
-  const showSearch = ready && !projectEmpty
-  // Chips and Clear also show in an empty project so a stale filter can go.
-  const showClear = ready && filtersActive
+  const { showSearch, showClear } = toolbarState(props)
+  if (!showSearch) return null
 
   return (
-    <div className="mb-4 flex min-w-0 shrink-0 flex-wrap items-center gap-2">
-      <ViewTabs view={view} onViewChange={onViewChange} />
-
-      {showSearch || showClear ? (
-        <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
-          {ready ? (
-            <FilterChips {...props} fallbackFocusRef={filtersButtonRef} />
-          ) : null}
-          {showClear ? (
-            <Button
-              type="button"
-              variant="ghost"
-              className="h-9 rounded-[12px] px-2.5 text-[13px] text-muted-foreground hover:text-foreground"
-              onClick={() => {
-                onClearFilters()
-                searchRef.current?.focus()
-              }}
-            >
-              Clear
-            </Button>
-          ) : null}
-          {showSearch ? (
-            <>
-              <div className="relative w-[240px]">
-                <Search
-                  aria-hidden="true"
-                  className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-                />
-                <Input
-                  ref={searchRef}
-                  type="search"
-                  value={query}
-                  placeholder="Search tickets"
-                  aria-label="Search tickets"
-                  className="h-9 rounded-[12px] bg-card pr-3 pl-9 text-[13px] shadow-[0_1px_2px_oklch(0_0_0/0.04)]"
-                  onChange={(event) => onQueryChange(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key !== "Escape") return
-                    event.preventDefault()
-                    if (query) onQueryChange("")
-                    else event.currentTarget.blur()
-                  }}
-                />
-              </div>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    ref={filtersButtonRef}
-                    type="button"
-                    variant="outline"
-                    data-tickets-filters=""
-                    aria-label={
-                      menuFilterCount > 0
-                        ? `Filters, ${menuFilterCount} active`
-                        : undefined
-                    }
-                    className="h-9 gap-2 rounded-[12px] bg-card px-3 text-[13px] font-medium"
-                  >
-                    <ListFilter className="size-4" />
-                    Filters
-                    {menuFilterCount > 0 ? (
-                      <span
-                        aria-hidden="true"
-                        className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-foreground px-1 text-[11px] font-semibold text-background tabular-nums"
-                      >
-                        {menuFilterCount}
-                      </span>
-                    ) : null}
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent
-                  align="end"
-                  sideOffset={6}
-                  className="max-h-[min(70dvh,34rem)] w-60"
-                >
-                  <FilterMenuItems {...props} />
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </>
-          ) : null}
-        </div>
+    <div className={cn("flex min-w-0 items-center gap-2", className)}>
+      {showClear ? (
+        <ClearFiltersButton onClearFilters={onClearFilters} searchRef={searchRef} />
       ) : null}
+      <div className="relative w-[240px] shrink-0">
+        <Search
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+        />
+        <Input
+          ref={searchRef}
+          type="search"
+          value={query}
+          placeholder="Search tickets"
+          aria-label="Search tickets"
+          className="h-11 rounded-[12px] bg-card pr-3 pl-9 text-5 md:h-9 md:text-3 shadow-[0_1px_2px_oklch(0_0_0/0.04)]"
+          onChange={(event) => onQueryChange(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return
+            event.preventDefault()
+            if (query) onQueryChange("")
+            else event.currentTarget.blur()
+          }}
+        />
+      </div>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            ref={filtersButtonRef}
+            type="button"
+            variant="outline"
+            data-tickets-filters=""
+            aria-label={
+              menuFilterCount > 0
+                ? `Filters, ${menuFilterCount} active`
+                : undefined
+            }
+            className="h-9 shrink-0 gap-2 rounded-[12px] bg-card px-3 text-3 font-medium"
+          >
+            <ListFilter className="size-4" />
+            Filters
+            {menuFilterCount > 0 ? (
+              <span
+                aria-hidden="true"
+                className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-foreground px-1 text-1 font-semibold text-background tabular-nums"
+              >
+                {menuFilterCount}
+              </span>
+            ) : null}
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="end"
+          sideOffset={6}
+          className="max-h-[min(70dvh,34rem)] w-60"
+        >
+          <FilterMenuItems {...props} />
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   )
 }

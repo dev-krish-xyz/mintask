@@ -6,7 +6,7 @@ import { Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
-const pillClass = "h-11 w-full rounded-full text-sm font-medium sm:h-10"
+const pillClass = "h-11 w-full rounded-full text-3 font-medium md:h-10"
 
 type SubmitButtonProps = {
   pending: boolean
@@ -59,7 +59,7 @@ export function SubmitButton({
 
 export function OrDivider() {
   return (
-    <div className="my-5 flex items-center gap-3 text-[12px] text-muted-foreground">
+    <div className="my-5 flex items-center gap-3 text-2 text-muted-foreground">
       <span aria-hidden="true" className="h-px flex-1 bg-border" />
       or
       <span aria-hidden="true" className="h-px flex-1 bg-border" />
