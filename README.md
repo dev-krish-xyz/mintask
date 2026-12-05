@@ -160,11 +160,22 @@ cp .env.example .env.local
 Fill in `.env.local` (see [Configuration](#configuration)), then create the tables and start the app:
 
 ```bash
-npm run db:push
+npm run db:migrate
 npm run dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000), create an account, and press `n` for your first task.
+
+### Upgrading
+
+After pulling a new version, run `npm run db:migrate` to bring the database up to date.
+It only applies the changes your database does not have yet.
+
+If your database was created with the old `npm run db:push`, run `npm run db:baseline` once first, so `db:migrate` knows the tables already exist.
+It checks the tables, prints the database host and writes nothing until you re-run it as `npm run db:baseline -- --confirm-host=<that host>`.
+If it lists missing items, your database is older than the baseline.
+Catch it up once with `npx dotenv -e .env.local -- drizzle-kit push`, and if it asks whether to truncate a table, always choose "No, add the constraint without truncating the table".
+Then run `npm run db:baseline` again.
 
 ## Configuration
 
@@ -200,7 +211,8 @@ A good setup for a personal server is `SIGNUP_ENABLED=false` plus one account ma
 
 1. Import the repository in [Vercel](https://vercel.com).
 2. Add the environment variables above, with `BETTER_AUTH_URL` set to your site address.
-3. Create the tables once with `npm run db:push`, with `.env.local` pointing at the production database.
+3. Create the tables with `npm run db:migrate`, with `.env.local` pointing at the production database.
+   Run it again after each update, before or right after deploying.
 4. Deploy, then create your account with `scripts/set-password.mjs`.
 
 mintask also runs anywhere else Next.js runs.
@@ -344,9 +356,21 @@ Each key can be revoked at any time.
 | `npm run lint` | Run ESLint. |
 | `npm test` | Run unit and API tests. |
 | `npm run test:cli` | Run the `mt` tests against a running dev server (`http://localhost:3100`, or set `MT_TEST_SERVER`). |
+| `npm run db:generate -- --name <what>` | Write a new migration from changes in `src/db/schema.ts`. |
+| `npm run db:migrate:dev` | Apply new migrations to the development database. |
+| `npm run db:migrate` | Apply new migrations to the database in `.env.local`. |
 
-The test scripts and `npm run db:push:dev` read `.env.development.local`, so tests can use a separate Neon branch.
+The test scripts and `npm run db:migrate:dev` read `.env.development.local`, so tests can use a separate Neon branch.
 Never point it at production.
+
+### Database changes
+
+1. Edit `src/db/schema.ts`.
+2. Run `npm run db:generate -- --name <what changed>` to write a migration into `drizzle/`.
+3. Read the generated SQL, then commit it together with the schema change.
+4. Run `npm run db:migrate:dev` to apply it to your development database.
+
+A development database created with the old `db:push` needs a one-time `npx dotenv -e .env.development.local -- node scripts/db-baseline.mjs` first.
 
 In local development only, `DEV_AUTH_USER_ID` in `.env.development.local` skips sign-in and acts as that user.
 It never works on Vercel or in a production build.
