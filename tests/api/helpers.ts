@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto"
+import { createHash, randomBytes } from "node:crypto"
 
 import { eq, inArray } from "drizzle-orm"
 
@@ -13,9 +13,11 @@ import type {
   TicketNoteDTO,
 } from "@/lib/tickets/types"
 
+import { testUserId } from "../test-user-id"
+
 /*
  * Shared helpers for API integration tests. Every test file creates its own
- * fake users (`test_<uuid>`), so runs never collide, and removes every row it
+ * fake users (`testUserId()`), so runs never collide, and removes every row it
  * created in `cleanupUsers`.
  */
 
@@ -29,7 +31,7 @@ export type TestUser = {
 const createdUserIds = new Set<string>()
 
 export async function createTestUser(keyName = "agent-test"): Promise<TestUser> {
-  const userId = `test_${randomUUID()}`
+  const userId = testUserId()
   createdUserIds.add(userId) // register first so a failed insert is still cleaned
   const key = await addApiKey(userId, keyName)
   createdUserIds.add(userId)

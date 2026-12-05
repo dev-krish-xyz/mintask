@@ -2,11 +2,7 @@
 
 import { z } from "zod"
 
-import {
-  requireReadUserId,
-  requireUserId,
-  UnauthorizedError,
-} from "@/lib/auth/session"
+import { requireUserId, UnauthorizedError } from "@/lib/auth/session"
 import { isTicketError, safeErrorSummary } from "@/lib/tickets/server/errors"
 import {
   createApiKey,
@@ -82,11 +78,10 @@ function fail<T>(code: ApiErrorCode, message: string): TicketActionResult<T> {
  */
 async function run<T>(
   name: string,
-  body: (userId: string) => Promise<T>,
-  currentUserId: () => Promise<string> = requireUserId
+  body: (userId: string) => Promise<T>
 ): Promise<TicketActionResult<T>> {
   try {
-    const userId = await currentUserId()
+    const userId = await requireUserId()
     return { ok: true, data: await body(userId) }
   } catch (error) {
     if (error instanceof UnauthorizedError) {
@@ -150,11 +145,10 @@ export async function deleteProjectAction(
 export async function listBoardTicketsAction(
   project: string
 ): Promise<TicketActionResult<BoardTicketsDTO>> {
-  // Read-only and run on every live refresh: the cached session is enough.
-  return run(
-    "listBoardTickets",
-    (userId) => listBoardTickets(userId, projectKeySchema.parse(project)),
-    requireReadUserId
+  // Returns full ticket data, so it checks the session in the database like
+  // every other action. It runs only when the project's version moves.
+  return run("listBoardTickets", (userId) =>
+    listBoardTickets(userId, projectKeySchema.parse(project))
   )
 }
 

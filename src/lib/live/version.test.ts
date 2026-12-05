@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto"
-
 import { eq, inArray } from "drizzle-orm"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 
@@ -17,6 +15,7 @@ import {
 } from "@/lib/tickets/server/tickets"
 import { importSchema, ticketCreateSchema } from "@/lib/tickets/validation"
 
+import { testUserId } from "../../../tests/test-user-id"
 import { bumpProjectVersion } from "./version"
 
 /*
@@ -25,7 +24,7 @@ import { bumpProjectVersion } from "./version"
  * a write that fails leaves the version where it was.
  */
 
-const userId = `test_${randomUUID()}`
+const userId = testUserId()
 const KEY = "LV"
 let projectId: string
 

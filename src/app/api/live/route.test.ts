@@ -10,6 +10,8 @@ import { MAX_STREAMS_PER_USER, streamLimiter } from "@/lib/live/stream-limit"
 import { bumpProjectVersion } from "@/lib/live/version"
 import { createProject } from "@/lib/tickets/server/projects"
 
+import { testUserId } from "../../../../tests/test-user-id"
+
 /*
  * GET /api/live against the Neon dev branch. The session is mocked (it reads
  * Next request headers); the project lookup, versions and hub are real.
@@ -23,8 +25,8 @@ vi.mock("@/lib/auth/session", () => {
 const { requireReadUserId, UnauthorizedError } = await import("@/lib/auth/session")
 const { GET } = await import("./route")
 
-const userId = `test_${randomUUID()}`
-const otherUserId = `test_${randomUUID()}`
+const userId = testUserId()
+const otherUserId = testUserId()
 const KEY = "LR"
 let projectId: string
 
@@ -81,6 +83,17 @@ describe("GET /api/live", () => {
     expect(await res.json()).toMatchObject({ error: { code: "not_found" } })
   })
 
+  it("400 when the project key is missing or malformed, before any stream", async () => {
+    vi.mocked(requireReadUserId).mockResolvedValue(userId)
+    for (const query of ["", "?project=", "?project=A", "?project=TOOLONG1", "?project=a%0Ab"]) {
+      const res = await GET(liveRequest(query))
+      expect(res.status).toBe(400)
+      expect(await res.json()).toMatchObject({ error: { code: "bad_request" } })
+    }
+    expect(hubSize()).toBe(0)
+    expect(streamLimiter().count(userId)).toBe(0)
+  })
+
   it("answers one version check as uncached JSON with the same errors", async () => {
     vi.mocked(requireReadUserId).mockResolvedValue(userId)
     const [{ version: before }] = await getDb()
@@ -118,7 +131,7 @@ describe("GET /api/live", () => {
     const res = await GET(liveRequest(`?project=${KEY.toLowerCase()}`))
     expect(res.status).toBe(200)
     expect(res.headers.get("content-type")).toBe("text/event-stream; charset=utf-8")
-    expect(res.headers.get("cache-control")).toBe("no-cache, no-transform")
+    expect(res.headers.get("cache-control")).toBe("no-store, no-transform")
     expect(res.headers.get("x-accel-buffering")).toBe("no")
 
     const reader = res.body!.getReader()
@@ -172,6 +185,8 @@ describe("GET /api/live", () => {
 
     const refused = await GET(liveRequest(`?project=${KEY}`))
     expect(refused.status).toBe(429)
+    expect(refused.headers.get("retry-after")).toBe("30")
+    expect(refused.headers.get("cache-control")).toBe("no-store")
     expect(await refused.json()).toMatchObject({ error: { code: "rate_limited" } })
     expect(hubSize()).toBe(MAX_STREAMS_PER_USER)
 

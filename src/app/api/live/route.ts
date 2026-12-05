@@ -1,10 +1,11 @@
 import { json } from "@/app/api/v1/_lib/handler"
 import { requireReadUserId, UnauthorizedError } from "@/lib/auth/session"
 import { watchProject } from "@/lib/live/hub"
-import { MAX_STREAMS_PER_USER, streamLimiter } from "@/lib/live/stream-limit"
+import { streamLimiter } from "@/lib/live/stream-limit"
 import { isTicketError, safeErrorSummary } from "@/lib/tickets/server/errors"
 import { requireProject } from "@/lib/tickets/server/projects"
 import type { ApiErrorCode } from "@/lib/tickets/types"
+import { projectKeySchema } from "@/lib/tickets/validation"
 
 /*
  * GET /api/live?project=<KEY>: a Server-Sent Events stream of the project's
@@ -17,14 +18,17 @@ import type { ApiErrorCode } from "@/lib/tickets/types"
  * (poll mode and the stream's fallback). `&id=<uuid>` pins the project row:
  * a project deleted and recreated under the same key is a 404 (or `gone`).
  *
- * One user holds at most 10 streams per instance; beyond that the stream
- * answers `429 rate_limited` and the board falls back to version checks.
+ * An instance holds at most 10 streams per user and 100 in total; beyond
+ * that the stream answers `429 rate_limited` with `Retry-After: 30`, and the
+ * board falls back to version checks until it reopens the stream.
  */
 
 export const maxDuration = 300
 
 const PING_MS = 15_000
 const CLOSE_AFTER_MS = 240_000
+/** Matches the board's 30 s wait before it reopens a refused stream. */
+const RETRY_AFTER_S = 30
 
 const errorResponse = (status: number, code: ApiErrorCode, message: string) =>
   json({ error: { code, message } }, status)
@@ -40,9 +44,9 @@ export async function GET(request: Request): Promise<Response> {
   let project
   try {
     userId = await requireReadUserId()
-    const key = params.get("project")
-    if (!key) return errorResponse(400, "bad_request", "Missing project")
-    project = await requireProject(userId, key)
+    const key = projectKeySchema.safeParse(params.get("project") ?? "")
+    if (!key.success) return errorResponse(400, "bad_request", "Invalid project key")
+    project = await requireProject(userId, key.data)
     const id = params.get("id")
     if (id !== null && id !== project.id) {
       return errorResponse(404, "not_found", `Project ${project.key} not found`)
@@ -65,11 +69,9 @@ export async function GET(request: Request): Promise<Response> {
 
   const release = streamLimiter().acquire(userId)
   if (!release) {
-    return errorResponse(
-      429,
-      "rate_limited",
-      `Too many live streams (at most ${MAX_STREAMS_PER_USER} at once)`
-    )
+    const refused = errorResponse(429, "rate_limited", "Too many live streams open")
+    refused.headers.set("retry-after", String(RETRY_AFTER_S))
+    return refused
   }
 
   let stop = () => {}
@@ -134,7 +136,7 @@ export async function GET(request: Request): Promise<Response> {
   return new Response(stream, {
     headers: {
       "content-type": "text/event-stream; charset=utf-8",
-      "cache-control": "no-cache, no-transform",
+      "cache-control": "no-store, no-transform",
       "x-accel-buffering": "no",
     },
   })
