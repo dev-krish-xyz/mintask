@@ -1,12 +1,14 @@
 "use client"
 
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 
+import { useSwapIn } from "@/hooks/use-motion"
 import {
+  addDaysToKey,
   formatLongDate,
-  getMonthGrid,
   parseDateKey,
+  toDateKey,
   WEEKDAYS,
 } from "@/lib/dates"
 import { getDayProgress, type Workspace } from "@/lib/tasks"
@@ -22,6 +24,8 @@ type SidebarCalendarProps = {
   onSelectDate: (date: string) => void
   /** 44px tap targets for phones. */
   touch?: boolean
+  /** Draws the calendar on its own card; off where it sits straight on the sidebar. */
+  framed?: boolean
 }
 
 const navButton = cn(
@@ -36,6 +40,7 @@ export function SidebarCalendar({
   workspaces,
   onSelectDate,
   touch = false,
+  framed = true,
 }: SidebarCalendarProps) {
   const navSize = touch ? "size-11" : "size-[26px]"
   const [browseIndex, setBrowseIndex] = useState<number | null>(null)
@@ -46,7 +51,24 @@ export function SidebarCalendar({
     setBrowseIndex(null)
   }
 
-  const sectionClass = cn("rounded-[14px] border bg-card px-2.5 pt-3.5 pb-2.5", hairline)
+  const selected = parseDateKey(selectedDate || today || "2000-01-01")
+  const selectedMonthIndex = selected.getFullYear() * 12 + selected.getMonth()
+  const viewIndex = browseIndex ?? selectedMonthIndex
+
+  // A month change slides the month name and the days in from the side the
+  // calendar moved toward (later months from the right). The key is blank
+  // until the clock is known, so the first real render does not animate.
+  const monthRef = useRef<HTMLHeadingElement | null>(null)
+  const daysRef = useRef<HTMLDivElement | null>(null)
+  const monthKey = today ? viewIndex : ""
+  const slide = (previous: number | "", next: number | "") =>
+    previous !== "" && next !== "" && next < previous ? "from-left" : "from-right"
+  useSwapIn(monthRef, monthKey, { variant: slide })
+  useSwapIn(daysRef, monthKey, { variant: slide })
+
+  const sectionClass = framed
+    ? cn("rounded-[14px] border bg-card px-2.5 pt-3.5 pb-2.5", hairline)
+    : "px-1"
 
   // Before the client clock is known, keep the box and its size but render
   // nothing that depends on the date or locale (avoids a hydration mismatch).
@@ -65,12 +87,16 @@ export function SidebarCalendar({
     )
   }
 
-  const selected = parseDateKey(selectedDate || today)
-  const selectedMonthIndex = selected.getFullYear() * 12 + selected.getMonth()
-  const viewIndex = browseIndex ?? selectedMonthIndex
   const year = Math.floor(viewIndex / 12)
   const month = viewIndex % 12
-  const cells = getMonthGrid(year, month)
+  // Only the weeks the month spans; the first and last week are filled out
+  // with the neighbouring months' days, dimmed.
+  const leading = new Date(year, month, 1).getDay()
+  const daysInMonth = new Date(year, month + 1, 0).getDate()
+  const weeks = Math.ceil((leading + daysInMonth) / 7)
+  const firstCell = addDaysToKey(toDateKey(new Date(year, month, 1)), -leading)
+  const cells = Array.from({ length: weeks * 7 }, (_, index) => addDaysToKey(firstCell, index))
+  const monthPrefix = toDateKey(new Date(year, month, 1)).slice(0, 7)
   const workspaceByDate = new Map(workspaces.map((item) => [item.date, item]))
   const monthLabel = new Date(year, month, 1).toLocaleDateString(
     undefined,
@@ -82,7 +108,7 @@ export function SidebarCalendar({
   return (
     <section aria-label="Calendar" className={sectionClass}>
       <div className="mb-2 flex items-center justify-between px-0.5">
-        <h2 aria-live="polite" className="text-3 font-semibold text-foreground">
+        <h2 ref={monthRef} aria-live="polite" className="text-3 font-semibold text-foreground">
           {monthLabel}
         </h2>
         <div className="flex gap-0.5">
@@ -107,70 +133,76 @@ export function SidebarCalendar({
 
       {/* Desktop days are 26px circles inside ~31px columns with 6px between
           rows, so a highlight, hover or focus ring never touches a neighbour. */}
-      <div className={cn("grid grid-cols-7 text-center", touch ? "gap-y-0.5" : "gap-y-1.5")}>
-        {WEEKDAYS.map((day, index) => (
-          <span
-            key={`${day}-${index}`}
-            aria-hidden="true"
-            className={cn(
-              "pt-0.5 text-1 font-medium text-muted-foreground",
-              touch && "pb-1"
-            )}
-          >
-            {day}
-          </span>
-        ))}
-
-        {cells.map((date, index) => {
-          if (!date) return <span key={`empty-${index}`} aria-hidden="true" />
-
-          const workspace = workspaceByDate.get(date)
-          const progress = workspace ? getDayProgress(workspace.tasks) : null
-          const isSelected = date === selectedDate
-          const isToday = date === today
-          const status = progress
-            ? progress.taskTotal === 0
-              ? ", empty workspace"
-              : `, ${progress.percent}% done`
-            : ""
-
-          return (
-            <button
-              key={date}
-              type="button"
-              onClick={() => onSelectDate(date)}
-              aria-label={`${formatLongDate(date)}${status}`}
-              aria-pressed={isSelected}
-              aria-current={isToday ? "date" : undefined}
+      <div className={cn("flex flex-col text-center", touch ? "gap-y-0.5" : "gap-y-1.5")}>
+        <div className="grid grid-cols-7">
+          {WEEKDAYS.map((day, index) => (
+            <span
+              key={`${day}-${index}`}
+              aria-hidden="true"
               className={cn(
-                "relative mx-auto grid w-full place-items-center rounded-full tabular-nums transition-colors",
-                focusRing,
-                touch ? "h-11 max-w-11 text-4" : "size-[26px] text-2 focus-visible:ring-2",
-                isToday
-                  ? "bg-foreground font-bold text-background"
-                  : isSelected
-                    ? "bg-foreground/[0.06] font-semibold text-foreground ring-1 ring-foreground/25"
-                    : date < today
-                      ? "text-foreground hover:bg-foreground/[0.05]"
-                      : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground"
+                "pt-0.5 text-1 font-medium text-muted-foreground",
+                touch && "pb-1"
               )}
             >
-              {parseDateKey(date).getDate()}
-              {progress && !isToday ? (
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "absolute left-1/2 -ml-[2px] size-1 rounded-full",
-                    touch ? "bottom-[2px]" : "bottom-[3px]",
-                    progress.taskTotal === 0
-                      ? "bg-foreground/25"
-                      : toneFill[progressTone(progress.percent)]
-                  )}
-                />
-              ) : null}
-            </button>
-          )
-        })}
+              {day}
+            </span>
+          ))}
+        </div>
+
+        <div ref={daysRef} className={cn("grid grid-cols-7", touch ? "gap-y-0.5" : "gap-y-1.5")}>
+          {cells.map((date) => {
+            const outside = !date.startsWith(monthPrefix)
+            const workspace = workspaceByDate.get(date)
+            const progress = workspace ? getDayProgress(workspace.tasks) : null
+            const isSelected = date === selectedDate
+            const isToday = date === today
+            const status = progress
+              ? progress.taskTotal === 0
+                ? ", empty workspace"
+                : `, ${progress.percent}% done`
+              : ""
+
+            return (
+              <button
+                key={date}
+                type="button"
+                onClick={() => onSelectDate(date)}
+                aria-label={`${formatLongDate(date)}${status}`}
+                aria-pressed={isSelected}
+                aria-current={isToday ? "date" : undefined}
+                className={cn(
+                  "relative mx-auto grid w-full place-items-center rounded-full tabular-nums transition-colors",
+                  focusRing,
+                  touch ? "h-11 max-w-11 text-4" : "size-[26px] text-2 focus-visible:ring-2",
+                  isToday
+                    ? "bg-foreground font-bold text-background"
+                    : isSelected
+                      ? "bg-foreground/[0.06] font-semibold text-foreground ring-1 ring-foreground/25"
+                      : outside
+                        ? "text-muted-foreground/45 hover:bg-foreground/[0.05] hover:text-foreground"
+                          : date < today
+                          ? "text-foreground hover:bg-foreground/[0.05]"
+                          : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground"
+                )}
+              >
+                {parseDateKey(date).getDate()}
+                {progress && !isToday ? (
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "absolute left-1/2 -ml-[2px] size-1 rounded-full",
+                      touch ? "bottom-[2px]" : "bottom-[3px]",
+                      outside && "opacity-50",
+                      progress.taskTotal === 0
+                        ? "bg-foreground/25"
+                        : toneFill[progressTone(progress.percent)]
+                    )}
+                  />
+                ) : null}
+              </button>
+            )
+          })}
+        </div>
       </div>
     </section>
   )

@@ -30,7 +30,7 @@ type IdeaCardProps = {
 
 /**
  * One idea as a row in the panel's card: the text (up to four lines), then
- * its type and time. Click to edit the text and type; delete shows on hover.
+ * its type. The day it was saved is the group heading above. Click to edit the text and type; delete shows on hover.
  */
 export function IdeaCard({ idea, className, onUpdate, onUpdateLabel, onDelete }: IdeaCardProps) {
   const [editing, setEditing] = useState(false)
@@ -83,18 +83,12 @@ export function IdeaCard({ idea, className, onUpdate, onUpdateLabel, onDelete }:
           <span className="line-clamp-4 text-4 leading-[1.4] font-[450] break-words whitespace-pre-wrap text-foreground">
             {idea.text}
           </span>
-          <span className="inline-flex items-center gap-1.5 text-2 text-muted-foreground">
-            {idea.label ? (
-              <>
-                <span aria-hidden="true" className={cn("size-1.5 rounded-full", IDEA_LABEL_DOT[idea.label])} />
-                <span className="capitalize">{idea.label}</span>
-                <span aria-hidden="true" className="text-muted-foreground/60">
-                  ·
-                </span>
-              </>
-            ) : null}
-            <span className="tabular-nums">{formatTime(idea.createdAt)}</span>
-          </span>
+          {idea.label ? (
+            <span className="inline-flex items-center gap-1.5 text-2 text-muted-foreground">
+              <span aria-hidden="true" className={cn("size-1.5 rounded-full", IDEA_LABEL_DOT[idea.label])} />
+              <span className="capitalize">{idea.label}</span>
+            </span>
+          ) : null}
         </button>
       )}
 
@@ -112,11 +106,4 @@ export function IdeaCard({ idea, className, onUpdate, onUpdateLabel, onDelete }:
       )}
     </li>
   )
-}
-
-function formatTime(timestamp: number) {
-  return new Date(timestamp).toLocaleTimeString(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  })
 }
