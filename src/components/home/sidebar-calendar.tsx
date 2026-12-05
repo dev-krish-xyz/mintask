@@ -58,7 +58,7 @@ export function SidebarCalendar({
           className={cn(
             "grid grid-cols-7 gap-y-0.5",
             // Header row plus six week rows, at the real row heights.
-            touch ? "h-[298px]" : "h-[214px]"
+            touch ? "h-[298px]" : "h-[208px]"
           )}
         />
       </section>
@@ -105,12 +105,17 @@ export function SidebarCalendar({
         </div>
       </div>
 
-      <div className="grid grid-cols-7 gap-y-0.5 text-center">
+      {/* Desktop days are 26px circles inside ~31px columns with 6px between
+          rows, so a highlight, hover or focus ring never touches a neighbour. */}
+      <div className={cn("grid grid-cols-7 text-center", touch ? "gap-y-0.5" : "gap-y-1.5")}>
         {WEEKDAYS.map((day, index) => (
           <span
             key={`${day}-${index}`}
             aria-hidden="true"
-            className="pt-0.5 pb-1 text-1 font-medium text-muted-foreground"
+            className={cn(
+              "pt-0.5 text-1 font-medium text-muted-foreground",
+              touch && "pb-1"
+            )}
           >
             {day}
           </span>
@@ -139,8 +144,8 @@ export function SidebarCalendar({
               aria-current={isToday ? "date" : undefined}
               className={cn(
                 "relative mx-auto grid w-full place-items-center rounded-full tabular-nums transition-colors",
-                touch ? "h-11 max-w-11 text-4" : "h-[30px] max-w-[34px] text-2",
                 focusRing,
+                touch ? "h-11 max-w-11 text-4" : "size-[26px] text-2 focus-visible:ring-2",
                 isToday
                   ? "bg-foreground font-bold text-background"
                   : isSelected
@@ -155,7 +160,8 @@ export function SidebarCalendar({
                 <span
                   aria-hidden="true"
                   className={cn(
-                    "absolute bottom-[2px] left-1/2 -ml-[2px] size-1 rounded-full",
+                    "absolute left-1/2 -ml-[2px] size-1 rounded-full",
+                    touch ? "bottom-[2px]" : "bottom-[3px]",
                     progress.taskTotal === 0
                       ? "bg-foreground/25"
                       : toneFill[progressTone(progress.percent)]

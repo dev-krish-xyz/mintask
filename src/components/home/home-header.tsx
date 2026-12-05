@@ -63,7 +63,10 @@ export const outlinePill = cn(
   focusRing
 )
 
-const desktopTitle = "text-8 font-extrabold"
+// 30px rather than the 34px text-8: at the smaller size the weight eases from
+// 800 to 750 and the tracking opens a touch, so it keeps the same density.
+const desktopTitle =
+  "text-[1.875rem] leading-[calc(34/30)] font-[750] tracking-[-0.04em]"
 
 /** Desktop home header: week eyebrow, big date, carry over, new task, and a "more" menu. */
 export function HomeHeader({
@@ -86,8 +89,8 @@ export function HomeHeader({
     : `Carry over ${carryOver.count} unfinished`
 
   return (
-    <header className="flex flex-wrap items-end justify-between gap-4">
-      <div className="flex min-w-0 items-start gap-3">
+    <header className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex min-w-0 items-center gap-3">
         {!sidebarOpen && onOpenSidebar ? (
           <Tooltip>
             <TooltipTrigger asChild>
@@ -114,6 +117,7 @@ export function HomeHeader({
           onEditingTitleChange={onEditingTitleChange}
           onRename={onRename}
           titleClassName={desktopTitle}
+          inline
         />
       </div>
 
@@ -186,10 +190,15 @@ type HomeTitleProps = {
   titleClassName: string
   /** Extra classes for the eyebrow row (workspace name and week). */
   eyebrowClassName?: string
+  /** Puts the eyebrow after the date on one baseline, instead of above it. */
+  inline?: boolean
   className?: string
 }
 
-/** Eyebrow (workspace name, editable, and week number) above the big date heading. */
+/**
+ * Eyebrow (workspace name, editable, and week number) above the big date
+ * heading, or after it on the same baseline when `inline`.
+ */
 export function HomeTitle({
   workspace,
   activeDate,
@@ -198,6 +207,7 @@ export function HomeTitle({
   onRename,
   titleClassName,
   eyebrowClassName,
+  inline = false,
   className,
 }: HomeTitleProps) {
   const heading = cn("text-foreground", titleClassName)
@@ -206,41 +216,64 @@ export function HomeTitle({
   const titleRef = useRef<HTMLDivElement | null>(null)
   useSwapIn(titleRef, activeDate, { variant: "rise" })
 
+  if (!activeDate) {
+    return (
+      <div ref={titleRef} className={cn("flex min-w-0 flex-col", className)}>
+        <h1 className={heading}>mintask</h1>
+      </div>
+    )
+  }
+
+  const title = <h1 className={cn("shrink-0", heading)}>{formatDayMonth(activeDate)}</h1>
+  const eyebrow = (
+    <div
+      className={cn(
+        "flex min-w-0 items-center gap-1.5 text-3 font-[550] text-muted-foreground",
+        eyebrowClassName
+      )}
+    >
+      {workspace ? (
+        <EditableTitle
+          value={workspace.title}
+          editing={editingTitle}
+          onEditingChange={onEditingTitleChange}
+          onChange={onRename}
+          onEmptyCommit={() => onEditingTitleChange(false)}
+          placeholder="Workspace name"
+          className={cn(
+            "w-auto max-w-[28ch] min-w-0 truncate rounded-[4px] text-3 font-[550] text-muted-foreground hover:text-foreground",
+            focusRing
+          )}
+          // 16px while typing below md, so iOS does not zoom on focus.
+          inputClassName="text-5 md:text-3"
+        />
+      ) : (
+        <span className="truncate">{formatWeekday(activeDate)}</span>
+      )}
+      <span aria-hidden="true">·</span>
+      <span className="shrink-0">Week {isoWeekNumber(activeDate)}</span>
+    </div>
+  )
+
   return (
-    <div ref={titleRef} className={cn("flex min-w-0 flex-col gap-1.5", className)}>
-      {activeDate ? (
+    <div
+      ref={titleRef}
+      className={cn(
+        "flex min-w-0",
+        inline ? "items-baseline gap-3" : "flex-col gap-1.5",
+        className
+      )}
+    >
+      {inline ? (
         <>
-          <div
-            className={cn(
-              "flex min-w-0 items-center gap-1.5 text-3 font-[550] text-muted-foreground",
-              eyebrowClassName
-            )}
-          >
-            {workspace ? (
-              <EditableTitle
-                value={workspace.title}
-                editing={editingTitle}
-                onEditingChange={onEditingTitleChange}
-                onChange={onRename}
-                onEmptyCommit={() => onEditingTitleChange(false)}
-                placeholder="Workspace name"
-                className={cn(
-                  "w-auto max-w-[28ch] min-w-0 truncate rounded-[4px] text-3 font-[550] text-muted-foreground hover:text-foreground",
-                  focusRing
-                )}
-                // 16px while typing below md, so iOS does not zoom on focus.
-                inputClassName="text-5 md:text-3"
-              />
-            ) : (
-              <span className="truncate">{formatWeekday(activeDate)}</span>
-            )}
-            <span aria-hidden="true">·</span>
-            <span className="shrink-0">Week {isoWeekNumber(activeDate)}</span>
-          </div>
-          <h1 className={heading}>{formatDayMonth(activeDate)}</h1>
+          {title}
+          {eyebrow}
         </>
       ) : (
-        <h1 className={heading}>mintask</h1>
+        <>
+          {eyebrow}
+          {title}
+        </>
       )}
     </div>
   )

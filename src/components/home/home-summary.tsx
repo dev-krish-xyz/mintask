@@ -48,7 +48,7 @@ export function HomeSummary({
   const count = stepCount(tasks)
   const countPercent = count.total === 0 ? 0 : Math.round((count.done / count.total) * 100)
   const compact = variant === "compact"
-  const cellPadding = compact ? "px-4 py-4" : "px-[22px] py-5"
+  const cellPadding = compact ? "px-4 py-4" : "px-[22px] py-4"
   const dial = compact
     ? { viewBox: 56, radius: 23.5, strokeWidth: 6, className: "size-14" }
     : { viewBox: 76, radius: 32, strokeWidth: 7, className: "size-[76px]" }
@@ -111,7 +111,7 @@ export function HomeSummary({
       <ActivityCellView
         workspaces={workspaces}
         today={today}
-        className={compact ? "col-span-2 border-t px-4 py-4" : "border-l px-[22px] py-[18px]"}
+        className={compact ? "col-span-2 border-t px-4 py-4" : "border-l px-[22px] py-3"}
       />
     </section>
   )
@@ -135,7 +135,7 @@ function ActivityCellView({
   const daysDone = cells.filter((cell) => cell.level === 4).length
 
   return (
-    <div className={cn("flex min-w-0 flex-col gap-2.5", hairline, className)}>
+    <div className={cn("flex min-w-0 flex-col gap-2", hairline, className)}>
       <div className="flex items-baseline justify-between gap-2">
         <h2 className="text-4 font-semibold text-foreground">Last 6 weeks</h2>
         {known ? (
