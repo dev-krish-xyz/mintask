@@ -79,7 +79,8 @@ describe.concurrent("tickets API", () => {
         [
           "id", "key", "project", "number", "ref", "kind", "title", "body", "status",
           "priority", "due_date",
-          "milestone", "parent_id", "parent", "brief_path", "pr_url", "model", "models",
+          "milestone", "parent_id", "parent", "blocked_by", "blocked",
+          "brief_path", "pr_url", "model", "models",
           "sort_order",
           "created_at", "updated_at", "done_at", "progress", "child_count", "note_count",
         ].sort()

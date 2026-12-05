@@ -1,5 +1,7 @@
 import type { apiKeys, projects, ticketNotes, tickets } from "@/db/schema"
+import { isBlocked } from "@/lib/tickets/blockers"
 import { formatTicketId } from "@/lib/tickets/ids"
+import type { TicketStatus } from "@/lib/tickets/status"
 import type {
   ApiKeyDTO,
   ProjectDTO,
@@ -22,6 +24,8 @@ export type TicketRecord = {
   childCount: number
   childDoneCount: number
   noteCount: number
+  /** Tickets this one waits on (always in the same project), by number. */
+  blockers: { number: number; status: TicketStatus }[]
 }
 
 const iso = (value: Date) => value.toISOString()
@@ -55,6 +59,8 @@ export function toTicketDTO(record: TicketRecord): TicketDTO {
     parent_id: ticket.parentId,
     parent:
       parentNumber === null ? null : formatTicketId(projectKey, parentNumber),
+    blocked_by: record.blockers.map((b) => formatTicketId(projectKey, b.number)),
+    blocked: isBlocked(record.blockers.map((b) => b.status)),
     brief_path: ticket.briefPath,
     pr_url: ticket.prUrl,
     model: ticket.model,

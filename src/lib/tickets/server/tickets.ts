@@ -4,6 +4,7 @@ import {
   eq,
   ilike,
   inArray,
+  ne,
   or,
   sql,
   type SQL,
@@ -12,7 +13,8 @@ import type { BatchItem } from "drizzle-orm/batch"
 import { alias, type PgUpdateSetSource } from "drizzle-orm/pg-core"
 
 import { getDb } from "@/db"
-import { projects, ticketNotes, tickets } from "@/db/schema"
+import { projects, ticketBlockers, ticketNotes, tickets } from "@/db/schema"
+import { findBlockerLoop, isReady } from "@/lib/tickets/blockers"
 import {
   formatTicketId,
   parseTicketAddress,
@@ -63,10 +65,10 @@ const parentTicket = alias(tickets, "parent_ticket")
 // ---------------------------------------------------------------------------
 
 /**
- * Owned tickets with their project key, parent number and child and note
- * counts. The counts are correlated subqueries on indexed foreign keys
- * (`tickets_parent_id_idx`, `ticket_notes_ticket_id_idx`), so a list is still
- * one round trip.
+ * Owned tickets with their project key, parent number, child and note counts
+ * and blockers. The counts and blockers are correlated subqueries on indexed
+ * keys (`tickets_parent_id_idx`, `ticket_notes_ticket_id_idx`, the
+ * `ticket_blockers` primary key), so a list is still one round trip.
  */
 function recordsQuery(userId: string, where: SQL | undefined) {
   return getDb()
@@ -86,6 +88,17 @@ function recordsQuery(userId: string, where: SQL | undefined) {
       noteCount: sql<number>`(
         select count(*)::int from ticket_notes n
         where n.ticket_id = ${tickets.id}
+      )`,
+      blockers: sql<TicketRecord["blockers"]>`(
+        select coalesce(
+          json_agg(
+            json_build_object('number', bt.number, 'status', bt.status)
+            order by bt.number
+          ),
+          '[]'::json
+        )
+        from ticket_blockers b join tickets bt on bt.id = b.blocker_id
+        where b.ticket_id = ${tickets.id} and bt.user_id = ${userId}
       )`,
     })
     .from(tickets)
@@ -157,32 +170,63 @@ export async function resolveTicket(
   return toTicketDTO(await resolveRecord(userId, address))
 }
 
+type ProjectRef = Pick<ProjectRow, "id" | "key">
+type Lookup = { by: "number"; number: number } | { by: "ref"; ref: string }
+
+/**
+ * How to find a linked ticket (`parent` or a `blocked_by` entry) in `project`:
+ * an address in the project, or a bare ref in it. `otherProject` marks a value
+ * that also reads as another project's address, so a miss names that. 422
+ * when the value can only point at another project or is no ticket id at all.
+ */
+function lookupInProject(
+  project: ProjectRef,
+  value: string,
+  field: string
+): { lookup: Lookup; otherProject: boolean } {
+  const parsed = parseTicketAddress(value)
+  if (parsed && parsed.projectKey === project.key) {
+    const lookup: Lookup =
+      parsed.by === "number"
+        ? { by: "number", number: parsed.number }
+        : { by: "ref", ref: parsed.ref }
+    return { lookup, otherProject: false }
+  }
+  // A bare ref; refs such as `AB-1` also parse as an address elsewhere.
+  if (REF_PATTERN.test(value)) {
+    return { lookup: { by: "ref", ref: value }, otherProject: parsed !== null }
+  }
+  if (parsed) throw validationFailed(`${field}: must be in the same project`)
+  throw validationFailed(`${field}: "${value.slice(0, 80)}" is not a ticket id or ref`)
+}
+
+const lookupMatch = (lookup: Lookup) =>
+  lookup.by === "number"
+    ? eq(tickets.number, lookup.number)
+    : eq(tickets.ref, lookup.ref)
+
+const notInProject = (
+  project: ProjectRef,
+  value: string,
+  field: string,
+  otherProject: boolean
+) =>
+  validationFailed(
+    otherProject
+      ? `${field}: must be in the same project`
+      : `${field}: ${value} not found in ${project.key}`
+  )
+
 /**
  * Resolves a `parent` input (an address in the same project or a bare ref in
  * it) to a ticket id. 422 when it is missing or in another project.
  */
 async function resolveParentId(
   userId: string,
-  project: Pick<ProjectRow, "id" | "key">,
+  project: ProjectRef,
   value: string
 ): Promise<string> {
-  const parsed = parseTicketAddress(value)
-  const sameProject = parsed?.projectKey === project.key
-  let match: SQL
-  if (parsed && sameProject) {
-    match =
-      parsed.by === "number"
-        ? eq(tickets.number, parsed.number)
-        : eq(tickets.ref, parsed.ref)
-  } else if (REF_PATTERN.test(value)) {
-    // A bare ref; refs such as `AB-1` also parse as an address elsewhere.
-    match = eq(tickets.ref, value)
-  } else if (parsed) {
-    throw validationFailed("parent: must be in the same project")
-  } else {
-    throw validationFailed(`parent: "${value.slice(0, 80)}" is not a ticket id or ref`)
-  }
-
+  const { lookup, otherProject } = lookupInProject(project, value, "parent")
   const [row] = await getDb()
     .select({ id: tickets.id })
     .from(tickets)
@@ -190,16 +234,112 @@ async function resolveParentId(
       and(
         eq(tickets.userId, userId),
         eq(tickets.projectId, project.id),
-        match
+        lookupMatch(lookup)
       )
     )
     .limit(1)
   if (row) return row.id
-  if (parsed && !sameProject) {
-    throw validationFailed("parent: must be in the same project")
-  }
-  throw validationFailed(`parent: ${value} not found in ${project.key}`)
+  throw notInProject(project, value, "parent", otherProject)
 }
+
+type Blocker = { id: string; number: number }
+
+/**
+ * Resolves a `blocked_by` list, by the same rules as `parent`, in one query.
+ * Entries naming the same ticket collapse into one. 422 on the first entry
+ * that is missing or in another project.
+ */
+async function resolveBlockers(
+  userId: string,
+  project: ProjectRef,
+  values: readonly string[]
+): Promise<Blocker[]> {
+  if (values.length === 0) return []
+  const wanted = [...new Set(values)].map((value) => ({
+    value,
+    ...lookupInProject(project, value, "blocked_by"),
+  }))
+  const numbers = wanted.flatMap(({ lookup }) =>
+    lookup.by === "number" ? [lookup.number] : []
+  )
+  const refs = wanted.flatMap(({ lookup }) =>
+    lookup.by === "ref" ? [lookup.ref] : []
+  )
+  const rows = await getDb()
+    .select({ id: tickets.id, number: tickets.number, ref: tickets.ref })
+    .from(tickets)
+    .where(
+      and(
+        eq(tickets.userId, userId),
+        eq(tickets.projectId, project.id),
+        or(
+          numbers.length > 0 ? inArray(tickets.number, numbers) : undefined,
+          refs.length > 0 ? inArray(tickets.ref, refs) : undefined
+        )
+      )
+    )
+
+  const found = new Map<string, Blocker>()
+  for (const { value, lookup, otherProject } of wanted) {
+    const row = rows.find((r) =>
+      lookup.by === "number" ? r.number === lookup.number : r.ref === lookup.ref
+    )
+    if (!row) throw notInProject(project, value, "blocked_by", otherProject)
+    found.set(row.id, { id: row.id, number: row.number })
+  }
+  return [...found.values()]
+}
+
+/**
+ * 422 when `ticket` would wait on itself, directly or through a loop of
+ * blockers; the message names the loop. Reads the project's links in one
+ * query. Runs before the write: neon-http has no interactive transactions.
+ */
+async function assertNoBlockerLoop(
+  userId: string,
+  projectKey: string,
+  ticket: { id: string; number: number; projectId: string },
+  blockers: readonly Blocker[]
+) {
+  if (blockers.some((blocker) => blocker.id === ticket.id)) {
+    throw validationFailed("blocked_by: a ticket cannot block itself")
+  }
+  if (blockers.length === 0) return
+
+  const links = await getDb()
+    .select({
+      ticketId: ticketBlockers.ticketId,
+      blockerId: ticketBlockers.blockerId,
+      number: tickets.number,
+    })
+    .from(ticketBlockers)
+    .innerJoin(tickets, eq(tickets.id, ticketBlockers.ticketId))
+    .where(
+      and(eq(tickets.userId, userId), eq(tickets.projectId, ticket.projectId))
+    )
+
+  const edges = new Map<string, string[]>()
+  const numbers = new Map<string, number>([[ticket.id, ticket.number]])
+  for (const link of links) {
+    edges.set(link.ticketId, [...(edges.get(link.ticketId) ?? []), link.blockerId])
+    numbers.set(link.ticketId, link.number)
+  }
+  for (const blocker of blockers) numbers.set(blocker.id, blocker.number)
+
+  const loop = findBlockerLoop(
+    edges,
+    ticket.id,
+    blockers.map((blocker) => blocker.id)
+  )
+  if (loop) {
+    // Every ticket on the loop waits on the next, so each has a known number.
+    const keys = loop.map((id) => formatTicketId(projectKey, numbers.get(id)!))
+    throw validationFailed(`blocked_by: would create a loop: ${keys.join(" → ")}`)
+  }
+}
+
+/** A Postgres `uuid[]` literal; ids come from the database, so they are safe. */
+const uuidArray = (ids: readonly string[]) => `{${ids.join(",")}}`
 
 /** 422 when making `parentId` the parent of `ticketId` would form a cycle. */
 async function assertNoCycle(
@@ -276,10 +416,15 @@ export async function listTickets(
     )
     if (text) conditions.push(text)
   }
+  if (query.ready) {
+    // Narrows the load; `isReady` below decides, blocked state included.
+    conditions.push(eq(tickets.status, "todo"), ne(tickets.kind, "milestone"))
+  }
 
   const records = await loadRecords(userId, and(...conditions))
   records.sort(byListOrder)
-  return records.map(toTicketDTO)
+  const dtos = records.map(toTicketDTO)
+  return query.ready ? dtos.filter(isReady) : dtos
 }
 
 /**
@@ -319,19 +464,37 @@ export async function listBoardTickets(
   }
 }
 
-/** The ticket, its parent, its children (list order) and notes (oldest first). */
+/**
+ * The ticket, its parent, its children, its blockers and the tickets it
+ * blocks (list order), and its notes (oldest first).
+ */
 export async function getTicketDetail(
   userId: string,
   address: string
 ): Promise<TicketDetailDTO> {
   const { ticket } = await resolveRecord(userId, address)
+  const db = getDb()
   const [related, noteRows] = await Promise.all([
     loadRecords(
       userId,
       or(
         eq(tickets.id, ticket.id),
         eq(tickets.parentId, ticket.id),
-        ticket.parentId ? eq(tickets.id, ticket.parentId) : undefined
+        ticket.parentId ? eq(tickets.id, ticket.parentId) : undefined,
+        inArray(
+          tickets.id,
+          db
+            .select({ id: ticketBlockers.blockerId })
+            .from(ticketBlockers)
+            .where(eq(ticketBlockers.ticketId, ticket.id))
+        ),
+        inArray(
+          tickets.id,
+          db
+            .select({ id: ticketBlockers.ticketId })
+            .from(ticketBlockers)
+            .where(eq(ticketBlockers.blockerId, ticket.id))
+        )
       )
     ),
     getDb()
@@ -351,6 +514,8 @@ export async function getTicketDetail(
     children: dtos.filter(
       (dto) => dto.parent_id === ticket.id && dto.id !== ticket.id
     ),
+    blockers: dtos.filter((dto) => self.blocked_by.includes(dto.key)),
+    blocks: dtos.filter((dto) => dto.blocked_by.includes(self.key)),
     notes: noteRows.map(toTicketNoteDTO),
   }
 }
@@ -363,8 +528,9 @@ export async function getTicketDetail(
 export type WriteOptions = { model?: string | null }
 
 /**
- * Creates a ticket at the end of its status column. The project counter bump
- * and the insert are one statement, so concurrent creates get unique numbers.
+ * Creates a ticket at the end of its status column. The project counter bump,
+ * the insert and its blocker links are one statement, so concurrent creates
+ * get unique numbers. A new ticket blocks nothing yet, so it closes no loop.
  */
 export async function createTicket(
   userId: string,
@@ -372,11 +538,20 @@ export async function createTicket(
   { model = null }: WriteOptions = {}
 ): Promise<TicketDTO> {
   const project = await requireProject(userId, input.project)
-  const parentId = input.parent
-    ? await resolveParentId(userId, project, input.parent)
-    : null
+  const [parentId, blockers] = await Promise.all([
+    input.parent ? resolveParentId(userId, project, input.parent) : null,
+    resolveBlockers(userId, project, input.blocked_by ?? []),
+  ])
   const status = input.status
   const ref = input.ref ?? null
+  const links =
+    blockers.length === 0
+      ? sql``
+      : sql`, links as (
+          insert into ticket_blockers (ticket_id, blocker_id)
+          select created.id, b.id
+          from created, unnest(${uuidArray(blockers.map((b) => b.id))}::uuid[]) as b (id)
+        )`
 
   let id: string | undefined
   try {
@@ -385,7 +560,7 @@ export async function createTicket(
         update projects set ticket_seq = ticket_seq + 1, ${VERSION_BUMP}
         where id = ${project.id}::uuid and user_id = ${userId}
         returning ticket_seq
-      )
+      ), created as (
       insert into tickets (
         user_id, project_id, number, ref, kind, title, body, status,
         priority, due_date,
@@ -410,6 +585,8 @@ export async function createTicket(
         ${status === "done" ? sql`now()` : sql`null`}
       from n
       returning id
+      )${links}
+      select id from created
     `)
     id = result.rows[0]?.id as string | undefined
   } catch (error) {
@@ -467,6 +644,30 @@ export async function updateTicket(
   }
 
   const db = getDb()
+  // A `blocked_by` list replaces the ticket's links; left out keeps them.
+  const linkWrites: BatchItem<"pg">[] = []
+  if (patch.blocked_by !== undefined) {
+    const blockers = await resolveBlockers(
+      userId,
+      { id: ticket.projectId, key: projectKey },
+      patch.blocked_by
+    )
+    await assertNoBlockerLoop(userId, projectKey, ticket, blockers)
+    linkWrites.push(
+      db.delete(ticketBlockers).where(eq(ticketBlockers.ticketId, ticket.id))
+    )
+    if (blockers.length > 0) {
+      linkWrites.push(
+        db.insert(ticketBlockers).values(
+          blockers.map((blocker) => ({
+            ticketId: ticket.id,
+            blockerId: blocker.id,
+          }))
+        )
+      )
+    }
+  }
+
   try {
     await db.batch([
       bumpProjectVersion(ticket.projectId),
@@ -474,6 +675,7 @@ export async function updateTicket(
         .update(tickets)
         .set(set)
         .where(and(eq(tickets.id, ticket.id), eq(tickets.userId, userId))),
+      ...linkWrites,
     ])
   } catch (error) {
     throw refConflict(error, projectKey, patch.ref)

@@ -127,6 +127,17 @@ const parentSchema = z.preprocess(
   z.string().trim().min(1).max(80).nullable().optional()
 )
 
+export const MAX_BLOCKERS = 50
+
+/**
+ * The whole blocker list, as addresses or bare refs like `parent`. Duplicates
+ * are collapsed later, once each entry is resolved to a ticket.
+ */
+const blockedBySchema = z
+  .array(z.string().trim().min(1).max(80))
+  .max(MAX_BLOCKERS, `A ticket can have at most ${MAX_BLOCKERS} blockers`)
+  .optional()
+
 const projectNameSchema = z
   .string()
   .trim()
@@ -157,6 +168,7 @@ export const ticketCreateSchema = z.object({
   ref: z.preprocess(emptyToNull, refSchema.nullable().optional()),
   milestone: optionalText(LIMITS.milestone),
   parent: parentSchema,
+  blocked_by: blockedBySchema,
   brief_path: optionalText(LIMITS.briefPath),
   pr_url: prUrlSchema,
   body: optionalText(LIMITS.body),
@@ -172,6 +184,7 @@ export const ticketPatchSchema = z
     ref: z.preprocess(emptyToNull, refSchema.nullable().optional()),
     milestone: optionalText(LIMITS.milestone),
     parent: parentSchema,
+    blocked_by: blockedBySchema,
     brief_path: optionalText(LIMITS.briefPath),
     pr_url: prUrlSchema,
     body: optionalText(LIMITS.body),
@@ -204,6 +217,11 @@ export const ticketListQuerySchema = z.object({
   priority: csv(prioritySchema).optional(),
   milestone: z.string().trim().min(1).max(LIMITS.milestone).optional(),
   q: z.string().trim().min(1).max(LIMITS.query).optional(),
+  /** `ready=true`: todo, not a milestone, not blocked. `false` is no filter. */
+  ready: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .optional(),
 })
 
 export const importTicketSchema = z.object({

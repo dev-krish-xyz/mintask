@@ -54,6 +54,10 @@ export type TicketDTO = {
   parent_id: string | null
   /** Display id of the parent, for example `CB-3`, or null. */
   parent: string | null
+  /** Display ids of the tickets this one waits on, by number; [] when none. */
+  blocked_by: string[]
+  /** True while at least one blocker is not in review or done. */
+  blocked: boolean
   brief_path: string | null
   pr_url: string | null
   /** AI model of the latest change that named one, for example `claude-opus-5-5`. */
@@ -85,6 +89,10 @@ export type TicketDetailDTO = {
   ticket: TicketDTO
   parent: TicketDTO | null
   children: TicketDTO[]
+  /** Tickets this one waits on, in list order. */
+  blockers: TicketDTO[]
+  /** Tickets that wait on this one, in list order. */
+  blocks: TicketDTO[]
   notes: TicketNoteDTO[]
 }
 

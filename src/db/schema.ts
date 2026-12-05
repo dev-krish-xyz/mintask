@@ -8,6 +8,7 @@ import {
   index,
   integer,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -204,6 +205,32 @@ export const tickets = pgTable(
     check(
       "tickets_model_format",
       sql`${table.model} is null or ${table.model} ~ '^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,63}$'`
+    ),
+  ]
+)
+
+// One row per "ticket waits on blocker" link, both in the same project (the
+// app checks that, and refuses loops). No user id: a link belongs to whoever
+// owns its tickets, and deleting either ticket removes it.
+export const ticketBlockers = pgTable(
+  "ticket_blockers",
+  {
+    ticketId: uuid("ticket_id")
+      .notNull()
+      .references(() => tickets.id, { onDelete: "cascade" }),
+    blockerId: uuid("blocker_id")
+      .notNull()
+      .references(() => tickets.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    primaryKey({
+      name: "ticket_blockers_pkey",
+      columns: [table.ticketId, table.blockerId],
+    }),
+    index("ticket_blockers_blocker_id_idx").on(table.blockerId),
+    check(
+      "ticket_blockers_not_self",
+      sql`${table.ticketId} <> ${table.blockerId}`
     ),
   ]
 )
