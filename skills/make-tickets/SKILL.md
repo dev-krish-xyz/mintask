@@ -15,7 +15,7 @@ allowed-tools: Bash(date:*), Bash(mt projects:*), Bash(mt list:*), Bash(mt show:
 >
 > **When a `make-spec` spec exists** (in `notes/plans/`), read it first in step 1.
 > Build the tickets from its Pieces and file ownership, its Acceptance checks and the blockers each piece names.
-> Write each ticket's blockers as a `**Blocked by:** <refs>` line in its body.
+> Publish each ticket's blockers as real `blocked_by` links in the import (step 5d), not as text in the body.
 
 # To Tickets
 
@@ -75,7 +75,7 @@ Publish the approved tickets. **How** depends on the tracker `/setup-matt-pocock
 - **Local files** → write one file per ticket under `.scratch/<feature-slug>/issues/<NN>-<slug>.md`, numbered from `01` in dependency order (blockers first). Each file's "Blocked by" lists the numbers/titles it depends on. Use the per-ticket file template below: one ticket per file, never a single combined file.
 - **A real issue tracker (GitHub, Linear, …)** → publish one issue per ticket in dependency order (blockers first) so each ticket's blocking edges can reference real identifiers. Use the platform's native blocking relationship where it has one; otherwise set each ticket's "Blocked by" to the blocking issues. If the source was an existing issue, make each ticket its sub-issue (tracker doc's operation). Apply the `ready-for-agent` triage label unless instructed otherwise; the tickets are agent-grabbable by construction.
 
-Work the **frontier**: any ticket whose blockers are all done. For a purely linear chain that means top to bottom.
+Work the **frontier**: any ticket whose blockers are all cleared (in review or done). With mintask, `mt ready` lists it. For a purely linear chain that means top to bottom.
 
 Do NOT close or modify any parent issue.
 
@@ -180,6 +180,7 @@ Create one **milestone ticket** for the whole plan, then one ticket per approved
 | `priority` | none | `high` if other tickets are blocked by it or it sits on the critical path, `medium` by default, `low` for nice-to-haves |
 | `due_date` | The deadline from 5c | The deadline from 5c for `todo` slices, none for `backlog` slices, or the plan's own date for that ticket |
 | `brief_path` | Path of the plan or spec file, if there is one | Same path |
+| `blocked_by` | none | Refs of the slices that gate it, like `["M3-1", "M3-2"]`; leave it out when nothing blocks it |
 | `pr_url` | none | none |
 
 Deferred work still becomes tickets, in `backlog`, so nothing from the plan is lost.
@@ -188,8 +189,6 @@ Deferred work still becomes tickets, in `backlog`, so nothing from the plan is l
 
 ```markdown
 The end-to-end behaviour this ticket makes work, from the user's perspective, in one or two sentences.
-
-**Blocked by:** MT:M3-1, MT:M3-2 (or "None, can start immediately")
 
 **Done when:**
 - [ ] A check someone can prove with a test, a command or a demo step
@@ -203,7 +202,7 @@ The end-to-end behaviour this ticket makes work, from the user's perspective, in
 Rules for the body:
 
 - Start with the "what to build" sentence itself, with no label, because the board shows the first lines of the body as the card preview.
-- Write blockers as `KEY:REF` ids, so they stay correct whatever ticket numbers mintask assigns.
+- Put blockers only in `blocked_by`, never as a "Blocked by" line in the body. The board shows them, and `mt ready` lists what can start.
 - Every "Done when" item must be observable and testable. Rewrite vague items like "works well" into checks.
 - Drop the `Status: ready-for-agent` line and the "Parent" section from the original templates. mintask's status and parent fields replace them.
 - Keep the original rule about file paths and code snippets.
@@ -222,7 +221,8 @@ Use list items, because plain lines separated by single newlines run together in
      "project": "MT",
      "tickets": [
        { "ref": "M3", "kind": "milestone", "title": "Offline mode", "milestone": "M3", "sort_order": 0, "status": "todo", "due_date": "2026-12-19", "brief_path": "plans/offline.md", "body": "Goal: ..." },
-       { "ref": "M3-1", "kind": "task", "title": "Cache tickets locally", "milestone": "M3", "parent": "M3", "sort_order": 1, "status": "todo", "priority": "high", "due_date": "2026-12-19", "brief_path": "plans/offline.md", "body": "Tickets load from a local cache when offline. ..." }
+       { "ref": "M3-1", "kind": "task", "title": "Cache tickets locally", "milestone": "M3", "parent": "M3", "sort_order": 1, "status": "todo", "priority": "high", "due_date": "2026-12-19", "brief_path": "plans/offline.md", "body": "Tickets load from a local cache when offline. ..." },
+       { "ref": "M3-2", "kind": "task", "title": "Sync queue", "milestone": "M3", "parent": "M3", "sort_order": 2, "status": "todo", "priority": "medium", "due_date": "2026-12-19", "brief_path": "plans/offline.md", "blocked_by": ["M3-1"], "body": "Edits made offline sync when the connection returns. ..." }
      ]
    }
    ```
