@@ -16,6 +16,7 @@ import {
 import { NoMatches, NoTickets } from "@/components/tickets/ticket-states"
 import { ticketExcerpt } from "@/lib/tickets/excerpt"
 import type { TicketSort, TicketSortKey } from "@/lib/tickets/filters"
+import { progressPercent } from "@/lib/tickets/progress"
 import type { TicketStatus } from "@/lib/tickets/status"
 import {
   nextTableSort,
@@ -352,8 +353,7 @@ function TableRow({
 }
 
 function ProgressBar({ done, total }: { done: number; total: number }) {
-  const ratio = Math.min(1, Math.max(0, done / total))
-  const percent = Math.round(ratio * 100)
+  const percent = progressPercent(done, total)
   return (
     <span
       role="img"

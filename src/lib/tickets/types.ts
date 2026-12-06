@@ -17,6 +17,16 @@ export type ProjectDTO = {
   created_at: string
 }
 
+/** One milestone in a project summary's `milestones` list. */
+export type ProjectMilestoneDTO = {
+  key: string
+  ref: string | null
+  title: string
+  status: TicketStatus
+  /** Its direct children: done out of all. */
+  progress: { done: number; total: number }
+}
+
 /**
  * A project with its progress at a glance, as `GET /projects` lists it.
  * Counts cover every ticket in the project, milestones included.
@@ -33,6 +43,8 @@ export type ProjectSummaryDTO = ProjectDTO & {
     /** Its direct children: done out of all. */
     progress: { done: number; total: number }
   } | null
+  /** Every milestone, done ones included, in milestone order; [] when none. */
+  milestones: ProjectMilestoneDTO[]
   /** Latest ticket update, or the project's creation time without tickets. */
   last_activity_at: string
   /** Distinct AI models seen on the project's tickets, sorted. */

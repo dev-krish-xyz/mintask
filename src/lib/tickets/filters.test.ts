@@ -5,6 +5,7 @@ import {
   defaultNewTicketStatus,
   listParam,
   matchesTicketFilters,
+  milestoneOptions,
   modelFilterOptions,
   parseBlockerParam,
   parseFreeListParam,
@@ -92,6 +93,68 @@ describe("matchesTicketFilters", () => {
     )
   })
 
+  it("keeps the chosen milestone's own card, matched by its ref", () => {
+    const filters = { ...none, milestone: "M1" }
+    const own = ticket({ kind: "milestone", ref: "M1", milestone: null })
+    const other = ticket({ kind: "milestone", ref: "M2", milestone: null })
+    expect(matchesTicketFilters(own, filters)).toBe(true)
+    expect(matchesTicketFilters(other, filters)).toBe(false)
+  })
+
+  it("matches a milestone without a ref by its label", () => {
+    const own = ticket({ kind: "milestone", ref: null, milestone: "Beta" })
+    expect(matchesTicketFilters(own, { ...none, milestone: "Beta" })).toBe(true)
+  })
+
+  it("leaves milestone cards out of no milestone", () => {
+    const card = ticket({ kind: "milestone", ref: "M1", milestone: null })
+    expect(matchesTicketFilters(card, { ...none, milestone: "none" })).toBe(false)
+  })
+})
+
+describe("milestoneOptions", () => {
+  it("lists milestone tickets in milestone order with done and progress", () => {
+    const tickets = [
+      ticket({ kind: "task", milestone: "M1", number: 9 }),
+      ticket({
+        kind: "milestone",
+        number: 3,
+        ref: "M10",
+        title: "Launch",
+        progress: { done: 0, total: 2 },
+      }),
+      ticket({
+        kind: "milestone",
+        number: 1,
+        ref: "M2",
+        title: "Beta",
+        status: "done",
+        progress: { done: 4, total: 4 },
+      }),
+      ticket({
+        kind: "milestone",
+        number: 2,
+        ref: null,
+        milestone: "Someday",
+        title: "Later",
+        progress: null,
+      }),
+    ]
+    expect(milestoneOptions(tickets)).toEqual([
+      { name: "M2", title: "Beta", done: true, progress: { done: 4, total: 4 } },
+      { name: "M10", title: "Launch", done: false, progress: { done: 0, total: 2 } },
+      { name: "Someday", title: "Later", done: false, progress: { done: 0, total: 0 } },
+    ])
+  })
+
+  it("skips a milestone ticket with neither ref nor label", () => {
+    expect(
+      milestoneOptions([ticket({ kind: "milestone", ref: null, milestone: null })])
+    ).toEqual([])
+  })
+})
+
+describe("matchesTicketFilters, other facets", () => {
   it("filters by model short name across id forms", () => {
     const direct = ticket({ models: ["claude-opus-5-5"] })
     const gateway = ticket({ models: ["llama-3", "anthropic/claude-opus-5-5"] })

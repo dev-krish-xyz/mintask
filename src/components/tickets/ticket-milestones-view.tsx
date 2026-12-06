@@ -1,10 +1,11 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { ChevronDown, CirclePlus, Plus } from "lucide-react"
+import { CirclePlus, Plus } from "lucide-react"
 
 import { KeyBadge } from "@/components/projects/key-badge"
 import { ProgressBar } from "@/components/projects/progress-bar"
+import { FoldChevron, FoldPanel } from "@/components/ui/fold"
 import { sectionLabelClass } from "@/components/tickets/ticket-detail-fields"
 import { DesktopRow, PhoneRow } from "@/components/tickets/ticket-list-view"
 import {
@@ -99,12 +100,7 @@ function FoldToggle({
       className={cn(iconButtonClass, coarseHitArea, "shrink-0")}
       onClick={onToggle}
     >
-      <ChevronDown
-        className={cn(
-          "size-4 transition-transform duration-200 ease-[var(--mt-ease-out)] motion-reduce:transition-none in-data-[mt-input=keyboard]:transition-none",
-          folded && "-rotate-90"
-        )}
-      />
+      <FoldChevron folded={folded} />
     </Button>
   )
 }
@@ -407,51 +403,41 @@ function SectionBlock({
     <section aria-labelledby={headingId}>
       {header}
       {/* Fold: rows collapse through grid-template-rows (design spec 4.5). */}
-      <div
-        id={rowsId}
-        className={cn(
-          "grid ease-[var(--mt-ease-out)] motion-reduce:transition-none in-data-[mt-input=keyboard]:transition-none",
-          folded
-            ? "grid-rows-[0fr] transition-[grid-template-rows] duration-[140ms]"
-            : "grid-rows-[1fr] transition-[grid-template-rows] duration-200"
+      <FoldPanel id={rowsId} folded={folded}>
+        {section.tickets.length === 0 ? (
+          <p className="border-b border-border/70 px-4 py-3 text-3 text-muted-foreground/80">
+            No tickets in this milestone yet
+          </p>
+        ) : (
+          <div role="list" aria-labelledby={headingId}>
+            {section.tickets.map((ticket) => (
+              <div
+                key={ticket.id}
+                role="listitem"
+                className="border-b border-border/70"
+              >
+                {isPhone ? (
+                  <PhoneRow
+                    ticket={ticket}
+                    leading="status"
+                    showMilestone={false}
+                    highlighted={highlightId === ticket.id}
+                    onOpen={() => onOpenTicket?.(ticket)}
+                  />
+                ) : (
+                  <DesktopRow
+                    ticket={ticket}
+                    leading="status"
+                    showMilestone={false}
+                    highlighted={highlightId === ticket.id}
+                    onOpen={() => onOpenTicket?.(ticket)}
+                  />
+                )}
+              </div>
+            ))}
+          </div>
         )}
-      >
-        <div className="min-h-0 overflow-hidden" inert={folded}>
-          {section.tickets.length === 0 ? (
-            <p className="border-b border-border/70 px-4 py-3 text-3 text-muted-foreground/80">
-              No tickets in this milestone yet
-            </p>
-          ) : (
-            <div role="list" aria-labelledby={headingId}>
-              {section.tickets.map((ticket) => (
-                <div
-                  key={ticket.id}
-                  role="listitem"
-                  className="border-b border-border/70"
-                >
-                  {isPhone ? (
-                    <PhoneRow
-                      ticket={ticket}
-                      leading="status"
-                      showMilestone={false}
-                      highlighted={highlightId === ticket.id}
-                      onOpen={() => onOpenTicket?.(ticket)}
-                    />
-                  ) : (
-                    <DesktopRow
-                      ticket={ticket}
-                      leading="status"
-                      showMilestone={false}
-                      highlighted={highlightId === ticket.id}
-                      onOpen={() => onOpenTicket?.(ticket)}
-                    />
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
+      </FoldPanel>
     </section>
   )
 }

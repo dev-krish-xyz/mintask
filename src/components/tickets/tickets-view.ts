@@ -3,6 +3,7 @@ import type { ReactNode, RefObject } from "react"
 import type { LiveChoice, LiveMode } from "@/lib/live/mode"
 import type {
   BlockerFilter,
+  MilestoneOption,
   ModelFilterOption,
   PriorityFilter,
   TicketSort,
@@ -78,7 +79,10 @@ export type TicketsViewProps = TicketsP2Callbacks & {
   lanes: Record<TicketStatus, TicketDTO[]>
   /** Statuses shown as columns or lane tabs: the status filter, or all. */
   visibleStatuses: TicketStatus[]
+  /** Milestone names, in milestone order (the names of `milestoneOptions`). */
   milestones: string[]
+  /** The project's milestone tickets as filter choices, in milestone order. */
+  milestoneOptions: MilestoneOption[]
   statuses: TicketStatus[]
   priorities: PriorityFilter[]
   milestone: string | null

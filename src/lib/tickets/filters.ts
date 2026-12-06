@@ -4,6 +4,7 @@ import type {
   TicketStatus,
 } from "@/lib/tickets/status"
 import { isReady } from "@/lib/tickets/blockers"
+import { compareMilestoneOrder } from "@/lib/tickets/milestone-order"
 import { modelShortName } from "@/lib/tickets/model-provider"
 import type { TicketDTO } from "@/lib/tickets/types"
 
@@ -81,8 +82,18 @@ export function matchesTicketFilters(
   ) {
     return false
   }
-  if (milestone === NO_MILESTONE && ticket.milestone !== null) return false
-  if (milestone && milestone !== NO_MILESTONE && ticket.milestone !== milestone) {
+  if (
+    milestone === NO_MILESTONE &&
+    (ticket.milestone !== null || ticket.kind === "milestone")
+  ) {
+    return false
+  }
+  if (
+    milestone &&
+    milestone !== NO_MILESTONE &&
+    ticket.milestone !== milestone &&
+    milestoneName(ticket) !== milestone
+  ) {
     return false
   }
   if (query) {
@@ -128,6 +139,36 @@ export function parseFreeListParam(value: string | null): string[] {
   return [
     ...new Set(value.split(",").map((part) => part.trim()).filter(Boolean)),
   ]
+}
+
+/** A milestone ticket's name (its ref, else its label); null for other kinds. */
+function milestoneName(ticket: TicketDTO) {
+  return ticket.kind === "milestone" ? (ticket.ref ?? ticket.milestone) : null
+}
+
+export type MilestoneOption = {
+  /** The milestone's name, the value the filter holds. */
+  name: string
+  title: string
+  done: boolean
+  /** Done and total children; both 0 when it has none. */
+  progress: { done: number; total: number }
+}
+
+/**
+ * Milestone filter choices: the project's milestone tickets in milestone
+ * order, open and done alike. A milestone with no name is left out.
+ */
+export function milestoneOptions(tickets: readonly TicketDTO[]): MilestoneOption[] {
+  return tickets
+    .filter((ticket) => milestoneName(ticket) !== null)
+    .sort(compareMilestoneOrder)
+    .map((ticket) => ({
+      name: milestoneName(ticket) as string,
+      title: ticket.title,
+      done: ticket.status === "done",
+      progress: ticket.progress ?? { done: 0, total: 0 },
+    }))
 }
 
 export type ModelFilterOption = {

@@ -19,7 +19,9 @@ import {
   blockerParam,
   listParam,
   matchesTicketFilters,
+  milestoneOptions as milestoneOptionsOf,
   modelFilterOptions,
+  NO_MILESTONE,
   sortParam,
   toggleListValue,
   type BlockerFilter,
@@ -33,7 +35,6 @@ import {
   type TicketStatus,
 } from "@/lib/tickets/status"
 import type { TicketDTO } from "@/lib/tickets/types"
-import { compareMilestoneOrder } from "@/lib/tickets/milestone-order"
 
 const SEARCH_DEBOUNCE_MS = 150
 
@@ -44,6 +45,7 @@ type FilterViewProps = Pick<
   | "lanes"
   | "visibleStatuses"
   | "milestones"
+  | "milestoneOptions"
   | "statuses"
   | "priorities"
   | "milestone"
@@ -95,7 +97,22 @@ export function useTicketFilters(
     return () => window.clearTimeout(timer)
   }, [query, params.q, setParams])
 
-  const { milestone, kinds, models, statuses, priorities, blockers } = params
+  const { kinds, models, statuses, priorities, blockers } = params
+
+  /** Milestone choices from the project's milestone tickets, in milestone order. */
+  const milestoneOptions = useMemo(() => milestoneOptionsOf(tickets), [tickets])
+  const milestones = useMemo(
+    () => milestoneOptions.map((option) => option.name),
+    [milestoneOptions]
+  )
+  // A `?milestone=` naming no milestone in the project filters nothing (and
+  // nothing while tickets load); the URL keeps the value.
+  const milestone =
+    params.milestone === NO_MILESTONE ||
+    (params.milestone !== null && milestones.includes(params.milestone))
+      ? params.milestone
+      : null
+
   const normalizedQuery = query.trim().toLowerCase()
   const menuFilterCount = [
     statuses.length > 0,
@@ -147,18 +164,6 @@ export function useTicketFilters(
   const lane = visibleStatuses.includes(params.lane)
     ? params.lane
     : visibleStatuses[0]
-
-  const milestones = useMemo(
-    () =>
-      [
-        ...new Set(
-          tickets
-            .map((ticket) => ticket.milestone)
-            .filter((value): value is string => Boolean(value))
-        ),
-      ].sort((a, b) => compareMilestoneOrder({ ref: a, number: 0 }, { ref: b, number: 0 })),
-    [tickets]
-  )
 
   /** Model choices from the unfiltered tickets, plus any selected name. */
   const modelOptions = useMemo(
@@ -243,6 +248,7 @@ export function useTicketFilters(
     lanes,
     visibleStatuses,
     milestones,
+    milestoneOptions,
     statuses,
     priorities,
     milestone,
