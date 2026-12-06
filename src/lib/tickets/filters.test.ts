@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  blockerParam,
   defaultNewTicketStatus,
   listParam,
   matchesTicketFilters,
   modelFilterOptions,
+  parseBlockerParam,
   parseFreeListParam,
   parseListParam,
   parseSortParam,
@@ -54,6 +56,7 @@ const none: TicketFilters = {
   kinds: [],
   models: [],
   milestone: null,
+  blockers: null,
   query: "",
 }
 
@@ -116,6 +119,37 @@ describe("matchesTicketFilters", () => {
     )
   })
 
+  it("filters to blocked tickets", () => {
+    const filters = { ...none, blockers: "blocked" as const }
+    expect(matchesTicketFilters(ticket({ blocked: true }), filters)).toBe(true)
+    expect(
+      matchesTicketFilters(ticket({ blocked: true, status: "in_progress" }), filters)
+    ).toBe(true)
+    expect(matchesTicketFilters(ticket({}), filters)).toBe(false)
+  })
+
+  it("filters to ready tickets: todo, not a milestone, not blocked", () => {
+    const filters = { ...none, blockers: "ready" as const }
+    expect(matchesTicketFilters(ticket({}), filters)).toBe(true)
+    expect(matchesTicketFilters(ticket({ blocked: true }), filters)).toBe(false)
+    expect(matchesTicketFilters(ticket({ status: "backlog" }), filters)).toBe(false)
+    expect(matchesTicketFilters(ticket({ status: "in_progress" }), filters)).toBe(
+      false
+    )
+    expect(matchesTicketFilters(ticket({ kind: "milestone" }), filters)).toBe(false)
+  })
+
+  it("ANDs the blockers facet with the others", () => {
+    const t = ticket({ blocked: true, priority: "high" })
+    const filters = { ...none, blockers: "blocked" as const }
+    expect(matchesTicketFilters(t, { ...filters, priorities: ["high"] })).toBe(
+      true
+    )
+    expect(matchesTicketFilters(t, { ...filters, priorities: ["low"] })).toBe(
+      false
+    )
+  })
+
   it("searches key, title and body", () => {
     const t = ticket({ body: "Session cookie expires" })
     expect(matchesTicketFilters(t, { ...none, query: "cb-1" })).toBe(true)
@@ -166,6 +200,23 @@ describe("list params", () => {
       "Opus 5.5",
       "GPT-5.1 Codex",
     ])
+  })
+})
+
+describe("blockers param", () => {
+  it("parses blocked and ready, anything else means any", () => {
+    expect(parseBlockerParam("blocked")).toBe("blocked")
+    expect(parseBlockerParam(" ready ")).toBe("ready")
+    expect(parseBlockerParam("bogus")).toBeNull()
+    expect(parseBlockerParam("blocked,ready")).toBeNull()
+    expect(parseBlockerParam("")).toBeNull()
+    expect(parseBlockerParam(null)).toBeNull()
+  })
+
+  it("round-trips through the URL, any drops the param", () => {
+    expect(parseBlockerParam(blockerParam("ready"))).toBe("ready")
+    expect(parseBlockerParam(blockerParam("blocked"))).toBe("blocked")
+    expect(blockerParam(null)).toBeNull()
   })
 })
 

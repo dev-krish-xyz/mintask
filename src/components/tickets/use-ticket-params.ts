@@ -3,12 +3,18 @@
 import { useCallback, useMemo } from "react"
 import { usePathname, useSearchParams } from "next/navigation"
 
-import { TICKET_VIEWS, type TicketsView } from "@/components/tickets/tickets-view"
 import {
+  DEFAULT_VIEW,
+  TICKET_VIEWS,
+  type TicketsView,
+} from "@/components/tickets/tickets-view"
+import {
+  parseBlockerParam,
   parseFreeListParam,
   parseListParam,
   parseSortParam,
   PRIORITY_FILTERS,
+  type BlockerFilter,
   type PriorityFilter,
   type TicketSort,
 } from "@/lib/tickets/filters"
@@ -22,9 +28,9 @@ import {
 
 export { NO_MILESTONE, NO_PRIORITY } from "@/lib/tickets/filters"
 
+/** The project comes from the path (`/projects/KEY`), not from here. */
 export type TicketParams = {
-  project: string | null
-  /** Missing or unknown means `board`. */
+  /** Missing or unknown means `milestones` (`DEFAULT_VIEW`). */
   view: TicketsView
   /** Status filter, board order; empty means all statuses. */
   statuses: TicketStatus[]
@@ -34,6 +40,8 @@ export type TicketParams = {
   kinds: TicketKind[]
   /** Model short names ("Opus 5.5"), URL order; empty means all. */
   models: string[]
+  /** Blocked or Ready; null means any. */
+  blockers: BlockerFilter | null
   q: string
   ticket: string | null
   /** Phone Board only: the selected lane tab. */
@@ -44,13 +52,13 @@ export type TicketParams = {
 
 export type TicketParamsPatch = Partial<
   Record<
-    | "project"
     | "view"
     | "status"
     | "priority"
     | "milestone"
     | "kind"
     | "model"
+    | "blockers"
     | "q"
     | "ticket"
     | "lane"
@@ -72,15 +80,15 @@ export function useTicketParams() {
     const view = searchParams.get("view")
     const lane = searchParams.get("lane")
     return {
-      project: searchParams.get("project")?.trim().toUpperCase() || null,
       view: (TICKET_VIEWS as readonly string[]).includes(view ?? "")
         ? (view as TicketsView)
-        : "board",
+        : DEFAULT_VIEW,
       statuses: parseListParam(searchParams.get("status"), TICKET_STATUSES),
       priorities: parseListParam(searchParams.get("priority"), PRIORITY_FILTERS),
       milestone: searchParams.get("milestone")?.trim() || null,
       kinds: parseListParam(searchParams.get("kind"), TICKET_KINDS),
       models: parseFreeListParam(searchParams.get("model")),
+      blockers: parseBlockerParam(searchParams.get("blockers")),
       q: searchParams.get("q") ?? "",
       ticket: searchParams.get("ticket")?.trim() || null,
       lane: isTicketStatus(lane) ? lane : "in_progress",

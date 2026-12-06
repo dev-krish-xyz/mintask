@@ -1,7 +1,6 @@
 "use client"
 
-import Link from "next/link"
-import { CalendarDays, Check, SquareKanban } from "lucide-react"
+import { CalendarDays, Check } from "lucide-react"
 
 import type { Workspace } from "@/lib/tasks"
 
@@ -11,6 +10,7 @@ import { focusRing, hairline } from "@/components/home/home-styles"
 import { RecentDays } from "@/components/home/recent-days"
 import { SidebarCalendar } from "@/components/home/sidebar-calendar"
 import { SidebarIcon } from "@/components/home/sidebar-icon"
+import { SidebarProjects } from "@/components/projects/sidebar-projects"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { authClient } from "@/lib/auth/client"
 import { todayKey } from "@/lib/dates"
@@ -107,16 +107,7 @@ export function WorkspaceSidebar({
             </span>
           ) : null}
         </button>
-        <Link
-          href="/tickets"
-          className={cn(
-            navItem,
-            "font-medium text-foreground/80 hover:bg-foreground/[0.05] hover:text-foreground"
-          )}
-        >
-          <SquareKanban aria-hidden="true" />
-          Tickets
-        </Link>
+        <SidebarProjects navItem={navItem} />
       </nav>
 
       <RecentDays

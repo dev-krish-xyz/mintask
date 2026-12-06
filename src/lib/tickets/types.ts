@@ -18,6 +18,28 @@ export type ProjectDTO = {
 }
 
 /**
+ * A project with its progress at a glance, as `GET /projects` lists it.
+ * Counts cover every ticket in the project, milestones included.
+ */
+export type ProjectSummaryDTO = ProjectDTO & {
+  counts: Record<TicketStatus, number>
+  total: number
+  done: number
+  /** The earliest milestone by ref order that is not done, or null. */
+  current_milestone: {
+    key: string
+    ref: string | null
+    title: string
+    /** Its direct children: done out of all. */
+    progress: { done: number; total: number }
+  } | null
+  /** Latest ticket update, or the project's creation time without tickets. */
+  last_activity_at: string
+  /** Distinct AI models seen on the project's tickets, sorted. */
+  models: string[]
+}
+
+/**
  * The board's load of one project (app only, not the v1 API): its tickets and
  * the project's live-updates version (decimal string) they are at least as
  * new as.

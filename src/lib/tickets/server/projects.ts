@@ -2,13 +2,18 @@ import { and, asc, eq, sql } from "drizzle-orm"
 
 import { getDb } from "@/db"
 import { projects, tickets } from "@/db/schema"
+import { formatTicketId } from "@/lib/tickets/ids"
 import {
   conflict,
   isUniqueViolation,
   notFound,
 } from "@/lib/tickets/server/errors"
 import { toProjectDTO, type ProjectRow } from "@/lib/tickets/server/map"
-import type { ProjectDeleteResultDTO, ProjectDTO } from "@/lib/tickets/types"
+import type {
+  ProjectDeleteResultDTO,
+  ProjectDTO,
+  ProjectSummaryDTO,
+} from "@/lib/tickets/types"
 import type {
   ProjectCreateInput,
   ProjectRenameInput,
@@ -22,6 +27,116 @@ export async function listProjects(userId: string): Promise<ProjectDTO[]> {
     .where(eq(projects.userId, userId))
     .orderBy(asc(projects.key))
   return rows.map(toProjectDTO)
+}
+
+type SummaryStats = {
+  backlog: number
+  todo: number
+  in_progress: number
+  in_review: number
+  done: number
+}
+
+type SummaryMilestone = {
+  number: number
+  ref: string | null
+  title: string
+  done: number
+  total: number
+}
+
+/**
+ * The user's projects with their summaries, most recent activity first (ties
+ * by key). One round trip: every figure is an aggregate in a correlated
+ * subquery on the indexed project id, so no ticket rows are loaded.
+ * The current milestone is the earliest milestone not done, by the number in
+ * its ref (M2 before M10), then by ref, then by ticket number.
+ */
+export async function listProjectSummaries(
+  userId: string
+): Promise<ProjectSummaryDTO[]> {
+  // Drizzle leaves columns unqualified in a one-table select, where `"id"`
+  // would bind to the subquery's ticket, so the outer row is named explicitly.
+  const outerId = sql.raw(`"projects"."id"`)
+  const lastActivity = sql<Date>`coalesce(
+    (select max(t.updated_at) from tickets t
+     where t.project_id = ${outerId} and t.user_id = ${userId}),
+    ${projects.createdAt}
+  )`
+    .mapWith(projects.createdAt)
+    .as("last_activity")
+  const rows = await getDb()
+    .select({
+      project: projects,
+      lastActivity,
+      stats: sql<SummaryStats>`(
+        select json_build_object(
+          'backlog', count(*) filter (where t.status = 'backlog'),
+          'todo', count(*) filter (where t.status = 'todo'),
+          'in_progress', count(*) filter (where t.status = 'in_progress'),
+          'in_review', count(*) filter (where t.status = 'in_review'),
+          'done', count(*) filter (where t.status = 'done')
+        )
+        from tickets t
+        where t.project_id = ${outerId} and t.user_id = ${userId}
+      )`,
+      models: sql<string[]>`(
+        select coalesce(array_agg(distinct m order by m), '{}'::text[])
+        from tickets t, unnest(t.models) as m
+        where t.project_id = ${outerId} and t.user_id = ${userId}
+      )`,
+      milestone: sql<SummaryMilestone | null>`(
+        select json_build_object(
+          'number', ms.number,
+          'ref', ms.ref,
+          'title', ms.title,
+          'done', (select count(*) from tickets c
+                   where c.parent_id = ms.id and c.user_id = ${userId}
+                     and c.status = 'done'),
+          'total', (select count(*) from tickets c
+                    where c.parent_id = ms.id and c.user_id = ${userId})
+        )
+        from tickets ms
+        where ms.project_id = ${outerId} and ms.user_id = ${userId}
+          and ms.kind = 'milestone' and ms.status <> 'done'
+        -- The rule in src/lib/tickets/milestone-order.ts; keep them in step.
+        order by substring(ms.ref from '[0-9]+')::numeric nulls last,
+          ms.ref collate "C" nulls last, ms.number
+        limit 1
+      )`,
+    })
+    .from(projects)
+    .where(eq(projects.userId, userId))
+    .orderBy(sql`"last_activity" desc`, asc(projects.key))
+
+  return rows.map(({ project, lastActivity, stats, models, milestone }) => {
+    const counts = {
+      backlog: Number(stats.backlog),
+      todo: Number(stats.todo),
+      in_progress: Number(stats.in_progress),
+      in_review: Number(stats.in_review),
+      done: Number(stats.done),
+    }
+    return {
+      ...toProjectDTO(project),
+      counts,
+      total: Object.values(counts).reduce((sum, n) => sum + n, 0),
+      done: counts.done,
+      current_milestone: milestone
+        ? {
+            key: formatTicketId(project.key, milestone.number),
+            ref: milestone.ref,
+            title: milestone.title,
+            progress: {
+              done: Number(milestone.done),
+              total: Number(milestone.total),
+            },
+          }
+        : null,
+      last_activity_at: lastActivity.toISOString(),
+      models: models ?? [],
+    }
+  })
 }
 
 /** Creates a project. 409 when the user already has this key. */

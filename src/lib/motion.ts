@@ -9,6 +9,12 @@ export const EASE_IN_OUT = "cubic-bezier(0.77, 0, 0.175, 1)"
 
 const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock", "Fn", "FnLock", "Hyper", "Super", "OS"])
 
+/** `performance.now()` of the last non-modifier key press, for `isRecentKeyboardIntent`. */
+let lastKeyAt = Number.NEGATIVE_INFINITY
+
+/** Window in which a list change counts as caused by the user's own key press. */
+export const KEYBOARD_CAUSE_MS = 1000
+
 /**
  * Tracks whether the last input was the keyboard or a pointer, on
  * `<html data-mt-input>`. Call from a `useEffect` (after hydration, so the
@@ -21,6 +27,7 @@ export function installInputModality(): () => void {
   }
   const onKeyDown = (event: KeyboardEvent) => {
     if (MODIFIER_KEYS.has(event.key)) return
+    lastKeyAt = performance.now()
     set("keyboard")
   }
   const onPointerDown = () => set("pointer")
@@ -35,6 +42,15 @@ export function installInputModality(): () => void {
 /** True when the most recent input was a (non-modifier) key press. */
 export function isKeyboardIntent(): boolean {
   return typeof document !== "undefined" && document.documentElement.dataset.mtInput === "keyboard"
+}
+
+/**
+ * Keyboard intent that is also fresh: the last key press was within `withinMs`.
+ * Async changes (live updates from agents) arrive long after any key press,
+ * so they keep their motion even when the keyboard was used last.
+ */
+export function isRecentKeyboardIntent(now: number, withinMs = KEYBOARD_CAUSE_MS): boolean {
+  return isKeyboardIntent() && now - lastKeyAt <= withinMs
 }
 
 export function prefersReducedMotion(): boolean {
@@ -92,7 +108,42 @@ export function viewTransition(update: () => void, opts: { type?: "sidebar" | "t
   return { updated: transition.updateCallbackDone.catch(swallowAbort), finished }
 }
 
-const ANIMATION_CLASSES = ["mt-enter", "mt-enter-down", "mt-settle"]
+const ANIMATION_CLASSES = ["mt-enter", "mt-enter-down", "mt-settle", "mt-done-glow"]
+
+/** Done glow timeline (projects UI spec 7.3): 120ms in, 280ms out, 400ms in all (`--mt-dur-glow`). */
+export const GLOW_IN_MS = 120
+export const GLOW_OUT_MS = 280
+
+export type GlowPhase = "full" | "in" | "out"
+
+/**
+ * Plays the soft Done glow on `element` through its `.mt-done-glow::after`
+ * overlay; only the overlay's opacity animates. "full" runs in then out (no
+ * glide), "in" holds at full (on a gliding clone), "out" fades from full (the
+ * real card revealed when the glide lands).
+ */
+export function playDoneGlow(element: HTMLElement, phase: GlowPhase = "full"): Animation | null {
+  if (typeof element.animate !== "function") return null
+  element.classList.add("mt-done-glow")
+  const keyframes =
+    phase === "in"
+      ? [{ opacity: 0 }, { opacity: 1 }]
+      : phase === "out"
+        ? [{ opacity: 1 }, { opacity: 0 }]
+        : [{ opacity: 0 }, { opacity: 1, offset: GLOW_IN_MS / (GLOW_IN_MS + GLOW_OUT_MS) }, { opacity: 0 }]
+  const animation = element.animate(keyframes, {
+    duration: phase === "in" ? GLOW_IN_MS : phase === "out" ? GLOW_OUT_MS : GLOW_IN_MS + GLOW_OUT_MS,
+    easing: EASE_OUT,
+    fill: phase === "in" ? "forwards" : "none",
+    pseudoElement: "::after",
+  })
+  if (phase !== "in") {
+    const clear = () => element.classList.remove("mt-done-glow")
+    animation.addEventListener("finish", clear)
+    animation.addEventListener("cancel", clear)
+  }
+  return animation
+}
 
 /**
  * Fades a detached clone of `[data-flip-key=key]` out in place, so the caller

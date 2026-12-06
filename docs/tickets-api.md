@@ -125,6 +125,25 @@ Every error has this shape:
 `blocked_by` lists the keys of the tickets this one waits on, by number; it is `[]` when there are none.
 `blocked` is `true` while at least one of those blockers is not yet cleared.
 
+### Milestone label and parent
+
+A ticket belongs to a milestone when that milestone is its parent, and its `milestone` label always names the same milestone.
+A milestone goes by its `ref`, or by its own `milestone` value when it has no ref.
+Every write (create, update and import) keeps the two in sync for tickets that are not milestones themselves:
+
+- Setting `parent` to a milestone sets `milestone` to that milestone, also when the same write sends `milestone` as `null` or empty; a different, non-empty `milestone` in the same write is a `422 validation_failed`.
+- Setting `milestone` to a milestone's name, without a `parent`, makes that milestone the parent, unless the current parent is not a milestone (such as a brief).
+- Setting `milestone` to a name no milestone has, or to `null`, takes the ticket out of its milestone parent.
+- Clearing `parent` clears a `milestone` that named the old milestone parent.
+- Sending `parent: null` with a `milestone` naming a milestone is a `422 validation_failed`; a `milestone` no milestone has is fine.
+- Setting `parent` to a ticket that is not a milestone leaves `milestone` as it is.
+
+Changes to a milestone itself carry over to its children (other than milestones) in the same write:
+
+- Renaming it (a new `ref`, or a new `milestone` value when it has no ref) gives its children the new label.
+- Changing its `kind` away from `milestone`, by update or import, clears its children's labels; they keep it as their parent.
+- Deleting it clears its children's `parent` and `milestone`.
+
 ### Blockers
 
 A ticket can wait on other tickets in the same project, of any kind and any milestone.
@@ -140,7 +159,41 @@ A loop message names the loop, for example `blocked_by: would create a loop: CB-
 
 ### `GET /api/v1/projects`
 
-Returns `{ "projects": [ { "id", "key", "name", "created_at" } ] }`, sorted by key.
+Returns `{ "projects": [ … ] }`, most recent activity first (ties by key).
+Each project has its `id`, `key`, `name` and `created_at`, plus a summary of its tickets:
+
+| Field | Meaning |
+|---|---|
+| `counts` | Tickets per status: `{ "backlog", "todo", "in_progress", "in_review", "done" }`. Milestones count as tickets. |
+| `total` | All tickets in the project. |
+| `done` | Tickets with status `done`. |
+| `current_milestone` | The earliest milestone that is not done, or `null` when every milestone is done or there are none. Milestones are ordered by the number in their ref, so `M2` comes before `M10`. Shape: `{ "key", "ref", "title", "progress": { "done", "total" } }`, where `progress` counts the milestone's direct children. |
+| `last_activity_at` | When a ticket in the project last changed; the project's `created_at` when it has no tickets. |
+| `models` | Every AI model seen on the project's tickets, without duplicates, sorted. |
+
+```json
+{
+  "projects": [
+    {
+      "id": "6f1c…",
+      "key": "CB",
+      "name": "Checkout",
+      "created_at": "2026-11-02T09:15:00.000Z",
+      "counts": { "backlog": 1, "todo": 6, "in_progress": 2, "in_review": 1, "done": 31 },
+      "total": 41,
+      "done": 31,
+      "current_milestone": {
+        "key": "CB-40",
+        "ref": "M4",
+        "title": "Saved carts",
+        "progress": { "done": 3, "total": 9 }
+      },
+      "last_activity_at": "2026-12-06T14:25:00.000Z",
+      "models": ["claude-opus-5-5", "claude-sonnet-5"]
+    }
+  ]
+}
+```
 
 ### `POST /api/v1/projects`
 

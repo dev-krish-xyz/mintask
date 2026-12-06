@@ -34,6 +34,12 @@ import {
   type ProjectRow,
   type TicketRecord,
 } from "@/lib/tickets/server/map"
+import {
+  labelAsMilestone,
+  milestoneLabel,
+  relabelChildren,
+  syncMilestoneLink,
+} from "@/lib/tickets/server/milestone-link"
 import { appendModel } from "@/lib/tickets/server/models"
 import { bumpProjectVersion, VERSION_BUMP } from "@/lib/live/version"
 import { requireProject } from "@/lib/tickets/server/projects"
@@ -240,6 +246,25 @@ async function resolveParentId(
     .limit(1)
   if (row) return row.id
   throw notInProject(project, value, "parent", otherProject)
+}
+
+/** The project's milestone tickets, id → label, oldest first. */
+async function loadMilestones(
+  userId: string,
+  projectId: string
+): Promise<Map<string, string | null>> {
+  const rows = await getDb()
+    .select({ id: tickets.id, ref: tickets.ref, milestone: tickets.milestone })
+    .from(tickets)
+    .where(
+      and(
+        eq(tickets.userId, userId),
+        eq(tickets.projectId, projectId),
+        eq(tickets.kind, "milestone")
+      )
+    )
+    .orderBy(asc(tickets.number))
+  return new Map(rows.map((row) => [row.id, milestoneLabel(row)]))
 }
 
 type Blocker = { id: string; number: number }
@@ -538,10 +563,23 @@ export async function createTicket(
   { model = null }: WriteOptions = {}
 ): Promise<TicketDTO> {
   const project = await requireProject(userId, input.project)
-  const [parentId, blockers] = await Promise.all([
+  const syncsLink =
+    input.kind !== "milestone" && Boolean(input.parent || input.milestone)
+  const [parentId, blockers, milestones] = await Promise.all([
     input.parent ? resolveParentId(userId, project, input.parent) : null,
     resolveBlockers(userId, project, input.blocked_by ?? []),
+    syncsLink ? loadMilestones(userId, project.id) : new Map<string, string | null>(),
   ])
+  const link = syncMilestoneLink({
+    kind: input.kind,
+    current: { parentId: null, milestone: null },
+    patch: {
+      // An explicit null parent is kept, so a contradicting label is a 422.
+      parentId: input.parent === null ? null : (parentId ?? undefined),
+      milestone: input.milestone ?? undefined,
+    },
+    milestones,
+  })
   const status = input.status
   const ref = input.ref ?? null
   const links =
@@ -572,8 +610,8 @@ export async function createTicket(
         ${input.kind}::text, ${input.title}::text, ${input.body ?? null}::text,
         ${status}::text,
         ${input.priority ?? null}::text, ${input.due_date ?? null}::date,
-        ${input.milestone ?? null}::text,
-        ${parentId}::uuid, ${input.brief_path ?? null}::text,
+        ${link.milestone}::text,
+        ${link.parentId}::uuid, ${input.brief_path ?? null}::text,
         ${input.pr_url ?? null}::text, ${model}::text,
         ${model ? sql`array[${model}::text]` : sql`'{}'::text[]`},
         (
@@ -620,7 +658,6 @@ export async function updateTicket(
   if (patch.ref !== undefined) set.ref = patch.ref
   if (patch.priority !== undefined) set.priority = patch.priority
   if (patch.due_date !== undefined) set.dueDate = patch.due_date
-  if (patch.milestone !== undefined) set.milestone = patch.milestone
   if (patch.brief_path !== undefined) set.briefPath = patch.brief_path
   if (patch.pr_url !== undefined) set.prUrl = patch.pr_url
   if (patch.body !== undefined) set.body = patch.body
@@ -629,18 +666,35 @@ export async function updateTicket(
     set.status = patch.status
     set.doneAt = doneAtFor(patch.status)
   }
-  if (patch.parent === null) set.parentId = null
-  if (typeof patch.parent === "string") {
-    const parentId = await resolveParentId(
-      userId,
-      { id: ticket.projectId, key: projectKey },
-      patch.parent
-    )
+  if (patch.parent !== undefined || patch.milestone !== undefined) {
+    const [parentId, milestones] = await Promise.all([
+      typeof patch.parent === "string"
+        ? resolveParentId(
+            userId,
+            { id: ticket.projectId, key: projectKey },
+            patch.parent
+          )
+        : patch.parent,
+      loadMilestones(userId, ticket.projectId),
+    ])
     if (parentId === ticket.id) {
       throw validationFailed("parent: a ticket cannot be its own parent")
     }
-    await assertNoCycle(userId, ticket.id, parentId)
-    set.parentId = parentId
+    const link = syncMilestoneLink({
+      kind: patch.kind ?? ticket.kind,
+      current: { parentId: ticket.parentId, milestone: ticket.milestone },
+      patch: { parentId, milestone: patch.milestone },
+      milestones,
+    })
+    if (link.parentId && link.parentId !== ticket.parentId) {
+      await assertNoCycle(userId, ticket.id, link.parentId)
+    }
+    if (patch.parent !== undefined || link.parentId !== ticket.parentId) {
+      set.parentId = link.parentId
+    }
+    if (patch.milestone !== undefined || link.milestone !== ticket.milestone) {
+      set.milestone = link.milestone
+    }
   }
 
   const db = getDb()
@@ -668,6 +722,18 @@ export async function updateTicket(
     }
   }
 
+  // A milestone's children carry its label: renaming it, or making it (or no
+  // longer) a milestone, rewrites theirs in the same batch.
+  const oldLabel = labelAsMilestone(ticket)
+  const newLabel = labelAsMilestone({
+    kind: patch.kind ?? ticket.kind,
+    ref: patch.ref !== undefined ? patch.ref : ticket.ref,
+    milestone: patch.milestone !== undefined ? patch.milestone : ticket.milestone,
+  })
+  if (oldLabel !== newLabel) {
+    linkWrites.push(relabelChildren(userId, ticket.id, newLabel ?? null))
+  }
+
   try {
     await db.batch([
       bumpProjectVersion(ticket.projectId),
@@ -683,7 +749,10 @@ export async function updateTicket(
   return getTicketById(userId, ticket.id)
 }
 
-/** Deletes the ticket and its notes; children keep living without a parent. */
+/**
+ * Deletes the ticket and its notes; children keep living without a parent,
+ * and a milestone's children also lose its label.
+ */
 export async function deleteTicket(
   userId: string,
   address: string
@@ -692,6 +761,7 @@ export async function deleteTicket(
   const db = getDb()
   await db.batch([
     bumpProjectVersion(ticket.projectId),
+    ...(ticket.kind === "milestone" ? [relabelChildren(userId, ticket.id, null)] : []),
     db
       .delete(tickets)
       .where(and(eq(tickets.id, ticket.id), eq(tickets.userId, userId))),

@@ -62,11 +62,38 @@ export function isUniqueViolation(error: unknown, constraint?: string) {
 const isIdentifier = (value: unknown): value is string =>
   typeof value === "string" && /^[A-Za-z0-9_.-]{1,63}$/.test(value)
 
+type ErrorLink = PgLikeError & {
+  name?: unknown
+  message?: unknown
+  detail?: unknown
+  sourceError?: unknown
+}
+
+const MAX_TEXT = 160
+
 /**
- * A log-safe one-line summary of an unexpected error: its name plus any
- * Postgres SQLSTATE `code` and `constraint` found along the `.cause` chain.
- * Never the message (drizzle puts the SQL and its params there), the params
- * or the stack.
+ * Error text fit for a log line: one line, capped, with the row values
+ * Postgres quotes in details (`Key (ref)=(M0)`, `Failing row contains (…)`)
+ * and messages (`invalid input syntax for type uuid: "x"`) replaced by `…`.
+ */
+function logText(value: string) {
+  const text = value
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/(=|contains )\(.*\)/g, "$1(…)")
+    .replace(/: "[^"]*"/g, ': "…"')
+  return text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}…` : text
+}
+
+/** Drizzle's query errors carry the SQL and its params in the message. */
+const isQueryText = (message: string) => /^Failed query\b/.test(message)
+
+/**
+ * A log-safe one-line summary of an unexpected error: its name, the first
+ * Postgres SQLSTATE (or Node) `code`, `constraint` and `detail`, the first
+ * message, and each underlying cause, found along the `.cause` chain and
+ * neon's `.sourceError`. Never drizzle's query message (the SQL and its
+ * params), row values from a detail, or the stack.
  */
 export function safeErrorSummary(error: unknown): string {
   const name =
@@ -77,21 +104,39 @@ export function safeErrorSummary(error: unknown): string {
         : typeof error
   let code: string | undefined
   let constraint: string | undefined
+  let detail: string | undefined
+  const messages: string[] = []
   let current: unknown = error
   for (let depth = 0; depth < 5 && current; depth++) {
     if (typeof current !== "object") break
-    const candidate = current as PgLikeError
-    if (code === undefined && isIdentifier(candidate.code)) {
-      code = candidate.code
+    const link = current as ErrorLink
+    if (code === undefined && isIdentifier(link.code)) code = link.code
+    if (constraint === undefined && isIdentifier(link.constraint)) {
+      constraint = link.constraint
     }
-    if (constraint === undefined && isIdentifier(candidate.constraint)) {
-      constraint = candidate.constraint
+    if (detail === undefined && typeof link.detail === "string" && link.detail) {
+      detail = logText(link.detail)
     }
-    current = candidate.cause
+    if (
+      current instanceof Error &&
+      typeof link.message === "string" &&
+      link.message &&
+      !isQueryText(link.message)
+    ) {
+      const text = logText(link.message)
+      messages.push(
+        messages.length === 0 ? text : `${logText(String(link.name))}: ${text}`
+      )
+    }
+    current = link.cause ?? link.sourceError
   }
   const parts = [name]
   if (code) parts.push(`code=${code}`)
   if (constraint) parts.push(`constraint=${constraint}`)
+  messages.forEach((text, index) =>
+    parts.push(`${index === 0 ? "message" : "cause"}=${JSON.stringify(text)}`)
+  )
+  if (detail) parts.push(`detail=${JSON.stringify(detail)}`)
   return parts.join(" ")
 }
 

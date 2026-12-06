@@ -1,9 +1,12 @@
 "use client"
 
+import { useMemo, useRef } from "react"
 import { CirclePlus, ListTree, MessageSquare } from "lucide-react"
 
 import { ModelBadge } from "@/components/tickets/model-badge"
+import { EMPTY_LANE_TEXT } from "@/components/tickets/ticket-card"
 import {
+  BOARD_STATUSES,
   BlockedMark,
   DueDateLabel,
   KIND_META,
@@ -14,6 +17,7 @@ import {
   ProgressRing,
   STATUS_META,
   StatusDot,
+  StatusIcon,
 } from "@/components/tickets/ticket-meta"
 import { NoMatches, NoTickets } from "@/components/tickets/ticket-states"
 import { Button } from "@/components/ui/button"
@@ -22,7 +26,9 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { useDoneGlow } from "@/hooks/use-motion"
 import { ticketExcerpt } from "@/lib/tickets/excerpt"
+import type { LaneEntry } from "@/lib/tickets/lane-changes"
 import type { TicketStatus } from "@/lib/tickets/status"
 import type { TicketDTO } from "@/lib/tickets/types"
 import { surfaceClass, surfaceScrollClass } from "@/lib/surface"
@@ -66,6 +72,17 @@ export function TicketListView({
   onNewTicket,
   onClearFilters,
 }: TicketListViewProps) {
+  // Rows reorder instantly; a row that moves into Done glows.
+  const containerRef = useRef<HTMLDivElement>(null)
+  const entries = useMemo<LaneEntry[]>(
+    () =>
+      BOARD_STATUSES.flatMap((status) =>
+        lanes[status].map((ticket) => ({ id: ticket.id, status }))
+      ),
+    [lanes]
+  )
+  useDoneGlow(containerRef, entries)
+
   if (projectEmpty) return <NoTickets onNewTicket={() => onNewTicket?.()} />
 
   // Filtering hides empty groups; otherwise they stay with a quiet row.
@@ -78,6 +95,7 @@ export function TicketListView({
     // list scrolls inside the card. Desktop: the page scrolls; overflow-clip
     // (not hidden) keeps the group headers sticky to the page scroller.
     <div
+      ref={containerRef}
       className={cn(
         isPhone
           ? cn(surfaceScrollClass, "max-h-full flex-initial")
@@ -167,7 +185,7 @@ function ListGroup({
 
       {tickets.length === 0 ? (
         <p className="px-4 py-3 text-3 text-muted-foreground/80">
-          No tickets
+          {EMPTY_LANE_TEXT[status]}
         </p>
       ) : (
         <div role="list" aria-labelledby={headingId}>
@@ -198,25 +216,69 @@ function ListGroup({
   )
 }
 
-type RowProps = {
+export type RowProps = {
   ticket: TicketDTO
   highlighted: boolean
   onOpen: () => void
+  /**
+   * What leads the key: the kind icon (List, grouped by status) or the
+   * status icon (Milestones view, where rows are not grouped by status).
+   */
+  leading?: "kind" | "status"
+  /** False drops the milestone chip, for views whose section names it. */
+  showMilestone?: boolean
 }
 
-function KeyLabel({ ticket, className }: { ticket: TicketDTO; className?: string }) {
+function KeyLabel({
+  ticket,
+  leading,
+  className,
+}: {
+  ticket: TicketDTO
+  leading: "kind" | "status"
+  className?: string
+}) {
   return (
     <span className={cn("flex min-w-0 items-center gap-1.5", className)}>
-      <KindIcon kind={ticket.kind} />
-      <span className="sr-only">{KIND_META[ticket.kind].label}</span>
+      {leading === "status" ? (
+        <>
+          <StatusIcon status={ticket.status} />
+          <span className="sr-only">{STATUS_META[ticket.status].label}</span>
+        </>
+      ) : (
+        <>
+          <KindIcon kind={ticket.kind} />
+          <span className="sr-only">{KIND_META[ticket.kind].label}</span>
+        </>
+      )}
       <span className="truncate font-mono text-2 text-muted-foreground tabular-nums">
         {ticket.key}
       </span>
+      {/* Bugs keep their icon when status leads; other kinds show none. */}
+      {leading === "status" && ticket.kind === "bug" ? (
+        <>
+          <KindIcon kind="bug" />
+          <span className="sr-only">{KIND_META.bug.label}</span>
+        </>
+      ) : null}
     </span>
   )
 }
 
-function DesktopRow({ ticket, highlighted, onOpen }: RowProps) {
+/** Done rows read quieter where they mix with open work (Milestones view). */
+function titleTone(ticket: TicketDTO, leading: "kind" | "status") {
+  return leading === "status" && ticket.status === "done"
+    ? "text-muted-foreground"
+    : "text-foreground"
+}
+
+export function DesktopRow({
+  ticket,
+  highlighted,
+  onOpen,
+  leading = "kind",
+  showMilestone: milestoneSlot = true,
+}: RowProps) {
   const excerpt = ticketExcerpt(ticket)
   const progress =
     ticket.kind === "milestone" && ticket.progress && ticket.progress.total > 0
@@ -228,6 +290,7 @@ function DesktopRow({ ticket, highlighted, onOpen }: RowProps) {
     <button
       type="button"
       data-ticket-id={ticket.key}
+      data-glide-key={ticket.id}
       className={cn(
         rowClass,
         "h-12 grid-cols-[88px_minmax(0,1fr)_auto]",
@@ -235,10 +298,15 @@ function DesktopRow({ ticket, highlighted, onOpen }: RowProps) {
       )}
       onClick={onOpen}
     >
-      <KeyLabel ticket={ticket} />
+      <KeyLabel ticket={ticket} leading={leading} />
 
       <span className="flex min-w-0 items-baseline gap-2">
-        <span className="truncate text-4 font-semibold text-foreground min-[1100px]:max-w-[60%] min-[1100px]:shrink-0">
+        <span
+          className={cn(
+            "truncate text-4 font-semibold min-[1100px]:max-w-[60%] min-[1100px]:shrink-0",
+            titleTone(ticket, leading)
+          )}
+        >
           {ticket.title}
         </span>
         <BlockedMark ticket={ticket} className="self-center" />
@@ -263,13 +331,15 @@ function DesktopRow({ ticket, highlighted, onOpen }: RowProps) {
             />
           ) : null}
         </span>
-        <span className="flex w-[96px] min-w-0">
-          {showMilestone ? (
-            <span className="max-w-full truncate rounded-full bg-foreground/[0.06] px-1.5 py-0.5 text-1 font-medium text-muted-foreground">
-              {ticket.milestone}
-            </span>
-          ) : null}
-        </span>
+        {milestoneSlot ? (
+          <span className="flex w-[96px] min-w-0">
+            {showMilestone ? (
+              <span className="max-w-full truncate rounded-full bg-foreground/[0.06] px-1.5 py-0.5 text-1 font-medium text-muted-foreground">
+                {ticket.milestone}
+              </span>
+            ) : null}
+          </span>
+        ) : null}
         <span className="flex w-[76px]">
           <PriorityLabel priority={ticket.priority} />
         </span>
@@ -307,11 +377,17 @@ function DesktopRow({ ticket, highlighted, onOpen }: RowProps) {
 }
 
 /** Phone: title on line one, key, due date and model on line two, priority dot. */
-function PhoneRow({ ticket, highlighted, onOpen }: RowProps) {
+export function PhoneRow({
+  ticket,
+  highlighted,
+  onOpen,
+  leading = "kind",
+}: RowProps) {
   return (
     <button
       type="button"
       data-ticket-id={ticket.key}
+      data-glide-key={ticket.id}
       className={cn(
         rowClass,
         "h-14 grid-cols-[minmax(0,1fr)_auto]",
@@ -320,11 +396,17 @@ function PhoneRow({ ticket, highlighted, onOpen }: RowProps) {
       onClick={onOpen}
     >
       <span className="flex min-w-0 flex-col gap-0.5">
-        <span className="truncate text-4 font-semibold text-foreground">
+        <span
+          className={cn("truncate text-4 font-semibold", titleTone(ticket, leading))}
+        >
           {ticket.title}
         </span>
         <span className="flex min-w-0 items-center gap-2">
-          <KeyLabel ticket={ticket} className="w-[72px] shrink-0" />
+          <KeyLabel
+            ticket={ticket}
+            leading={leading}
+            className={cn("shrink-0", leading === "status" ? "w-[88px]" : "w-[72px]")}
+          />
           <BlockedMark ticket={ticket} />
           <DueDateLabel
             dueDate={ticket.due_date}

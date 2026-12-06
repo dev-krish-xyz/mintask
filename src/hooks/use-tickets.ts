@@ -5,17 +5,23 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import {
   listBoardTicketsAction,
   listProjectsAction,
+  listProjectSummariesAction,
   moveTicketAction,
 } from "@/actions/tickets"
 import { useLiveUpdates, type RefreshResult } from "@/hooks/use-live-updates"
 import type { LiveMode } from "@/lib/live/mode"
 import { compareBoardTickets } from "@/lib/tickets/sort"
 import type { TicketStatus } from "@/lib/tickets/status"
-import type { ProjectDTO, TicketDTO } from "@/lib/tickets/types"
+import type {
+  ProjectDTO,
+  ProjectSummaryDTO,
+  TicketDTO,
+} from "@/lib/tickets/types"
 
 export type LoadStatus = "loading" | "error" | "ready"
 
 const EMPTY_PROJECTS: ProjectDTO[] = []
+const EMPTY_SUMMARIES: ProjectSummaryDTO[] = []
 const EMPTY_TICKETS: TicketDTO[] = []
 
 /** Board column order: sort order, then ticket number. */
@@ -228,6 +234,96 @@ export function useTicketProjects() {
     projects: status === "ready" && result ? result.projects : EMPTY_PROJECTS,
     reload,
     addProject,
+    replaceProject,
+    removeProject,
+  }
+}
+
+type SummariesState = {
+  projects: ProjectSummaryDTO[] | null
+  /** The last load failed and there is nothing to show. */
+  failed: boolean
+  /** A retry the user asked for is running. */
+  retrying: boolean
+}
+
+/**
+ * The signed-in user's project summaries, most recent activity first (server
+ * order). Refetches when the tab becomes visible again; a refetch keeps the
+ * shown list until the new one arrives, and a failed one keeps it.
+ */
+export function useProjectSummaries() {
+  const [state, setState] = useState<SummariesState>({
+    projects: null,
+    failed: false,
+    retrying: false,
+  })
+  const latest = useRef(0)
+
+  const fetchSummaries = useCallback(() => {
+    const id = ++latest.current
+    const settle = (projects: ProjectSummaryDTO[] | null) => {
+      if (id !== latest.current) return
+      setState((previous) =>
+        projects
+          ? { projects, failed: false, retrying: false }
+          : {
+              projects: previous.projects,
+              failed: previous.projects === null,
+              retrying: false,
+            }
+      )
+    }
+    listProjectSummariesAction()
+      .then((response) => settle(response.ok ? response.data : null))
+      .catch(() => settle(null))
+  }, [])
+
+  useEffect(() => {
+    fetchSummaries()
+    const onVisible = () => {
+      if (document.visibilityState === "visible") fetchSummaries()
+    }
+    document.addEventListener("visibilitychange", onVisible)
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible)
+      // Drops any answer still in flight.
+      latest.current += 1
+    }
+  }, [fetchSummaries])
+
+  const reload = useCallback(() => {
+    setState((previous) => ({ ...previous, retrying: true }))
+    fetchSummaries()
+  }, [fetchSummaries])
+
+  /** Swaps in a renamed project's name; the order stays. */
+  const replaceProject = useCallback((project: ProjectDTO) => {
+    setState((previous) => ({
+      ...previous,
+      projects:
+        previous.projects?.map((item) =>
+          item.id === project.id ? { ...item, name: project.name } : item
+        ) ?? null,
+    }))
+  }, [])
+
+  /** Drops a project the server just deleted. */
+  const removeProject = useCallback((key: string) => {
+    setState((previous) => ({
+      ...previous,
+      projects: previous.projects?.filter((item) => item.key !== key) ?? null,
+    }))
+  }, [])
+
+  const status: LoadStatus =
+    state.projects !== null ? "ready" : state.failed ? "error" : "loading"
+
+  return {
+    status,
+    projects: state.projects ?? EMPTY_SUMMARIES,
+    retrying: state.retrying,
+    reload,
     replaceProject,
     removeProject,
   }

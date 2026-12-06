@@ -470,6 +470,171 @@ describe.concurrent("tickets API", () => {
     })
   })
 
+  describe("milestone label and parent stay in sync", () => {
+    let api: Client
+    let m0: ApiBody["ticket"]
+    let m1: ApiBody["ticket"]
+    let brief: ApiBody["ticket"]
+    beforeAll(async () => {
+      ;({ api } = await setupGroup(["MS"]))
+      m0 = (await api.createTicket({ project: "MS", title: "M0", kind: "milestone", ref: "M0" })).json.ticket
+      m1 = (await api.createTicket({ project: "MS", title: "M1", kind: "milestone", ref: "M1" })).json.ticket
+      brief = (
+        await api.createTicket({ project: "MS", title: "Brief", kind: "brief", ref: "B1", parent: "M0" })
+      ).json.ticket
+    })
+
+    const create = async (body: Record<string, unknown>) => {
+      const r = await api.createTicket({ project: "MS", title: "t", ...body })
+      expect(r.status).toBe(201)
+      return r.json.ticket
+    }
+    const patch = async (key: string, body: Record<string, unknown>) => {
+      const r = await api.patchTicket(key, body)
+      expect(r.status).toBe(200)
+      return r.json.ticket
+    }
+
+    it("a milestone parent sets the label", async () => {
+      expect(brief).toMatchObject({ parent_id: m0.id, milestone: "M0" })
+      const t = await create({ parent: "M0" })
+      expect(t).toMatchObject({ parent_id: m0.id, milestone: "M0" })
+    })
+
+    it("a label naming a milestone puts the ticket in it and counts in progress", async () => {
+      const before = (await api.getTicket(m1.key)).json.ticket.progress!.total
+      const t = await create({ milestone: "M1" })
+      expect(t).toMatchObject({ parent_id: m1.id, milestone: "M1" })
+      const after = (await api.getTicket(m1.key)).json.ticket.progress!.total
+      expect(after).toBe(before + 1)
+    })
+
+    it("a parent milestone and a different label in one write is a 422", async () => {
+      const bad = await api.createTicket({ project: "MS", title: "t", parent: "M0", milestone: "M1" })
+      expectError(bad.res, bad.json, 422, "validation_failed")
+      expect(bad.json.error.message).toMatch(/milestone/)
+      const t = await create({})
+      const badPatch = await api.patchTicket(t.key, { parent: "M1", milestone: "M0" })
+      expectError(badPatch.res, badPatch.json, 422, "validation_failed")
+    })
+
+    it("an empty label with a milestone parent takes the parent's label", async () => {
+      expect(await create({ parent: "M0", milestone: null })).toMatchObject({
+        parent_id: m0.id,
+        milestone: "M0",
+      })
+      expect(await create({ parent: "M0", milestone: "" })).toMatchObject({
+        parent_id: m0.id,
+        milestone: "M0",
+      })
+      const t = await create({ parent: "M0" })
+      expect(await patch(t.key, { parent: "M1", milestone: null })).toMatchObject({
+        parent_id: m1.id,
+        milestone: "M1",
+      })
+    })
+
+    it("a label matching no milestone stays and leaves the ticket outside", async () => {
+      const t = await create({ milestone: "later" })
+      expect(t).toMatchObject({ parent_id: null, milestone: "later" })
+    })
+
+    it("changing the label moves the ticket to that milestone", async () => {
+      const t = await create({ parent: "M0" })
+      expect(await patch(t.key, { milestone: "M1" })).toMatchObject({ parent_id: m1.id, milestone: "M1" })
+    })
+
+    it("a label matching no milestone takes the ticket out of its milestone", async () => {
+      const t = await create({ parent: "M0" })
+      expect(await patch(t.key, { milestone: "later" })).toMatchObject({
+        parent_id: null,
+        milestone: "later",
+      })
+    })
+
+    it("clearing the label clears a milestone parent", async () => {
+      const t = await create({ parent: "M0" })
+      expect(await patch(t.key, { milestone: null })).toMatchObject({ parent_id: null, milestone: null })
+    })
+
+    it("clearing a milestone parent clears its label", async () => {
+      const t = await create({ milestone: "M0" })
+      expect(await patch(t.key, { parent: null })).toMatchObject({ parent_id: null, milestone: null })
+    })
+
+    it("never replaces a non-milestone parent, and such a parent leaves the label alone", async () => {
+      const t = await create({ parent: "B1", milestone: "M1" })
+      expect(t).toMatchObject({ parent_id: brief.id, milestone: "M1" })
+      expect(await patch(t.key, { milestone: "M0" })).toMatchObject({
+        parent_id: brief.id,
+        milestone: "M0",
+      })
+      const u = await create({ milestone: "later" })
+      expect(await patch(u.key, { parent: "B1" })).toMatchObject({
+        parent_id: brief.id,
+        milestone: "later",
+      })
+    })
+
+    it("leaves milestone tickets alone", async () => {
+      const m = await create({ kind: "milestone", ref: "M9" })
+      expect(await patch(m.key, { milestone: "M0" })).toMatchObject({ parent_id: null, milestone: "M0" })
+    })
+
+    it("an explicit null parent with a label naming a milestone is a 422", async () => {
+      const bad = await api.createTicket({ project: "MS", title: "t", parent: null, milestone: "M0" })
+      expectError(bad.res, bad.json, 422, "validation_failed")
+      expect(bad.json.error.message).toMatch(/parent/)
+      const t = await create({ parent: "M0" })
+      const badPatch = await api.patchTicket(t.key, { parent: null, milestone: "M1" })
+      expectError(badPatch.res, badPatch.json, 422, "validation_failed")
+      expect(await patch(t.key, { parent: null, milestone: "later" })).toMatchObject({
+        parent_id: null,
+        milestone: "later",
+      })
+    })
+
+    it("renaming a milestone relabels its children", async () => {
+      const m = await create({ kind: "milestone", ref: "R1" })
+      const child = await create({ parent: "R1" })
+      const inner = await create({ kind: "milestone", parent: "R1", milestone: "own" })
+      await patch(m.key, { ref: "R2" })
+      expect((await api.getTicket(child.key)).json.ticket).toMatchObject({ parent_id: m.id, milestone: "R2" })
+      expect((await api.getTicket(inner.key)).json.ticket).toMatchObject({ milestone: "own" })
+
+      const plain = await create({ kind: "milestone", milestone: "Plain" })
+      const plainChild = await create({ milestone: "Plain" })
+      expect(plainChild).toMatchObject({ parent_id: plain.id })
+      await patch(plain.key, { milestone: "Plainer" })
+      expect((await api.getTicket(plainChild.key)).json.ticket).toMatchObject({
+        parent_id: plain.id,
+        milestone: "Plainer",
+      })
+    })
+
+    it("a milestone that stops being one clears its children's labels", async () => {
+      const m = await create({ kind: "milestone", ref: "K1" })
+      const child = await create({ parent: "K1" })
+      await patch(m.key, { kind: "brief" })
+      expect((await api.getTicket(child.key)).json.ticket).toMatchObject({ parent_id: m.id, milestone: null })
+    })
+
+    it("deleting a milestone leaves its children with no label and no parent", async () => {
+      const m = await create({ kind: "milestone", ref: "D1" })
+      const child = await create({ parent: "D1" })
+      expect((await api.deleteTicket(m.key)).status).toBe(200)
+      expect((await api.getTicket(child.key)).json.ticket).toMatchObject({ parent_id: null, milestone: null })
+    })
+
+    it("an import that turns a milestone into a task clears its children's labels", async () => {
+      const m = await create({ kind: "milestone", ref: "I1" })
+      const child = await create({ parent: "I1" })
+      const r = await api.importTickets({ project: "MS", tickets: [{ ref: "I1", title: "I1", kind: "task" }] })
+      expect(r.status).toBe(200)
+      expect((await api.getTicket(child.key)).json.ticket).toMatchObject({ parent_id: m.id, milestone: null })
+    })
+  })
+
   describe("priority, due date and counts", () => {
     let api: Client
     beforeAll(async () => {

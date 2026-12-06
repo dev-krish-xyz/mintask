@@ -12,7 +12,10 @@ import {
   CalendarDays,
   Check,
   ChevronDown,
+  CircleAlert,
   Copy,
+  Loader2,
+  X,
 } from "lucide-react"
 
 import { ModelBadge } from "@/components/tickets/model-badge"
@@ -30,6 +33,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { useToday } from "@/hooks/use-today"
+import { isCleared } from "@/lib/tickets/blockers"
 import { dueState } from "@/lib/tickets/due"
 import { dueHint, formatDueFull } from "@/lib/tickets/due-picker"
 import type { TicketStatus } from "@/lib/tickets/status"
@@ -532,21 +536,137 @@ function LinkedTicketList({
     <ul className="mt-2 -mx-1.5">
       {items.map((item) => (
         <li key={item.id}>
-          <button
-            type="button"
-            onClick={() => onOpen(item)}
-            className="flex min-h-11 w-full items-center gap-2 rounded-md px-1.5 py-1.5 text-left outline-none md:min-h-0 hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50"
-          >
-            <StatusDot status={item.status} />
-            <span className="sr-only">{STATUS_META[item.status].label}</span>
-            <span className="shrink-0 font-mono text-2 text-muted-foreground tabular-nums">
-              {item.key}
-            </span>
-            <span className="truncate text-3 text-foreground">{item.title}</span>
-          </button>
+          <LinkedTicketButton item={item} onOpen={onOpen} />
         </li>
       ))}
     </ul>
+  )
+}
+
+function LinkedTicketButton({
+  item,
+  onOpen,
+  cleared = false,
+}: {
+  item: TicketDTO
+  onOpen: (ticket: TicketDTO) => void
+  /** A blocker in review or done: muted title and a "Cleared" tag. */
+  cleared?: boolean
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(item)}
+      className="flex min-h-11 w-full min-w-0 items-center gap-2 rounded-md px-1.5 py-1.5 text-left outline-none md:min-h-0 hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50"
+    >
+      <StatusDot status={item.status} />
+      <span className="sr-only">{STATUS_META[item.status].label}</span>
+      <span className="shrink-0 font-mono text-2 text-muted-foreground tabular-nums">
+        {item.key}
+      </span>
+      <span
+        className={cn(
+          "truncate text-3",
+          cleared ? "text-muted-foreground" : "text-foreground"
+        )}
+      >
+        {item.title}
+      </span>
+      {cleared ? (
+        <span className="ml-auto shrink-0 pl-2 text-2 text-muted-foreground">
+          Cleared
+        </span>
+      ) : null}
+    </button>
+  )
+}
+
+/** A "Blocked by" row; `pending` while its addition is being saved. */
+export type BlockedByItem = { ticket: TicketDTO; pending: boolean }
+
+/**
+ * The editable "Blocked by" list (design spec 5.1 and 5.3): always shown,
+ * with the add control (`picker`), a remove control per row and the inline
+ * refusal message.
+ */
+export function BlockedBySection({
+  id,
+  items,
+  picker,
+  message,
+  onOpen,
+  onRemove,
+}: {
+  id: string
+  items: BlockedByItem[]
+  picker: ReactNode
+  message: string | null
+  onOpen: (ticket: TicketDTO) => void
+  onRemove: (ticket: TicketDTO) => void
+}) {
+  return (
+    <section aria-labelledby={id}>
+      <div className="flex items-center gap-2">
+        <h3 id={id} className={sectionLabelClass}>
+          Blocked by
+        </h3>
+        {items.length > 0 ? (
+          <span className="text-2 text-muted-foreground tabular-nums">
+            {items.length}
+          </span>
+        ) : null}
+        {picker}
+      </div>
+      {message ? (
+        <p
+          role="alert"
+          className="mt-2 flex items-start gap-1.5 text-2 text-destructive"
+        >
+          <CircleAlert aria-hidden="true" className="mt-px size-3.5 shrink-0" />
+          {message}
+        </p>
+      ) : null}
+      {items.length === 0 ? (
+        <p className="mt-2 text-3 text-muted-foreground">
+          Nothing blocks this ticket.
+        </p>
+      ) : (
+        <ul className="mt-2 -mx-1.5">
+          {items.map(({ ticket: item, pending }) => (
+            <li
+              key={item.id}
+              aria-busy={pending || undefined}
+              className={cn(
+                "group/blocker flex items-center gap-1",
+                pending && "opacity-60"
+              )}
+            >
+              <LinkedTicketButton
+                item={item}
+                onOpen={onOpen}
+                cleared={isCleared(item.status)}
+              />
+              {pending ? (
+                <span className="flex size-7 shrink-0 items-center justify-center text-muted-foreground">
+                  <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
+                </span>
+              ) : (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`Remove ${item.key} as blocker`}
+                  onClick={() => onRemove(item)}
+                  className="shrink-0 text-muted-foreground opacity-0 transition-opacity duration-150 group-hover/blocker:opacity-100 hover:text-foreground focus-visible:opacity-100 pointer-coarse:opacity-100"
+                >
+                  <X className="size-3.5" />
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   )
 }
 

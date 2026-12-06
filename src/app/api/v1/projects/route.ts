@@ -1,9 +1,12 @@
 import { apiHandler, json, readBody } from "@/app/api/v1/_lib/handler"
-import { createProject, listProjects } from "@/lib/tickets/server/projects"
+import {
+  createProject,
+  listProjectSummaries,
+} from "@/lib/tickets/server/projects"
 import { projectCreateSchema } from "@/lib/tickets/validation"
 
 export const GET = apiHandler(async ({ principal }) =>
-  json({ projects: await listProjects(principal.userId) })
+  json({ projects: await listProjectSummaries(principal.userId) })
 )
 
 export const POST = apiHandler(async ({ request, principal }) => {

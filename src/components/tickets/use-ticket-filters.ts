@@ -3,7 +3,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 
 import { BOARD_STATUSES } from "@/components/tickets/ticket-meta"
-import type { TicketsView, TicketsViewProps } from "@/components/tickets/tickets-view"
+import {
+  DEFAULT_VIEW,
+  type TicketsView,
+  type TicketsViewProps,
+} from "@/components/tickets/tickets-view"
 import type {
   TicketParams,
   TicketParamsPatch,
@@ -12,11 +16,13 @@ import { compareBoardOrder } from "@/hooks/use-tickets"
 import { useToday } from "@/hooks/use-today"
 import { dueState } from "@/lib/tickets/due"
 import {
+  blockerParam,
   listParam,
   matchesTicketFilters,
   modelFilterOptions,
   sortParam,
   toggleListValue,
+  type BlockerFilter,
   type PriorityFilter,
   type TicketFilters,
   type TicketSort,
@@ -27,6 +33,7 @@ import {
   type TicketStatus,
 } from "@/lib/tickets/status"
 import type { TicketDTO } from "@/lib/tickets/types"
+import { compareMilestoneOrder } from "@/lib/tickets/milestone-order"
 
 const SEARCH_DEBOUNCE_MS = 150
 
@@ -43,6 +50,7 @@ type FilterViewProps = Pick<
   | "kinds"
   | "models"
   | "modelOptions"
+  | "blockers"
   | "query"
   | "filtersActive"
   | "menuFilterCount"
@@ -54,6 +62,7 @@ type FilterViewProps = Pick<
   | "onKindsChange"
   | "onToggleKind"
   | "onModelsChange"
+  | "onBlockersChange"
   | "onMilestoneChange"
   | "onClearFilters"
 >
@@ -86,13 +95,14 @@ export function useTicketFilters(
     return () => window.clearTimeout(timer)
   }, [query, params.q, setParams])
 
-  const { milestone, kinds, models, statuses, priorities } = params
+  const { milestone, kinds, models, statuses, priorities, blockers } = params
   const normalizedQuery = query.trim().toLowerCase()
   const menuFilterCount = [
     statuses.length > 0,
     priorities.length > 0,
     kinds.length > 0,
     models.length > 0,
+    blockers !== null,
     milestone !== null,
   ].filter(Boolean).length
   const filtersActive = menuFilterCount > 0 || normalizedQuery !== ""
@@ -104,9 +114,10 @@ export function useTicketFilters(
       kinds,
       models,
       milestone,
+      blockers,
       query: normalizedQuery,
     }),
-    [statuses, priorities, kinds, models, milestone, normalizedQuery]
+    [statuses, priorities, kinds, models, milestone, blockers, normalizedQuery]
   )
   /** True when the ticket would show under the current filters and search. */
   const matchesFilters = useCallback(
@@ -145,7 +156,7 @@ export function useTicketFilters(
             .map((ticket) => ticket.milestone)
             .filter((value): value is string => Boolean(value))
         ),
-      ].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
+      ].sort((a, b) => compareMilestoneOrder({ ref: a, number: 0 }, { ref: b, number: 0 })),
     [tickets]
   )
 
@@ -180,6 +191,7 @@ export function useTicketFilters(
         milestone: null,
         kind: null,
         model: null,
+        blockers: null,
         q: null,
         ...extra,
       })
@@ -207,12 +219,17 @@ export function useTicketFilters(
     (next: string[]) => setParams({ model: listParam(next) }),
     [setParams]
   )
+  const onBlockersChange = useCallback(
+    (value: BlockerFilter | null) => setParams({ blockers: blockerParam(value) }),
+    [setParams]
+  )
   const onMilestoneChange = useCallback(
     (value: string | null) => setParams({ milestone: value }),
     [setParams]
   )
   const onViewChange = useCallback(
-    (next: TicketsView) => setParams({ view: next === "board" ? null : next }),
+    (next: TicketsView) =>
+      setParams({ view: next === DEFAULT_VIEW ? null : next }),
     [setParams]
   )
   const onSortChange = useCallback(
@@ -232,6 +249,7 @@ export function useTicketFilters(
     kinds,
     models,
     modelOptions,
+    blockers,
     query,
     filtersActive,
     menuFilterCount,
@@ -243,6 +261,7 @@ export function useTicketFilters(
     onKindsChange,
     onToggleKind,
     onModelsChange,
+    onBlockersChange,
     onMilestoneChange,
     onClearFilters,
   }

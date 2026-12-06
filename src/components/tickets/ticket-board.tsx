@@ -1,8 +1,14 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import {
-  closestCorners,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react"
+import {
   DndContext,
   DragOverlay,
   KeyboardSensor,
@@ -11,6 +17,7 @@ import {
   useSensor,
   useSensors,
   type Announcements,
+  type CollisionDetection,
   type DragEndEvent,
   type DragOverEvent,
   type DragStartEvent,
@@ -26,6 +33,7 @@ import { CirclePlus, EllipsisVertical } from "lucide-react"
 
 import { useBoardWheel } from "@/components/tickets/board-wheel"
 import {
+  EMPTY_LANE_TEXT,
   SortableTicketCard,
   TicketCard,
   ticketOverlayClass,
@@ -47,7 +55,10 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { useLaneGlide } from "@/hooks/use-motion"
 import { EASE_OUT } from "@/lib/motion"
+import { laneFirstCollision } from "@/lib/tickets/board-collision"
+import type { LaneEntry } from "@/lib/tickets/lane-changes"
 import type { TicketStatus } from "@/lib/tickets/status"
 import type { TicketDTO } from "@/lib/tickets/types"
 import { cn } from "@/lib/utils"
@@ -175,10 +186,35 @@ export function TicketBoard({
   const gridRef = useRef<HTMLDivElement>(null)
   useBoardWheel(gridRef)
 
+  // Status changes without a drag glide to their new lane; cards a drop just
+  // moved are listed here so that commit keeps dnd-kit's motion only.
+  const entries = useMemo<LaneEntry[]>(
+    () =>
+      BOARD_STATUSES.flatMap((status) =>
+        lanes[status].map((ticket) => ({ id: ticket.id, status }))
+      ),
+    [lanes]
+  )
+  const droppedRef = useRef(new Set<string>())
+  const { finishGlides } = useLaneGlide(gridRef, entries, droppedRef)
+
   function setColumns(next: Columns | null) {
     columnsRef.current = next ?? baseColumns
     setDragColumns(next)
   }
+
+  // The lane under the pointer wins, so an empty lane is always reachable;
+  // reads the live columns so a card moved mid-drag counts in its new lane.
+  const collisionDetection = useCallback<CollisionDetection>(
+    (args) =>
+      laneFirstCollision(args, (id) => {
+        const value = String(id)
+        return value.startsWith(LANE_PREFIX)
+          ? columnsRef.current[value.slice(LANE_PREFIX.length) as TicketStatus]
+          : null
+      }),
+    []
+  )
 
   function describe(id: UniqueIdentifier) {
     const current = columnsRef.current
@@ -224,6 +260,7 @@ export function TicketBoard({
   }
 
   function handleDragStart(event: DragStartEvent) {
+    finishGlides()
     const id = String(event.active.id)
     const status = findStatus(baseColumns, id)
     originRef.current = status
@@ -275,6 +312,7 @@ export function TicketBoard({
     dropRef.current = { status, index, count: list.length }
 
     if (status !== origin.status || index !== origin.index) {
+      droppedRef.current.add(id)
       onMove(id, status, list)
     }
     if (keyboard) {
@@ -297,7 +335,7 @@ export function TicketBoard({
     <DndContext
       id="ticket-board"
       sensors={sensors}
-      collisionDetection={closestCorners}
+      collisionDetection={collisionDetection}
       accessibility={{
         announcements,
         screenReaderInstructions: {
@@ -335,8 +373,9 @@ export function TicketBoard({
                 ? "No matches"
                 : projectEmpty && status === "todo"
                   ? "No tickets yet. Press N to add one."
-                  : "No tickets"
+                  : EMPTY_LANE_TEXT[status]
             }
+            baseEmpty={baseColumns[status].length === 0}
             dragActive={activeId !== null}
             highlightId={highlightId}
             enteringId={enteringId}
@@ -367,6 +406,15 @@ export function TicketBoard({
   )
 }
 
+function emptyLaneClass(dropHint: boolean) {
+  return cn(
+    "rounded-[12px] border border-dashed px-3 py-6 text-center text-2 text-muted-foreground/80 transition-colors duration-150 ease-out",
+    dropHint
+      ? "border-foreground/25 bg-foreground/[0.03]"
+      : "border-foreground/10"
+  )
+}
+
 const laneButtonClass =
   "rounded-[9px] text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
 
@@ -374,6 +422,7 @@ function Lane({
   status,
   tickets,
   emptyText,
+  baseEmpty,
   dragActive,
   highlightId,
   enteringId,
@@ -385,6 +434,8 @@ function Lane({
   status: TicketStatus
   tickets: TicketDTO[]
   emptyText: string
+  /** True when the lane has no cards outside a drag. */
+  baseEmpty: boolean
   dragActive: boolean
   highlightId: string | null
   enteringId: string | null
@@ -401,6 +452,9 @@ function Lane({
   const targeted =
     active !== null &&
     (isOver || tickets.some((ticket) => ticket.id === String(active.id)))
+  // An empty lane under a dragged card shows a drop hint in place of the
+  // card's placeholder (the placeholder stays mounted for dnd-kit, unseen).
+  const dropHint = baseEmpty && targeted
 
   return (
     <section
@@ -430,7 +484,9 @@ function Lane({
         >
           {label}
         </h2>
-        <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-card px-1.5 text-2 font-medium text-muted-foreground tabular-nums ring-1 ring-black/[0.06] dark:ring-white/10">
+        <span
+          data-lane-count={status}
+          className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-card px-1.5 text-2 font-medium text-muted-foreground tabular-nums ring-1 ring-black/[0.06] dark:ring-white/10">
           {tickets.length}
         </span>
         <div className="ml-auto flex items-center">
@@ -487,19 +543,18 @@ function Lane({
             so a lane fits on screen once the page scrolls to the board. overscroll-y-contain
             stops a lane at its end handing leftover scroll or momentum to the
             page (Firefox and Safari do on trackpads); every other in-lane
-            route is scrolled by hand in board-wheel.ts. */}
+            route is scrolled by hand in board-wheel.ts. Positioned, so it is
+            its cards' offsetParent for the lane glide (useLaneGlide). */}
         <div
           role="list"
           aria-labelledby={headingId}
           data-lane-scroller=""
-          className="no-scrollbar flex max-h-[calc(100cqh-2.5rem)] flex-col gap-2.5 overflow-y-auto overscroll-y-contain p-1 pb-3"
+          data-lane={status}
+          className="no-scrollbar relative flex max-h-[calc(100cqh-2.5rem)] flex-col gap-2.5 overflow-y-auto overscroll-y-contain p-1 pb-3"
         >
           {tickets.length === 0 ? (
-            <div
-              role="listitem"
-              className="rounded-[12px] border border-dashed border-foreground/10 px-3 py-6 text-center text-2 text-muted-foreground/80"
-            >
-              {emptyText}
+            <div role="listitem" className={emptyLaneClass(dropHint)}>
+              {dropHint ? "Drop to move here" : emptyText}
             </div>
           ) : (
             tickets.map((ticket) => (
@@ -507,12 +562,26 @@ function Lane({
                 key={ticket.id}
                 ticket={ticket}
                 highlighted={highlightId === ticket.id}
-                className={enteringId === ticket.id ? "mt-enter" : undefined}
+                className={cn(
+                  enteringId === ticket.id && "mt-enter",
+                  dropHint && "opacity-0"
+                )}
                 dragActive={dragActive}
                 onOpen={onOpenTicket}
               />
             ))
           )}
+          {dropHint && tickets.length > 0 ? (
+            <div
+              aria-hidden="true"
+              className={cn(
+                emptyLaneClass(true),
+                "pointer-events-none absolute inset-x-1 top-1 bottom-3 flex items-center justify-center"
+              )}
+            >
+              Drop to move here
+            </div>
+          ) : null}
         </div>
       </SortableContext>
     </section>

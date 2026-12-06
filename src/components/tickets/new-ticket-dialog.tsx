@@ -72,6 +72,10 @@ type NewTicketDialogProps = {
   initialMilestone: string | null
   /** Milestone tickets in the project, offered as parents. */
   milestoneTickets: TicketDTO[]
+  /** Kind to start with; "New milestone" presets `milestone`. */
+  initialKind?: TicketKind
+  /** Key of the parent milestone to start with (a milestone's "+"). */
+  initialParent?: string | null
   isPhone: boolean
   /** `open` is true for ⌘Return: create and open the detail sheet. */
   onCreated: (ticket: TicketDTO, open: boolean) => void
@@ -88,6 +92,8 @@ export function NewTicketDialog({
   initialStatus,
   initialMilestone,
   milestoneTickets,
+  initialKind = "task",
+  initialParent = null,
   isPhone,
   onCreated,
 }: NewTicketDialogProps) {
@@ -97,12 +103,12 @@ export function NewTicketDialog({
   const createdRef = useRef(false)
   const [title, setTitle] = useState("")
   const [status, setStatus] = useState<TicketStatus>(initialStatus)
-  const [kind, setKind] = useState<TicketKind>("task")
+  const [kind, setKind] = useState<TicketKind>(initialKind)
   const [priority, setPriority] = useState<PriorityFilter>(NO_PRIORITY)
   const [dueDate, setDueDate] = useState<string | null>(null)
   const dueTriggerRef = useRef<HTMLButtonElement>(null)
   const [milestone, setMilestone] = useState(initialMilestone ?? "")
-  const [parent, setParent] = useState<string>(NO_PARENT)
+  const [parent, setParent] = useState<string>(initialParent ?? NO_PARENT)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -111,6 +117,14 @@ export function NewTicketDialog({
   const inFlightRef = useRef(false)
 
   const canCreate = title.trim() !== "" && !saving
+
+  const parentTicket = milestoneTickets.find((ticket) => ticket.key === parent)
+  // A milestone parent names the milestone, so the field shows its label and
+  // the server derives it; the dialog never sends a conflicting pair.
+  const parentLabel =
+    kind !== "milestone" && parentTicket
+      ? (parentTicket.ref ?? parentTicket.milestone ?? "")
+      : null
 
   async function create(openAfter: boolean) {
     if (!canCreate || inFlightRef.current) return
@@ -125,8 +139,10 @@ export function NewTicketDialog({
         status,
         priority: priorityFromValue(priority),
         due_date: dueDate,
-        milestone: milestone.trim() || null,
-        parent: kind !== "milestone" && parent !== NO_PARENT ? parent : null,
+        milestone: parentLabel === null ? milestone.trim() || null : null,
+        // Leave `parent` out on "No parent", so a typed milestone label links
+        // that milestone; an explicit null would contradict the label (422).
+        parent: kind !== "milestone" && parent !== NO_PARENT ? parent : undefined,
       })
       if (!response.ok) {
         setError(
@@ -176,8 +192,6 @@ export function NewTicketDialog({
     element.style.height = "auto"
     element.style.height = `${element.scrollHeight}px`
   }
-
-  const parentTicket = milestoneTickets.find((ticket) => ticket.key === parent)
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -277,13 +291,21 @@ export function NewTicketDialog({
             properties, then where it sits (milestone, parent). The negative
             margin trims the dialog's 12px gap to the chips' own 6px. */}
         <div className="-mt-1.5 flex flex-wrap gap-1.5">
-          <label className={cn(chipClass, "cursor-text")}>
-            <span className="sr-only">Milestone</span>
+          <label
+            className={cn(
+              chipClass,
+              parentLabel === null ? "cursor-text" : "cursor-default"
+            )}
+          >
+            <span className="sr-only">
+              {parentLabel === null ? "Milestone" : "Milestone, set by the parent"}
+            </span>
             <input
-              value={milestone}
+              value={parentLabel ?? milestone}
+              readOnly={parentLabel !== null}
               maxLength={LIMITS.milestone}
               placeholder="Milestone"
-              className="relative h-full w-20 bg-transparent text-5 font-medium outline-none placeholder:text-placeholder md:w-16 md:text-2"
+              className="relative h-full w-20 bg-transparent text-5 font-medium outline-none placeholder:text-placeholder read-only:cursor-default md:w-16 md:text-2"
               onChange={(event) => setMilestone(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key !== "Enter" || event.nativeEvent.isComposing) {

@@ -370,7 +370,7 @@ function EmptyWorkspace({
         className="mt-6 h-8 rounded-full px-3.5"
       >
         <Plus />
-        New Workspace
+        New workspace
       </Button>
     </div>
   )

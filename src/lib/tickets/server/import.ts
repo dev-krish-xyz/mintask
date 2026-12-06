@@ -16,6 +16,12 @@ import {
   validationFailed,
 } from "@/lib/tickets/server/errors"
 import type { ProjectRow, TicketRow } from "@/lib/tickets/server/map"
+import {
+  labelAsMilestone,
+  milestoneLabel,
+  relabelChildren,
+  syncMilestoneLink,
+} from "@/lib/tickets/server/milestone-link"
 import { appendModel } from "@/lib/tickets/server/models"
 import { requireProject } from "@/lib/tickets/server/projects"
 import type { TicketStatus } from "@/lib/tickets/status"
@@ -71,6 +77,18 @@ function planLinks(
     return plan
   })
 
+  // Milestones after this import, id → label, oldest first.
+  const kindOf = (plan: PlannedItem) =>
+    plan.item.kind ?? plan.existing?.kind ?? "task"
+  const milestones = new Map<string, string | null>()
+  for (const row of [...rows].sort((a, b) => a.number - b.number)) {
+    if (row.kind === "milestone") milestones.set(row.id, milestoneLabel(row))
+  }
+  for (const plan of planned) {
+    if (kindOf(plan) === "milestone") milestones.set(plan.id, plan.item.ref)
+    else milestones.delete(plan.id)
+  }
+
   for (const plan of planned) {
     const parent = plan.item.parent
     if (parent === undefined || parent === null) {
@@ -83,6 +101,24 @@ function planLinks(
         )
       }
       plan.parentId = parentId
+    }
+
+    const current = {
+      parentId: plan.existing?.parentId ?? null,
+      milestone: plan.existing?.milestone ?? null,
+    }
+    const link = syncMilestoneLink({
+      kind: kindOf(plan),
+      current,
+      patch: { parentId: plan.parentId, milestone: plan.item.milestone },
+      milestones,
+      field: `tickets[${plan.index}].`,
+    })
+    if (plan.parentId !== undefined || link.parentId !== current.parentId) {
+      plan.parentId = link.parentId
+    }
+    if (plan.item.milestone !== undefined || link.milestone !== current.milestone) {
+      plan.item = { ...plan.item, milestone: link.milestone }
     }
 
     const blockedBy = plan.item.blocked_by
@@ -263,6 +299,7 @@ export async function importTickets(
   const creates: { plan: PlannedItem; values: TicketInsert }[] = []
   const updates: { id: string; changes: Partial<TicketInsert> }[] = []
   const relinks: Relink[] = []
+  const relabels: Relabel[] = []
   const actions: ImportAction[] = []
 
   for (const plan of planned) {
@@ -276,6 +313,15 @@ export async function importTickets(
       }
       if (relink) {
         relinks.push({ id: existing.id, blockerIds: plan.blockerIds!, replace: true })
+      }
+      // A milestone's children carry its label (see relabelChildren).
+      const newLabel = labelAsMilestone({
+        kind: item.kind ?? existing.kind,
+        ref: item.ref,
+        milestone: item.milestone !== undefined ? item.milestone : existing.milestone,
+      })
+      if (newLabel !== labelAsMilestone(existing)) {
+        relabels.push({ id: existing.id, label: newLabel ?? null })
       }
       actions.push(changed ? "updated" : "unchanged")
       continue
@@ -326,7 +372,8 @@ export async function importTickets(
       project,
       creates.map((c) => c.values),
       updates,
-      relinks
+      relinks,
+      relabels
     )
   }
 
@@ -371,6 +418,9 @@ async function reserveNumbers(
  */
 type Relink = { id: string; blockerIds: string[]; replace: boolean }
 
+/** A milestone whose label changed (null: it stopped being one). */
+type Relabel = { id: string; label: string | null }
+
 /**
  * One atomic batch, starting with the project's version bump. New rows go in a single INSERT; Postgres checks the
  * self-referencing parent foreign key at the end of that statement, so
@@ -383,7 +433,8 @@ async function writeBatch(
   project: ProjectRow,
   inserts: TicketInsert[],
   updates: { id: string; changes: Partial<TicketInsert> }[],
-  relinks: Relink[]
+  relinks: Relink[],
+  relabels: Relabel[]
 ) {
   const db = getDb()
   const statements: BatchItem<"pg">[] = []
@@ -411,6 +462,10 @@ async function writeBatch(
           )
         )
     )
+  }
+  // After the ticket updates, so children moved by this import are skipped.
+  for (const { id, label } of relabels) {
+    statements.push(relabelChildren(userId, id, label))
   }
   if (replaced.length > 0) {
     statements.push(

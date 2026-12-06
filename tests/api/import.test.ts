@@ -553,4 +553,38 @@ describe.concurrent("import", () => {
       expect(await blockedBy(key, "B")).toEqual([`${key}-1`])
     })
   })
+
+  it("keeps a ticket's milestone label and milestone parent in sync", async () => {
+    const key = await newProject()
+    const payload = {
+      project: key,
+      tickets: [
+        { ref: "M0", kind: "milestone", title: "Foundation" },
+        { ref: "BR", kind: "brief", title: "brief", parent: "M0" },
+        { ref: "BY-LABEL", title: "by label", milestone: "M0" },
+        { ref: "UNDER-BRIEF", title: "under brief", milestone: "M0", parent: "BR" },
+      ],
+    }
+    const first = await api.importTickets(payload)
+    expect(first.json).toMatchObject({ created: 4 })
+    const { rows } = await state(key)
+    const byRef = new Map(rows.map((row) => [row.ref, row]))
+    const m0 = byRef.get("M0")!.id
+    expect(byRef.get("BR")).toMatchObject({ parentId: m0, milestone: "M0" })
+    expect(byRef.get("BY-LABEL")).toMatchObject({ parentId: m0, milestone: "M0" })
+    expect(byRef.get("UNDER-BRIEF")).toMatchObject({
+      parentId: byRef.get("BR")!.id,
+      milestone: "M0",
+    })
+
+    const again = await api.importTickets(payload)
+    expect(again.json).toMatchObject({ created: 0, updated: 0, unchanged: 4 })
+
+    const conflicting = await api.importTickets({
+      project: key,
+      tickets: [{ ref: "X", title: "x", parent: "M0", milestone: "M1" }],
+    })
+    expectError(conflicting.res, conflicting.json, 422, "validation_failed")
+    expect(conflicting.json.error.message).toMatch(/^tickets\[0\]\.milestone/)
+  })
 })
