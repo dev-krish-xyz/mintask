@@ -470,7 +470,10 @@ export function useProjectTickets(
     [projectKey, updateTickets]
   )
 
-  /** Drops a deleted ticket; its children lose their parent. */
+  /**
+   * Drops a deleted ticket; its children lose their parent and the tickets
+   * it blocked stop waiting on it (the server removes those links too).
+   */
   const removeTicket = useCallback(
     (ticketId: string) => {
       if (!projectKey) return
@@ -479,11 +482,19 @@ export function useProjectTickets(
         const removed = current.find((item) => item.id === ticketId) ?? null
         const next = current
           .filter((item) => item.id !== ticketId)
-          .map((item) =>
-            item.parent_id === ticketId
-              ? { ...item, parent_id: null, parent: null }
-              : item
-          )
+          .map((item) => {
+            let updated = item
+            if (item.parent_id === ticketId) {
+              updated = { ...updated, parent_id: null, parent: null }
+            }
+            if (removed && item.blocked_by.includes(removed.key)) {
+              updated = {
+                ...updated,
+                blocked_by: item.blocked_by.filter((key) => key !== removed.key),
+              }
+            }
+            return updated
+          })
         return adjustParentProgress(next, removed, null)
       })
     },

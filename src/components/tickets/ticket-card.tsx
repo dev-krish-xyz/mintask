@@ -7,6 +7,7 @@ import { GitPullRequest, ListTree, MessageSquare } from "lucide-react"
 
 import { ModelBadge } from "@/components/tickets/model-badge"
 import {
+  BlockedMark,
   DueDateLabel,
   KIND_META,
   KindIcon,
@@ -81,6 +82,7 @@ export function TicketCard({
         <span className="shrink-0 font-mono text-2 text-muted-foreground tabular-nums">
           {ticket.key}
         </span>
+        <BlockedMark ticket={ticket} />
         {showMilestone ? (
           <span className="max-w-[7rem] truncate rounded-full bg-foreground/[0.06] px-1.5 py-0.5 text-1 font-medium text-muted-foreground">
             {ticket.milestone}

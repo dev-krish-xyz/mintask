@@ -13,6 +13,7 @@ import {
 import { useRouter } from "next/navigation"
 
 import { ApiKeysDialog } from "@/components/tickets/api-keys-dialog"
+import { BoardTicketsProvider } from "@/components/tickets/board-tickets-context"
 import { NewProjectDialog } from "@/components/tickets/new-project-dialog"
 import { NewTicketDialog } from "@/components/tickets/new-ticket-dialog"
 import {
@@ -612,9 +613,10 @@ export function TicketsApp({
     </>
   )
 
-  if (isPhone) {
-    return (
-      <>
+  // Every card and row reads its blockers' live statuses from here.
+  return (
+    <BoardTicketsProvider tickets={tickets}>
+      {isPhone ? (
         <TicketsPhone
           {...view}
           projectId={activeProject?.id ?? null}
@@ -622,23 +624,18 @@ export function TicketsApp({
           lane={lane}
           onLaneChange={(next) => setParams({ lane: next })}
         />
-        {sheet}
-      </>
-    )
-  }
-
-  return (
-    <>
-      <TicketsDesktop
-        {...view}
-        projectId={activeProject?.id ?? null}
-        enteringId={enteringId}
-        moveError={moveError}
-        onDismissMoveError={onDismissMoveError}
-        onMove={onMove}
-        onDragActiveChange={ticketsState.setDragActive}
-      />
+      ) : (
+        <TicketsDesktop
+          {...view}
+          projectId={activeProject?.id ?? null}
+          enteringId={enteringId}
+          moveError={moveError}
+          onDismissMoveError={onDismissMoveError}
+          onMove={onMove}
+          onDragActiveChange={ticketsState.setDragActive}
+        />
+      )}
       {sheet}
-    </>
+    </BoardTicketsProvider>
   )
 }

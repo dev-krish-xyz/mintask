@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react"
 
 import { ModelBadge } from "@/components/tickets/model-badge"
 import {
+  BlockedMark,
   DueDateLabel,
   KIND_META,
   KindIcon,
@@ -289,6 +290,7 @@ function TableRow({
           >
             {ticket.title}
           </button>
+          <BlockedMark ticket={ticket} />
         </div>
         {excerpt ? (
           <p className="mt-0.5 truncate text-3 text-muted-foreground">

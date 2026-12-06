@@ -4,6 +4,7 @@ import { CirclePlus, ListTree, MessageSquare } from "lucide-react"
 
 import { ModelBadge } from "@/components/tickets/model-badge"
 import {
+  BlockedMark,
   DueDateLabel,
   KIND_META,
   KindIcon,
@@ -240,6 +241,7 @@ function DesktopRow({ ticket, highlighted, onOpen }: RowProps) {
         <span className="truncate text-4 font-semibold text-foreground min-[1100px]:max-w-[60%] min-[1100px]:shrink-0">
           {ticket.title}
         </span>
+        <BlockedMark ticket={ticket} className="self-center" />
         {excerpt ? (
           <span
             aria-hidden="true"
@@ -323,6 +325,7 @@ function PhoneRow({ ticket, highlighted, onOpen }: RowProps) {
         </span>
         <span className="flex min-w-0 items-center gap-2">
           <KeyLabel ticket={ticket} className="w-[72px] shrink-0" />
+          <BlockedMark ticket={ticket} />
           <DueDateLabel
             dueDate={ticket.due_date}
             status={ticket.status}

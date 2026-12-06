@@ -514,27 +514,69 @@ export function ChildrenSection({
       {total === 0 ? (
         <p className="mt-2 text-3 text-muted-foreground">No children yet.</p>
       ) : (
-        <ul className="mt-2 -mx-1.5">
-          {items.map((child) => (
-            <li key={child.id}>
-              <button
-                type="button"
-                onClick={() => onOpen(child)}
-                className="flex min-h-11 w-full items-center gap-2 rounded-md px-1.5 py-1.5 text-left outline-none md:min-h-0 hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50"
-              >
-                <StatusDot status={child.status} />
-                <span className="sr-only">{STATUS_META[child.status].label}</span>
-                <span className="shrink-0 font-mono text-2 text-muted-foreground tabular-nums">
-                  {child.key}
-                </span>
-                <span className="truncate text-3 text-foreground">
-                  {child.title}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        <LinkedTicketList items={items} onOpen={onOpen} />
       )}
+    </section>
+  )
+}
+
+/** Status, key and title per row; a row opens that ticket in the sheet. */
+function LinkedTicketList({
+  items,
+  onOpen,
+}: {
+  items: TicketDTO[]
+  onOpen: (ticket: TicketDTO) => void
+}) {
+  return (
+    <ul className="mt-2 -mx-1.5">
+      {items.map((item) => (
+        <li key={item.id}>
+          <button
+            type="button"
+            onClick={() => onOpen(item)}
+            className="flex min-h-11 w-full items-center gap-2 rounded-md px-1.5 py-1.5 text-left outline-none md:min-h-0 hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            <StatusDot status={item.status} />
+            <span className="sr-only">{STATUS_META[item.status].label}</span>
+            <span className="shrink-0 font-mono text-2 text-muted-foreground tabular-nums">
+              {item.key}
+            </span>
+            <span className="truncate text-3 text-foreground">{item.title}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/**
+ * Read-only "Blocked by" or "Blocks" list with its count; renders nothing
+ * when empty, so the caller can drop its separator too.
+ */
+export function BlockerSection({
+  id,
+  label,
+  items,
+  onOpen,
+}: {
+  id: string
+  label: string
+  items: TicketDTO[]
+  onOpen: (ticket: TicketDTO) => void
+}) {
+  if (items.length === 0) return null
+  return (
+    <section aria-labelledby={id}>
+      <div className="flex items-center gap-2">
+        <h3 id={id} className={sectionLabelClass}>
+          {label}
+        </h3>
+        <span className="text-2 text-muted-foreground tabular-nums">
+          {items.length}
+        </span>
+      </div>
+      <LinkedTicketList items={items} onOpen={onOpen} />
     </section>
   )
 }

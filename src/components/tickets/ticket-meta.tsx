@@ -1,4 +1,5 @@
 import {
+  Ban,
   Bug,
   CalendarDays,
   CircleDot,
@@ -7,7 +8,14 @@ import {
   type LucideIcon,
 } from "lucide-react"
 
+import { useBoardTicketIndex } from "@/components/tickets/board-tickets-context"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { useToday } from "@/hooks/use-today"
+import { blockerState } from "@/lib/tickets/board-blockers"
 import { daysBetween, dueState, formatDue } from "@/lib/tickets/due"
 import { NO_PRIORITY, type PriorityFilter } from "@/lib/tickets/filters"
 import {
@@ -16,6 +24,7 @@ import {
   type TicketPriority,
   type TicketStatus,
 } from "@/lib/tickets/status"
+import type { TicketDTO } from "@/lib/tickets/types"
 import { cn } from "@/lib/utils"
 
 /*
@@ -304,6 +313,54 @@ export function DueDateLabel({
       {state === "today" ? <span className="sr-only">, due today</span> : null}
       {state === "overdue" ? <span className="sr-only">, overdue</span> : null}
     </span>
+  )
+}
+
+/**
+ * "Blocked" with a ban icon on a ticket that waits on an open blocker and is
+ * not done. Worked out from the live board, so it clears the moment a blocker
+ * reaches review or done. Hover lists the open blockers.
+ */
+export function BlockedMark({
+  ticket,
+  className,
+}: {
+  ticket: Pick<TicketDTO, "status" | "blocked" | "blocked_by">
+  className?: string
+}) {
+  const board = useBoardTicketIndex()
+  if (ticket.status === "done") return null
+  const { blocked, open } = blockerState(ticket, board)
+  if (!blocked) return null
+
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span
+          className={cn(
+            "inline-flex shrink-0 items-center gap-1 text-2 font-medium whitespace-nowrap text-rose-600 dark:text-rose-400",
+            className
+          )}
+        >
+          <Ban aria-hidden="true" className="size-3.5 shrink-0" />
+          <span aria-hidden="true">Blocked</span>
+          <span className="sr-only">
+            Blocked by {open.map((blocker) => blocker.key).join(", ")}
+          </span>
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>
+        <span className="flex min-w-0 flex-col gap-0.5">
+          <span className="font-medium">Blocked by</span>
+          {open.map((blocker) => (
+            <span key={blocker.key} className="truncate">
+              <span className="font-mono tabular-nums">{blocker.key}</span>
+              {blocker.title ? ` ${blocker.title}` : null}
+            </span>
+          ))}
+        </span>
+      </TooltipContent>
+    </Tooltip>
   )
 }
 

@@ -17,6 +17,7 @@ import {
   type TicketActionResult,
 } from "@/actions/tickets"
 import {
+  BlockerSection,
   ChildrenSection,
   CopyBriefButton,
   DescriptionField,
@@ -69,6 +70,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet"
 import { compareBoardOrder } from "@/hooks/use-tickets"
+import { blockerLists } from "@/lib/tickets/board-blockers"
 import {
   TICKET_KINDS,
   type TicketKind,
@@ -573,6 +575,9 @@ function TicketDetailBody({
             .filter((item) => item.parent_id === ticket.id)
             .sort(compareBoardOrder)
         : detail.children
+  const blockerLinks = blockerLists(ticket, boardTickets, detail)
+  const hasBlockerLinks =
+    blockerLinks.blockedBy.length > 0 || blockerLinks.blocks.length > 0
 
   const parentChoices = boardTickets
     .filter((item) => item.kind === "milestone" && item.id !== ticket.id)
@@ -809,6 +814,26 @@ function TicketDetailBody({
         value={ticket.body}
         onCommit={(body) => void commit({ body })}
       />
+
+      {hasBlockerLinks ? (
+        <>
+          <Separator className="my-5" />
+          <div className="flex flex-col gap-5">
+            <BlockerSection
+              id={fieldId("blocked-by")}
+              label="Blocked by"
+              items={blockerLinks.blockedBy}
+              onOpen={(item) => onNavigate(item.key)}
+            />
+            <BlockerSection
+              id={fieldId("blocks")}
+              label="Blocks"
+              items={blockerLinks.blocks}
+              onOpen={(item) => onNavigate(item.key)}
+            />
+          </div>
+        </>
+      ) : null}
 
       {ticket.kind === "milestone" ? (
         <>
