@@ -1,7 +1,7 @@
 ---
 name: mintask-setup
 description: Set up and track work in mintask tickets with the `mt` CLI. Use when the user mentions mintask, tickets, the board, a ticket id like MT-12 or CB:M0-2, asks to set up mintask or ticket tracking for a repo, or asks to find, pick up, create, move, note, link a PR to, plan or import tickets, or when a project's CLAUDE.md, AGENTS.md or GEMINI.md says work is tracked in mintask.
-allowed-tools: Bash(grep:*), Bash(mt projects:*), Bash(mt list:*), Bash(mt show:*), Bash(mt board:*), Bash(mt add:*), Bash(mt move:*), Bash(mt edit:*), Bash(mt link:*), Bash(mt note:*), Bash(mt help:*), Bash(mt --help), Bash(mt --version)
+allowed-tools: Bash(grep:*), Bash(mt projects:*), Bash(mt list:*), Bash(mt ready:*), Bash(mt show:*), Bash(mt board:*), Bash(mt add:*), Bash(mt move:*), Bash(mt edit:*), Bash(mt link:*), Bash(mt note:*), Bash(mt help:*), Bash(mt --help), Bash(mt --version)
 ---
 
 # mintask tickets
@@ -54,6 +54,8 @@ Pass `--project KEY` on `list` and `board` so you never act on another project's
 - **Due date**: `YYYY-MM-DD`, and it must be a real calendar date.
 - **Milestone**: a free text label like `M1`, used for grouping.
 - **Parent**: tickets can nest, usually tasks under a milestone ticket. A milestone ticket shows progress counted from its children.
+- **Blocker**: a ticket in the same project that must be cleared before another ticket can start. A blocker is **cleared** when it is `in_review` or `done`. A ticket with any blocker not cleared is **blocked**.
+- **Ready**: a `todo` ticket, not a milestone, that is not blocked. `mt ready` lists them.
 - **Ref**: an optional stable key like `M1-2`, unique in a project, used by imports and `KEY:REF` ids.
 - **Body**: Markdown. The app renders it.
 - **Notes**: an append-only log on each ticket. This is how you and the user talk about a ticket.
@@ -74,15 +76,17 @@ mt list --project MT --mine-open              # open work: todo, in_progress, in
 mt list --project MT --status todo,backlog --priority high
 mt list --project MT --milestone M1 --kind bug
 mt list --project MT --q "login"              # text search in title, body and ref
-mt show MT-12                                 # fields, body, children and notes
+mt ready --project MT                         # tickets you can start now: todo, not blocked
+mt ready --project MT --milestone M1          # the same, for one milestone
+mt show MT-12                                 # fields, body, blockers, children and notes
 ```
 
 JSON shapes:
 
-- `mt list --json` gives `{ "tickets": [ ticket, ... ] }`.
-- `mt show --json` gives `{ "ticket", "parent", "children", "notes" }`.
+- `mt list --json` and `mt ready --json` give `{ "tickets": [ ticket, ... ] }`.
+- `mt show --json` gives `{ "ticket", "parent", "children", "blockers", "blocks", "notes" }`. `blockers` are the tickets it waits on, and `blocks` the tickets waiting on it.
 - `mt projects --json` gives `{ "projects": [ { "key", "name", ... } ] }`.
-- A ticket has `key`, `project`, `number`, `ref`, `kind`, `title`, `body`, `status`, `priority`, `due_date`, `milestone`, `parent`, `brief_path`, `pr_url`, `created_at`, `updated_at`, `done_at`, `progress`, `child_count` and `note_count`.
+- A ticket has `key`, `project`, `number`, `ref`, `kind`, `title`, `body`, `status`, `priority`, `due_date`, `milestone`, `parent`, `blocked_by` (blocker ids), `blocked` (true or false), `brief_path`, `pr_url`, `created_at`, `updated_at`, `done_at`, `progress`, `child_count` and `note_count`.
 
 ### Write
 
@@ -93,12 +97,16 @@ mt move MT-12 in_progress
 mt note MT-12 "Started. Plan: fix the redirect in proxy, then add a test." --model claude-opus-5-5
 mt edit MT-12 --priority medium --due 2026-12-24
 mt edit MT-12 --body "$(cat notes/MT-12.md)"  # replaces the whole body
+mt edit MT-12 --blocked-by MT-10,MT:M2-1      # replaces the whole blocker list
+mt edit MT-12 --blocked-by ""                 # clears it
 mt edit MT-12 --pr ""                         # an empty value clears an optional field
 mt link MT-12 --pr https://github.com/org/repo/pull/42
 ```
 
 - New tickets start as `task` in `backlog` unless you pass `--kind` or `--status`.
 - `--parent` takes `MT-3`, `MT:M1` or a bare ref like `M1`.
+- `--blocked-by` on `mt add` and `mt edit` takes a comma-separated list of the same forms, in the same project.
+  A ticket blocking itself, a blocker from another project, and a loop (A waits on B, B waits on A) are refused, and the message names the loop.
 - `mt edit` needs at least one flag and cannot change status. Use `mt move` for status.
 - Quote every text value. Write a value that starts with a dash as `--body=-text`.
 - Always name your own model id on writes, so the board shows which model made each change.
@@ -115,7 +123,7 @@ For a plan with more than a few tickets, write a JSON file and import it:
   "tickets": [
     { "ref": "M3", "kind": "milestone", "title": "Offline mode", "milestone": "M3", "body": "Goal: ..." },
     { "ref": "M3-1", "kind": "task", "title": "Cache tickets locally", "milestone": "M3", "parent": "M3", "priority": "high", "sort_order": 1 },
-    { "ref": "M3-2", "kind": "task", "title": "Sync queue", "milestone": "M3", "parent": "M3", "sort_order": 2 }
+    { "ref": "M3-2", "kind": "task", "title": "Sync queue", "milestone": "M3", "parent": "M3", "sort_order": 2, "blocked_by": ["M3-1"] }
   ]
 }
 ```
@@ -125,8 +133,9 @@ mt import plan.json --dry-run   # always first; show the user the result
 mt import plan.json             # only after the user agrees
 ```
 
-- Each item needs `ref` and `title`. Optional: `kind`, `status`, `priority`, `due_date`, `milestone`, `parent` (a ref), `brief_path`, `pr_url`, `body`, `sort_order`.
+- Each item needs `ref` and `title`. Optional: `kind`, `status`, `priority`, `due_date`, `milestone`, `parent` (a ref), `blocked_by` (a list of refs), `brief_path`, `pr_url`, `body`, `sort_order`.
 - Tickets are matched by `ref`. A new ref creates a ticket. An existing ref is updated, but its status never changes.
+- `blocked_by` refs can point to tickets in the same file or already in the project. Leaving it out keeps a ticket's blockers, and `[]` clears them. Loops are refused before anything is written.
 - The import is all or nothing, and re-running it is safe.
 - Up to 1,000 items per file.
 
@@ -152,7 +161,8 @@ Update it at the moment each thing happens, not in a batch at the end.
 1. **Find the ticket.** Use the ticket the user named.
    If the user asked for work without naming a ticket, search for it with `mt list --project MT --q "<words>"`.
    If there is no matching ticket, create one with `mt add ... --status todo` and tell the user its id.
-   If the user asked you to pick work, use `mt list --project MT --mine-open --json`, preferring `todo` over `backlog`, then higher priority, then earlier due dates.
+   If the user asked you to pick work, use `mt ready --project MT --json`, then prefer higher priority, then earlier due dates.
+   Never start a blocked ticket; finish or ask about its blockers first.
    Skip tickets already `in_progress` unless the user pointed you at one, because someone else is probably on them.
 2. **Read it.** `mt show MT-12`. Read the body, the parent, the children and every note before you start.
    If the ticket has a `brief` path, read that file in the repo too.
@@ -178,6 +188,7 @@ Update it at the moment each thing happens, not in a batch at the end.
 - **Notes are for real events.** Do not add a note for every command or file you touch.
   Three to six notes on a normal ticket is plenty.
 - **Don't fix outside work silently.** File it as its own ticket, so the board shows it.
+- **Orchestrated work.** When an orchestrator runs subagents (agentfw), the orchestrator owns every board update. Subagents report back and do not move or note tickets.
 - **One ticket at a time.** Have at most one ticket `in_progress` at once, unless the user asked for parallel work.
 - **Name your model.** Every write in the table above carries your model id, through `MINTASK_MODEL` or `--model`.
 - **Check that updates land.** If an `mt` command fails, fix the cause (section 7) and retry once, then tell the user the board is out of date.

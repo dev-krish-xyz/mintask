@@ -2,6 +2,7 @@
 
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -9,6 +10,7 @@ import {
 } from "react"
 import Link from "next/link"
 import {
+  ChevronLeft,
   Ellipsis,
   House,
   KeyRound,
@@ -23,21 +25,25 @@ import {
 import { useTheme } from "next-themes"
 
 import { LiveUpdatesMenu } from "@/components/tickets/live-updates-menu"
-import { TicketCard } from "@/components/tickets/ticket-card"
+import { EMPTY_LANE_TEXT, TicketCard } from "@/components/tickets/ticket-card"
 import {
   FilterMenuItems,
   filterSummary,
 } from "@/components/tickets/ticket-filters"
 import { TicketListView } from "@/components/tickets/ticket-list-view"
+import {
+  MilestonesSkeleton,
+  TicketMilestonesView,
+} from "@/components/tickets/ticket-milestones-view"
 import { STATUS_META, StatusDot } from "@/components/tickets/ticket-meta"
 import {
   CreatedHiddenBanner,
   ListSkeleton,
   LoadError,
   NoMatches,
-  NoProjects,
   NoTickets,
   PhoneSkeleton,
+  ProjectNotFound,
 } from "@/components/tickets/ticket-states"
 import {
   TableSkeleton,
@@ -59,7 +65,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
-import { useSlidingIndicator, useSwapIn } from "@/hooks/use-motion"
+import {
+  usePhoneLaneMotion,
+  useSlidingIndicator,
+  useSwapIn,
+} from "@/hooks/use-motion"
+import type { LaneEntry } from "@/lib/tickets/lane-changes"
+import { PROJECTS_PATH } from "@/lib/tickets/project-routes"
 import type { TicketStatus } from "@/lib/tickets/status"
 import { cn } from "@/lib/utils"
 
@@ -132,6 +144,16 @@ export function TicketsPhone(props: TicketsPhoneProps) {
         ? "from-right"
         : "from-left",
   })
+  // Status changes (sheet, live updates) move cards in and out of the one
+  // visible lane: exit, enter, count tick and Done glow (spec 7.2).
+  const entries = useMemo<LaneEntry[]>(
+    () =>
+      visibleStatuses.flatMap((status) =>
+        lanes[status].map((ticket) => ({ id: ticket.id, status }))
+      ),
+    [lanes, visibleStatuses]
+  )
+  usePhoneLaneMotion(panelRef, lane, entries)
 
   const mounted = useSyncExternalStore(
     noopSubscribe,
@@ -149,6 +171,19 @@ export function TicketsPhone(props: TicketsPhoneProps) {
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
       <header className="flex shrink-0 items-center gap-1 px-4 pt-3 pb-2">
+        <Button
+          asChild
+          variant="ghost"
+          size="icon"
+          className={cn(
+            "-ml-2 size-9 shrink-0 rounded-full text-muted-foreground hover:text-foreground",
+            HIT_AREA
+          )}
+        >
+          <Link href={PROJECTS_PATH} aria-label="All projects">
+            <ChevronLeft />
+          </Link>
+        </Button>
         {title === null ? (
           <div className="min-w-0 flex-1">
             <div
@@ -156,7 +191,7 @@ export function TicketsPhone(props: TicketsPhoneProps) {
               className="h-5 w-32 animate-pulse rounded-md bg-foreground/[0.06] motion-reduce:animate-none"
             />
           </div>
-        ) : renderProjectTitle && phase !== "no-projects" ? (
+        ) : renderProjectTitle ? (
           <div className="min-w-0 flex-1">{renderProjectTitle(title)}</div>
         ) : (
           <h1 className="min-w-0 flex-1 truncate text-6 font-bold text-foreground">
@@ -237,7 +272,7 @@ export function TicketsPhone(props: TicketsPhoneProps) {
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          {phase !== "no-projects" ? (
+          {phase !== "not-found" ? (
             <Button
               type="button"
               aria-label="New ticket"
@@ -250,12 +285,12 @@ export function TicketsPhone(props: TicketsPhoneProps) {
         </div>
       </header>
 
-      {phase !== "no-projects" ? (
+      {phase !== "not-found" ? (
         <div className="shrink-0 px-4 pb-3">
           <ViewTabs
             view={view}
             onViewChange={onViewChange}
-            className="grid w-full grid-cols-3"
+            className="grid w-full grid-cols-4"
             tabClassName="h-8 before:absolute before:inset-x-0 before:top-1/2 before:h-11 before:-translate-y-1/2"
           />
         </div>
@@ -348,9 +383,9 @@ export function TicketsPhone(props: TicketsPhoneProps) {
         <div className={cn("flex min-h-0 flex-1 flex-col px-4", SAFE_BOTTOM)}>
           <LoadError onRetry={onRetry} />
         </div>
-      ) : phase === "no-projects" ? (
+      ) : phase === "not-found" ? (
         <div className={cn("flex min-h-0 flex-1 flex-col px-4", SAFE_BOTTOM)}>
-          <NoProjects onNewProject={onNewProject} />
+          <ProjectNotFound projectKey={title ?? ""} />
         </div>
       ) : (
         <div
@@ -377,10 +412,12 @@ export function TicketsPhone(props: TicketsPhoneProps) {
                   role="tabpanel"
                   id="ticket-lane-panel"
                   aria-labelledby={`ticket-lane-tab-${lane}`}
+                  // Positioned, so it is its cards' offsetParent for the lane motion.
+                  data-lane-scroller=""
                   className={cn(
                     // pt-2 keeps the first card's ring and shadow inside the
                     // scroller instead of clipped at its top edge.
-                    "no-scrollbar flex min-h-0 flex-1 scroll-pt-2 flex-col gap-2.5 overflow-y-auto overscroll-contain px-4 pt-2",
+                    "no-scrollbar relative flex min-h-0 flex-1 scroll-pt-2 flex-col gap-2.5 overflow-y-auto overscroll-contain px-4 pt-2",
                     SAFE_BOTTOM
                   )}
                 >
@@ -395,7 +432,7 @@ export function TicketsPhone(props: TicketsPhoneProps) {
                       />
                     ) : (
                       <p className="rounded-[12px] border border-dashed border-foreground/10 px-3 py-6 text-center text-2 text-muted-foreground/80">
-                        No tickets
+                        {EMPTY_LANE_TEXT[lane]}
                       </p>
                     )
                   ) : (
@@ -405,7 +442,11 @@ export function TicketsPhone(props: TicketsPhoneProps) {
                       className="flex flex-col gap-2.5"
                     >
                       {tickets.map((ticket) => (
-                        <div role="listitem" key={ticket.id}>
+                        <div
+                          role="listitem"
+                          key={ticket.id}
+                          data-flip-key={ticket.id}
+                        >
                           <TicketCard
                             ticket={ticket}
                             role="button"
@@ -435,7 +476,25 @@ export function TicketsPhone(props: TicketsPhoneProps) {
             // List and Table scroll inside their own surface; the margin keeps
             // the surface's bottom edge clear of the home indicator.
             <div className={cn("flex min-h-0 flex-1 flex-col px-4", SAFE_BOTTOM)}>
-              {view === "list" ? (
+              {view === "milestones" ? (
+                phase === "loading" ? (
+                  <MilestonesSkeleton />
+                ) : (
+                  <TicketMilestonesView
+                    isPhone
+                    tickets={props.tickets}
+                    matchesFilters={props.matchesFilters}
+                    filtersActive={filtersActive}
+                    projectEmpty={projectEmpty}
+                    highlightId={highlightId}
+                    onOpenTicket={onOpenTicket}
+                    onNewTicket={onNewTicket}
+                    onNewTicketInMilestone={props.onNewTicketInMilestone}
+                    onNewMilestone={props.onNewMilestone}
+                    onClearFilters={onClearFilters}
+                  />
+                )
+              ) : view === "list" ? (
                 phase === "loading" ? (
                   <ListSkeleton />
                 ) : (
@@ -592,7 +651,10 @@ function LaneTabs({
           >
             <StatusDot status={item} />
             {STATUS_META[item].label}
-            <span className="text-2 text-muted-foreground tabular-nums">
+            <span
+              data-lane-count={item}
+              className="inline-block text-2 text-muted-foreground tabular-nums"
+            >
               {lanes[item].length}
             </span>
           </button>

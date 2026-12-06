@@ -1,7 +1,8 @@
 "use client"
 
 import { useEffect, useState, type ReactNode } from "react"
-import { Plus, RotateCw, X } from "lucide-react"
+import Link from "next/link"
+import { LayoutGrid, Plus, RotateCw, X } from "lucide-react"
 
 import { BOARD_STATUSES } from "@/components/tickets/ticket-meta"
 import { Button } from "@/components/ui/button"
@@ -102,15 +103,22 @@ export function PhoneSkeleton() {
   )
 }
 
-function StateBlock({
+/**
+ * Centered empty or error state on a surface card: a title, one line of
+ * body, and an optional action (children) below. Shared with the Projects
+ * page and the Milestones view.
+ */
+export function StateBlock({
   title,
   body,
   alert = false,
   children,
 }: {
-  title: string
-  body: string
+  title: ReactNode
+  body: ReactNode
+  /** Announce as an alert (load errors). */
   alert?: boolean
+  /** The action, such as a button; it sets its own top margin. */
   children?: ReactNode
 }) {
   return (
@@ -132,13 +140,17 @@ function StateBlock({
   )
 }
 
-export function LoadError({ onRetry }: { onRetry: () => void }) {
+export function LoadError({
+  title = "Couldn't load tickets",
+  body = "Check your connection and try again.",
+  onRetry,
+}: {
+  title?: ReactNode
+  body?: ReactNode
+  onRetry: () => void
+}) {
   return (
-    <StateBlock
-      alert
-      title="Couldn't load tickets"
-      body="Check your connection and try again."
-    >
+    <StateBlock alert title={title} body={body}>
       <Button
         type="button"
         variant="outline"
@@ -165,6 +177,27 @@ export function NoProjects({ onNewProject }: { onNewProject?: () => void }) {
       >
         <Plus />
         New project
+      </Button>
+    </StateBlock>
+  )
+}
+
+/** No project has the key in the path (projects UI spec section 3.1). */
+export function ProjectNotFound({ projectKey }: { projectKey: string }) {
+  return (
+    <StateBlock
+      title="Project not found"
+      body={`There is no project with the key ${projectKey}. It may have been deleted.`}
+    >
+      <Button
+        asChild
+        variant="outline"
+        className="mt-6 h-8 rounded-[10px] px-3.5"
+      >
+        <Link href="/projects">
+          <LayoutGrid />
+          All projects
+        </Link>
       </Button>
     </StateBlock>
   )

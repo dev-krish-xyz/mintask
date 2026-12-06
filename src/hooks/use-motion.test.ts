@@ -3,14 +3,111 @@ import { describe, expect, it } from "vitest"
 import {
   addedIds,
   flipDeltas,
+  glideLanding,
   isBlankKey,
+  overlaps,
   relativePoint,
   sameBox,
   sameIds,
   sameMembers,
   swapDuration,
   swapKeyframes,
+  tickedLanes,
+  visibleLaneMotion,
 } from "./use-motion"
+import { detectLaneChanges } from "@/lib/tickets/lane-changes"
+
+describe("visibleLaneMotion (phone board, one lane visible)", () => {
+  const before = [
+    { id: "a", status: "todo" as const },
+    { id: "b", status: "todo" as const },
+    { id: "c", status: "in_progress" as const },
+    { id: "d", status: "in_review" as const },
+  ]
+
+  it("exits cards leaving the visible lane and enters cards arriving in it", () => {
+    const after = [
+      { id: "a", status: "in_progress" as const },
+      { id: "b", status: "todo" as const },
+      { id: "c", status: "todo" as const },
+      { id: "d", status: "done" as const },
+    ]
+    const motion = visibleLaneMotion(detectLaneChanges(before, after), "todo")
+    expect(motion).toEqual({ exits: ["a"], enters: ["c"], glows: [] })
+  })
+
+  it("glows only cards arriving in a visible Done lane", () => {
+    const after = [
+      { id: "a", status: "done" as const },
+      { id: "b", status: "todo" as const },
+      { id: "c", status: "in_progress" as const },
+      { id: "d", status: "done" as const },
+    ]
+    expect(visibleLaneMotion(detectLaneChanges(before, after), "done")).toEqual({
+      exits: [],
+      enters: ["a", "d"],
+      glows: ["a", "d"],
+    })
+    expect(visibleLaneMotion(detectLaneChanges(before, after), "todo")).toEqual({
+      exits: ["a"],
+      enters: [],
+      glows: [],
+    })
+  })
+
+  it("does nothing for moves between two hidden lanes", () => {
+    const after = [...before.slice(0, 3), { id: "d", status: "done" as const }]
+    expect(visibleLaneMotion(detectLaneChanges(before, after), "todo")).toEqual({
+      exits: [],
+      enters: [],
+      glows: [],
+    })
+  })
+})
+
+describe("tickedLanes", () => {
+  it("lists lanes a move touched whose count changed", () => {
+    const before = [
+      { id: "a", status: "todo" as const },
+      { id: "b", status: "in_progress" as const },
+      { id: "c", status: "in_review" as const },
+    ]
+    // a: todo -> in_progress, b: in_progress -> in_review, c: in_review -> todo.
+    // Every lane keeps its count, so nothing ticks.
+    const swapped = [
+      { id: "a", status: "in_progress" as const },
+      { id: "b", status: "in_review" as const },
+      { id: "c", status: "todo" as const },
+    ]
+    expect(tickedLanes(before, swapped, detectLaneChanges(before, swapped))).toEqual([])
+
+    const oneMove = [before[0], before[1], { id: "c", status: "done" as const }]
+    expect(tickedLanes(before, oneMove, detectLaneChanges(before, oneMove))).toEqual(["in_review", "done"])
+  })
+})
+
+describe("glideLanding", () => {
+  const visible = { start: 100, end: 500 }
+
+  it("lands on the real spot when the card is fully visible", () => {
+    expect(glideLanding(200, 80, visible)).toEqual({ top: 200, fade: false })
+  })
+
+  it("stops at the bottom edge and fades when the card lands below the visible lane", () => {
+    expect(glideLanding(900, 80, visible)).toEqual({ top: 420, fade: true })
+  })
+
+  it("stops at the top edge and fades when the card lands above the visible lane", () => {
+    expect(glideLanding(20, 80, visible)).toEqual({ top: 100, fade: true })
+  })
+})
+
+describe("overlaps", () => {
+  it("needs shared length, not a touching edge", () => {
+    expect(overlaps({ start: 0, end: 10 }, { start: 5, end: 20 })).toBe(true)
+    expect(overlaps({ start: 0, end: 10 }, { start: 10, end: 20 })).toBe(false)
+  })
+})
 
 describe("swapKeyframes", () => {
   it("fades without travel", () => {

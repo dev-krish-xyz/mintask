@@ -109,7 +109,9 @@ Every error has this shape:
   "models": ["gpt-5.1", "claude-opus-5-5"],
   "progress": null,
   "child_count": 0,
-  "note_count": 1
+  "note_count": 1,
+  "blocked_by": ["CB-9", "CB-11"],
+  "blocked": true
 }
 ```
 
@@ -120,12 +122,84 @@ Every error has this shape:
 `done_at` is set when the status becomes `done` and cleared when it leaves `done`.
 `model` is the AI model of the ticket's latest change that named one, or `null` (see [AI model header](#ai-model-header)).
 `models` is every AI model that ever changed the ticket or wrote a note on it, first seen first, without duplicates; it is `[]` when none has.
+`blocked_by` lists the keys of the tickets this one waits on, by number; it is `[]` when there are none.
+`blocked` is `true` while at least one of those blockers is not yet cleared.
+
+### Milestone label and parent
+
+A ticket belongs to a milestone when that milestone is its parent, and its `milestone` label always names the same milestone.
+A milestone's name is its `ref`, or its own `milestone` value when it has no ref.
+No two milestones in a project share a name.
+Creating, updating or importing a milestone whose name another milestone in the project already has is a `422 validation_failed` that names the clash.
+That covers a new milestone, a rename, and a ticket turned into a milestone.
+Every write (create, update and import) keeps the label and the parent in sync for tickets that are not milestones themselves:
+
+- Setting `parent` to a milestone sets `milestone` to that milestone, also when the same write sends `milestone` as `null` or empty; a different, non-empty `milestone` in the same write is a `422 validation_failed`.
+- Setting `milestone` to a milestone's name, without a `parent`, makes that milestone the parent, unless the current parent is not a milestone (such as a brief).
+- Setting `milestone` to a name no milestone has, or to `null`, takes the ticket out of its milestone parent.
+- Clearing `parent` clears a `milestone` that named the old milestone parent.
+- Clearing a parent that is not a milestone (such as a brief) makes the milestone the label names the new parent: the stored label when the write leaves out `milestone`, or the sent `milestone` when it names a milestone.
+- Sending `parent: null` with a `milestone` naming a milestone is a `422 validation_failed` when the ticket has no parent or its parent is a milestone, including on create.
+- Sending `parent: null` with a `milestone` no milestone has is always fine.
+- Setting `parent` to a ticket that is not a milestone leaves `milestone` as it is.
+
+Changes to a milestone itself carry over, in the same write, to every ticket in the project (other than milestones) that is its child or carries its name as label, such as a ticket under one of its briefs:
+
+- Renaming it (a new `ref`, or a new `milestone` value when it has no ref) gives those tickets the new name.
+- Changing its `kind` away from `milestone`, by update or import, clears their labels; its children keep it as their parent.
+- Deleting it clears their labels, and its children lose their `parent`.
+- A ticket whose label names another milestone is left alone.
+
+### Blockers
+
+A ticket can wait on other tickets in the same project, of any kind and any milestone.
+A blocker is **cleared** once its status is `in_review` or `done`; a ticket is blocked while any blocker is not cleared.
+A ticket is **ready** when its status is `todo`, it is not a milestone, and it is not blocked.
+Only direct blockers count: a blocker's own blockers do not matter.
+Deleting either ticket removes the link.
+
+Every write refuses, with `422`, a ticket that blocks itself, a blocker in another project, and a list that would form a loop.
+A loop message names the loop, for example `blocked_by: would create a loop: CB-2 → CB-1 → CB-2`.
 
 ## Projects
 
 ### `GET /api/v1/projects`
 
-Returns `{ "projects": [ { "id", "key", "name", "created_at" } ] }`, sorted by key.
+Returns `{ "projects": [ … ] }`, most recent activity first (ties by key).
+Each project has its `id`, `key`, `name` and `created_at`, plus a summary of its tickets:
+
+| Field | Meaning |
+|---|---|
+| `counts` | Tickets per status: `{ "backlog", "todo", "in_progress", "in_review", "done" }`. Milestones count as tickets. |
+| `total` | All tickets in the project. |
+| `done` | Tickets with status `done`. |
+| `current_milestone` | The earliest milestone that is not done, or `null` when every milestone is done or there are none. Milestones are ordered by the number in their ref, so `M2` comes before `M10`. Shape: `{ "key", "ref", "title", "progress": { "done", "total" } }`, where `progress` counts the milestone's direct children. |
+| `last_activity_at` | When a ticket in the project last changed; the project's `created_at` when it has no tickets. |
+| `models` | Every AI model seen on the project's tickets, without duplicates, sorted. |
+
+```json
+{
+  "projects": [
+    {
+      "id": "6f1c…",
+      "key": "CB",
+      "name": "Checkout",
+      "created_at": "2026-11-02T09:15:00.000Z",
+      "counts": { "backlog": 1, "todo": 6, "in_progress": 2, "in_review": 1, "done": 31 },
+      "total": 41,
+      "done": 31,
+      "current_milestone": {
+        "key": "CB-40",
+        "ref": "M4",
+        "title": "Saved carts",
+        "progress": { "done": 3, "total": 9 }
+      },
+      "last_activity_at": "2026-12-06T14:25:00.000Z",
+      "models": ["claude-opus-5-5", "claude-sonnet-5"]
+    }
+  ]
+}
+```
 
 ### `POST /api/v1/projects`
 
@@ -176,31 +250,38 @@ Query parameters, all optional:
 | `priority` | `high` or `high,medium` | Any of these priorities. |
 | `milestone` | `M0` | Exact milestone. |
 | `q` | `rls` | Case-insensitive text match on title, body and ref. |
+| `ready` | `true` | Only [ready](#blockers) tickets. Combines with `project` and `milestone`; `false` means no filter. |
 
 Returns `{ "tickets": [ ... ] }`.
 Order: milestone in natural order (`M2` before `M10`, no milestone last), then `sort_order`, then number.
 
 ### `GET /api/v1/tickets/:id`
 
-Returns `{ "ticket", "parent", "children", "notes" }`.
+Returns `{ "ticket", "parent", "children", "blockers", "blocks", "notes" }`.
 `parent` is a ticket or `null`, `children` is a list of tickets in list order, and `notes` is a list of `{ "id", "author", "model", "text", "created_at" }` oldest first.
+`blockers` is the tickets this one waits on, and `blocks` is the tickets that wait on this one; both are full ticket objects in list order, and `[]` when there are none.
 A note's `model` is the AI model that wrote it, or `null`.
 
 ### `POST /api/v1/tickets`
 
 Body: `project` and `title` are required.
-Optional: `kind`, `status`, `priority`, `due_date`, `ref`, `milestone`, `parent`, `brief_path`, `pr_url`, `body`.
+Optional: `kind`, `status`, `priority`, `due_date`, `ref`, `milestone`, `parent`, `blocked_by`, `brief_path`, `pr_url`, `body`.
 `parent` is a ticket address in the same project (`CB-3`, `CB:M0`) or a bare ref (`M0`).
+`blocked_by` is a list of blockers in the same forms as `parent`, for example `["CB-3", "CB:M0-1", "M0-2"]`.
+Entries naming the same ticket count once, and a list can hold at most 50 entries.
+An entry that is not found, or is in another project, is refused with `422` (see [Blockers](#blockers)).
 `pr_url` must be an `http` or `https` URL.
 The new ticket goes to the end of its status column.
 Returns `201` with `{ "ticket": { ... } }`.
 
 ### `PATCH /api/v1/tickets/:id`
 
-Body: any of `title`, `kind`, `status`, `priority`, `due_date`, `ref`, `milestone`, `parent`, `brief_path`, `pr_url`, `body`, `sort_order`.
+Body: any of `title`, `kind`, `status`, `priority`, `due_date`, `ref`, `milestone`, `parent`, `blocked_by`, `brief_path`, `pr_url`, `body`, `sort_order`.
 At least one field is required.
 `"priority": null` and `"due_date": null` clear them.
 A ticket cannot be its own parent, and a parent must be in the same project.
+`blocked_by` takes the same forms and limits as on create and replaces the whole list; `[]` clears it, and leaving it out keeps it.
+A ticket cannot block itself, and a list that would form a loop is refused with `422` naming the loop.
 Returns `{ "ticket": { ... } }`.
 
 ### `DELETE /api/v1/tickets/:id`
@@ -230,13 +311,14 @@ Body:
   "project": "CB",
   "tickets": [
     { "ref": "M0", "kind": "milestone", "title": "Foundation and contracts", "milestone": "M0", "body": "Goal: ..." },
-    { "ref": "M0-1", "kind": "brief", "title": "workspace, tsconfig, oxlint, CI", "milestone": "M0", "parent": "M0", "sort_order": 1 }
+    { "ref": "M0-1", "kind": "brief", "title": "workspace, tsconfig, oxlint, CI", "milestone": "M0", "parent": "M0", "sort_order": 1 },
+    { "ref": "M0-2", "kind": "brief", "title": "db roles and RLS", "milestone": "M0", "parent": "M0", "blocked_by": ["M0-1"], "sort_order": 2 }
   ]
 }
 ```
 
 Each item needs `ref` and `title`.
-Optional: `kind`, `status`, `priority`, `due_date`, `milestone`, `parent` (the parent's ref), `brief_path`, `pr_url`, `body`, `sort_order`.
+Optional: `kind`, `status`, `priority`, `due_date`, `milestone`, `parent` (the parent's ref), `blocked_by` (a list of blocker refs), `brief_path`, `pr_url`, `body`, `sort_order`.
 Up to 1,000 items and 4 MB per request; refs must be unique within the payload.
 Split a bigger plan into several imports; each one is safe to re-run.
 
@@ -247,6 +329,10 @@ Rules:
 - An existing ref updates its other fields if they differ, and never changes its status.
 - A field left out of an item is not changed on an existing ticket.
 - A parent ref must exist in the payload or already in the project.
+- Each `blocked_by` entry is a ref, never a key, and must exist in the payload or already in the project; an unknown ref or a ticket blocking itself is refused with `422`.
+- `blocked_by` replaces the ticket's whole list, up to 50 entries; `[]` clears it, and leaving it out keeps the current list.
+- Loops are checked over the project's links as they would be after the import, before anything is written; a loop is refused with `422` naming it by ref (or by key for a ticket without a ref), for example `tickets[0].blocked_by: would create a loop: M0-2 → M0-1 → M0-2`.
+- A different `blocked_by` list counts as `updated`; the same list in any order counts as `unchanged`.
 - The whole import is written in one transaction: all of it lands or none of it does.
 - Running the same import twice reports every ticket as unchanged the second time.
 

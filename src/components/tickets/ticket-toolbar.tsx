@@ -170,7 +170,7 @@ export function toolbarState({
 }: Pick<TicketsViewProps, "phase" | "projectEmpty" | "filtersActive">) {
   const ready = phase === "ready"
   return {
-    showToolbar: phase !== "no-projects",
+    showToolbar: phase !== "not-found",
     ready,
     showSearch: ready && !projectEmpty,
     showClear: ready && filtersActive,

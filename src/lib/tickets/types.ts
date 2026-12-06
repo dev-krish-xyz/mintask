@@ -18,6 +18,28 @@ export type ProjectDTO = {
 }
 
 /**
+ * A project with its progress at a glance, as `GET /projects` lists it.
+ * Counts cover every ticket in the project, milestones included.
+ */
+export type ProjectSummaryDTO = ProjectDTO & {
+  counts: Record<TicketStatus, number>
+  total: number
+  done: number
+  /** The earliest milestone by ref order that is not done, or null. */
+  current_milestone: {
+    key: string
+    ref: string | null
+    title: string
+    /** Its direct children: done out of all. */
+    progress: { done: number; total: number }
+  } | null
+  /** Latest ticket update, or the project's creation time without tickets. */
+  last_activity_at: string
+  /** Distinct AI models seen on the project's tickets, sorted. */
+  models: string[]
+}
+
+/**
  * The board's load of one project (app only, not the v1 API): its tickets and
  * the project's live-updates version (decimal string) they are at least as
  * new as.
@@ -54,6 +76,10 @@ export type TicketDTO = {
   parent_id: string | null
   /** Display id of the parent, for example `CB-3`, or null. */
   parent: string | null
+  /** Display ids of the tickets this one waits on, by number; [] when none. */
+  blocked_by: string[]
+  /** True while at least one blocker is not in review or done. */
+  blocked: boolean
   brief_path: string | null
   pr_url: string | null
   /** AI model of the latest change that named one, for example `claude-opus-5-5`. */
@@ -85,6 +111,10 @@ export type TicketDetailDTO = {
   ticket: TicketDTO
   parent: TicketDTO | null
   children: TicketDTO[]
+  /** Tickets this one waits on, in list order. */
+  blockers: TicketDTO[]
+  /** Tickets that wait on this one, in list order. */
+  blocks: TicketDTO[]
   notes: TicketNoteDTO[]
 }
 

@@ -7,6 +7,7 @@ import { GitPullRequest, ListTree, MessageSquare } from "lucide-react"
 
 import { ModelBadge } from "@/components/tickets/model-badge"
 import {
+  BlockedMark,
   DueDateLabel,
   KIND_META,
   KindIcon,
@@ -14,11 +15,22 @@ import {
   ProgressRing,
 } from "@/components/tickets/ticket-meta"
 import { ticketExcerpt } from "@/lib/tickets/excerpt"
+import type { TicketStatus } from "@/lib/tickets/status"
 import type { TicketDTO } from "@/lib/tickets/types"
 import { cn } from "@/lib/utils"
 
+/** The line an empty lane or status group shows when no filters are on (projects UI spec section 8). */
+export const EMPTY_LANE_TEXT: Record<TicketStatus, string> = {
+  backlog: "Parked ideas live here",
+  todo: "Nothing queued",
+  in_progress: "Nothing being worked on",
+  in_review: "Nothing waiting for you",
+  done: "Finished work lands here",
+}
+
+// @container: the identity row drops the model name below 280px card width.
 export const ticketCardClass =
-  "group/card relative rounded-[12px] bg-card p-3.5 text-left ring-1 ring-black/[0.06] shadow-[0_1px_2px_oklch(0_0_0/0.04),0_4px_14px_oklch(0_0_0/0.035)] outline-none transition-[box-shadow,opacity] duration-150 ease-out hover:ring-black/[0.1] hover:shadow-[0_1px_2px_oklch(0_0_0/0.05),0_8px_20px_oklch(0_0_0/0.06)] focus-visible:ring-2 focus-visible:ring-ring/60 dark:shadow-[inset_0_1px_0_oklch(1_0_0/0.07)] dark:ring-white/10 dark:hover:ring-white/[0.16]"
+  "group/card @container relative rounded-[12px] bg-card p-3.5 text-left ring-1 ring-black/[0.06] shadow-[0_1px_2px_oklch(0_0_0/0.04),0_4px_14px_oklch(0_0_0/0.035)] outline-none transition-[box-shadow,opacity] duration-150 ease-out hover:ring-black/[0.1] hover:shadow-[0_1px_2px_oklch(0_0_0/0.05),0_8px_20px_oklch(0_0_0/0.06)] focus-visible:ring-2 focus-visible:ring-ring/60 dark:shadow-[inset_0_1px_0_oklch(1_0_0/0.07)] dark:ring-white/10 dark:hover:ring-white/[0.16]"
 
 export const ticketOverlayClass =
   "cursor-grabbing rotate-[1.5deg] scale-[1.02] ring-black/[0.08] shadow-[0_14px_32px_oklch(0_0_0/0.14)] motion-reduce:rotate-0 motion-reduce:scale-100 dark:shadow-[0_14px_32px_oklch(0_0_0/0.5)]"
@@ -81,8 +93,9 @@ export function TicketCard({
         <span className="shrink-0 font-mono text-2 text-muted-foreground tabular-nums">
           {ticket.key}
         </span>
+        <BlockedMark ticket={ticket} />
         {showMilestone ? (
-          <span className="max-w-[7rem] truncate rounded-full bg-foreground/[0.06] px-1.5 py-0.5 text-1 font-medium text-muted-foreground">
+          <span className="max-w-[7rem] shrink-0 truncate rounded-full bg-foreground/[0.06] px-1.5 py-0.5 text-1 font-medium text-muted-foreground">
             {ticket.milestone}
           </span>
         ) : null}
@@ -100,7 +113,9 @@ export function TicketCard({
             model={ticket.model}
             className="ml-auto max-w-[45%]"
             logoClassName="size-3.5"
-            textClassName="text-1 text-muted-foreground"
+            // 252px content box = 280px card minus its 14px padding each side:
+            // logo only there, the name stays for screen readers and the title.
+            textClassName="text-1 text-muted-foreground @max-[252px]:sr-only"
           />
         ) : null}
         {progress ? (
@@ -181,6 +196,7 @@ export function SortableTicketCard({
         ref={setNodeRef}
         ticket={ticket}
         highlighted={highlighted}
+        data-glide-key={ticket.id}
         {...attributes}
         {...listeners}
         tabIndex={0}

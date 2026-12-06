@@ -13,6 +13,7 @@ import {
   createProject,
   deleteProject,
   listProjects,
+  listProjectSummaries,
   renameProject,
 } from "@/lib/tickets/server/projects"
 import {
@@ -30,6 +31,7 @@ import type {
   BoardTicketsDTO,
   ProjectDeleteResultDTO,
   ProjectDTO,
+  ProjectSummaryDTO,
   TicketDTO,
   TicketDetailDTO,
   TicketNoteDTO,
@@ -108,6 +110,13 @@ export async function listProjectsAction(): Promise<
   TicketActionResult<ProjectDTO[]>
 > {
   return run("listProjects", (userId) => listProjects(userId))
+}
+
+/** Projects with their summaries, most recent activity first. */
+export async function listProjectSummariesAction(): Promise<
+  TicketActionResult<ProjectSummaryDTO[]>
+> {
+  return run("listProjectSummaries", (userId) => listProjectSummaries(userId))
 }
 
 export async function createProjectAction(

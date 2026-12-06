@@ -13,6 +13,7 @@ import {
 import { useRouter } from "next/navigation"
 
 import { ApiKeysDialog } from "@/components/tickets/api-keys-dialog"
+import { BoardTicketsProvider } from "@/components/tickets/board-tickets-context"
 import { NewProjectDialog } from "@/components/tickets/new-project-dialog"
 import { NewTicketDialog } from "@/components/tickets/new-ticket-dialog"
 import {
@@ -46,10 +47,10 @@ import {
 } from "@/lib/live/mode"
 import { installInputModality, isKeyboardIntent } from "@/lib/motion"
 import { defaultNewTicketStatus } from "@/lib/tickets/filters"
-import type { TicketStatus } from "@/lib/tickets/status"
+import { PROJECTS_PATH, projectPath } from "@/lib/tickets/project-routes"
+import type { TicketKind, TicketStatus } from "@/lib/tickets/status"
 import type { ProjectDTO, TicketDTO } from "@/lib/tickets/types"
 
-const LAST_PROJECT_KEY = "mintask:tickets:last-project"
 /** New-card ring (spec section 6). */
 const HIGHLIGHT_MS = 1200
 /** How long to look for a new card to render (URL update, phone tab switch). */
@@ -57,23 +58,17 @@ const HIGHLIGHT_FIND_MS = 3000
 /** How long a new card keeps `mt-enter`: its 200ms entrance plus slack. */
 const ENTERING_MS = 400
 
-function readLastProject() {
-  if (typeof window === "undefined") return null
-  try {
-    return window.localStorage.getItem(LAST_PROJECT_KEY)
-  } catch {
-    return null
-  }
-}
-
 /**
- * The `/tickets` page. Owns URL state, data and the page keyboard, then
- * renders the desktop board or the phone layout. Pass 2 fills `p2` with the
- * dialogs and sheet it adds.
+ * One project's page, `/projects/KEY`. Owns URL state, data and the page
+ * keyboard, then renders the desktop board or the phone layout. Pass 2 fills
+ * `p2` with the dialogs and sheet it adds.
  */
 export function TicketsApp({
+  projectKey: pathKey,
   serverLiveMode,
 }: {
+  /** The project key from the path, already uppercase. */
+  projectKey: string
   /** The server's default live update mode, used when the browser picks "Auto". */
   serverLiveMode: LiveMode
 }) {
@@ -91,27 +86,16 @@ export function TicketsApp({
   // server HTML never carries the attribute.
   useEffect(() => installInputModality(), [])
 
-  const [lastProject] = useState(readLastProject)
-  const activeProject = useMemo(() => {
-    const { projects } = projectsState
-    return (
-      projects.find((project) => project.key === params.project) ??
-      projects.find((project) => project.key === lastProject) ??
-      projects[0] ??
-      null
-    )
-  }, [projectsState, params.project, lastProject])
+  // The path alone picks the project; an unknown key is "not found", never
+  // another project.
+  const activeProject = useMemo(
+    () =>
+      projectsState.projects.find((project) => project.key === pathKey) ??
+      null,
+    [projectsState, pathKey]
+  )
 
-  useEffect(() => {
-    if (!activeProject) return
-    try {
-      window.localStorage.setItem(LAST_PROJECT_KEY, activeProject.key)
-    } catch {
-      // Storage can be unavailable (private mode); the URL still works.
-    }
-  }, [activeProject])
-
-  // A project deleted elsewhere: reloading the list moves the board on.
+  // A project deleted elsewhere: reloading the list shows "not found".
   const ticketsState = useProjectTickets(
     activeProject,
     liveMode,
@@ -132,23 +116,28 @@ export function TicketsApp({
       : projectsState.status === "error"
         ? "error"
         : !activeProject
-          ? "no-projects"
+          ? "not-found"
           : ticketsState.status
 
+  // Not found shows the requested key, so switching is one click away.
   const title =
     projectsState.status === "loading"
       ? null
-      : (activeProject?.name ?? "Tickets")
+      : (activeProject?.name ?? pathKey)
   const subtitle =
-    phase === "no-projects"
-      ? "No projects yet."
-      : phase === "ready"
-        ? counts.overdue > 0
-          ? `${counts.open} open · ${counts.overdue} overdue`
-          : `${counts.open} open`
-        : phase === "error"
-          ? null
-          : "Tickets"
+    phase === "ready"
+      ? counts.overdue > 0
+        ? `${counts.open} open · ${counts.overdue} overdue`
+        : `${counts.open} open`
+      : null
+
+  const documentTitle =
+    phase === "not-found"
+      ? "Project not found"
+      : (activeProject?.name ?? "Projects")
+  useEffect(() => {
+    document.title = `${documentTitle} · mintask`
+  }, [documentTitle])
 
   const [moveError, setMoveError] = useState<string | null>(null)
   const onDismissMoveError = useCallback(() => setMoveError(null), [])
@@ -209,7 +198,10 @@ export function TicketsApp({
     open: boolean
     session: number
     status: TicketStatus
-  }>({ open: false, session: 0, status: "todo" })
+    kind: TicketKind
+    /** Milestone and parent from a milestone's "+"; null uses the filter. */
+    preset: { milestone: string | null; parent: string | null } | null
+  }>({ open: false, session: 0, status: "todo", kind: "task", preset: null })
   const [highlight, setHighlight] = useState<{ id: string; key: string } | null>(
     null
   )
@@ -235,8 +227,12 @@ export function TicketsApp({
   // Only the phone Board shows one lane at a time; List and Table show all.
   const phoneBoard = isPhone && params.view === "board"
   const { visibleStatuses } = filters.viewProps
-  const onNewTicket = useCallback(
-    (status?: TicketStatus) => {
+  const openNewTicket = useCallback(
+    (
+      status: TicketStatus | undefined,
+      kind: TicketKind = "task",
+      preset: { milestone: string | null; parent: string | null } | null = null
+    ) => {
       if (!projectKey) return
       setNewTicket((previous) => ({
         open: true,
@@ -244,9 +240,28 @@ export function TicketsApp({
         status:
           status ??
           defaultNewTicketStatus(visibleStatuses, phoneBoard ? lane : null),
+        kind,
+        preset,
       }))
     },
     [projectKey, visibleStatuses, phoneBoard, lane]
+  )
+  const onNewTicket = useCallback(
+    (status?: TicketStatus) => openNewTicket(status),
+    [openNewTicket]
+  )
+  // Milestones view: "New milestone", and each section's "+".
+  const onNewMilestone = useCallback(
+    () => openNewTicket(undefined, "milestone", { milestone: null, parent: null }),
+    [openNewTicket]
+  )
+  const onNewTicketInMilestone = useCallback(
+    (owner: TicketDTO | null) =>
+      openNewTicket(undefined, "task", {
+        milestone: owner ? (owner.milestone ?? owner.ref) : null,
+        parent: owner?.key ?? null,
+      }),
+    [openNewTicket]
   )
   const onNewTicketOpenChange = useCallback((open: boolean) => {
     setNewTicket((previous) => ({ ...previous, open }))
@@ -331,6 +346,43 @@ export function TicketsApp({
     }
   }, [highlight])
 
+  // A status change saved in the detail sheet: when the sheet closes, ring
+  // that card so the eye finds it in its new lane (projects UI spec 7.2). The
+  // phone board shows one lane, so it switches to the card's new lane first.
+  const sheetMovedRef = useRef<string | null>(null)
+  const sheetTicketRef = useRef(params.ticket)
+  const revealMoved = useCallback(
+    (moved: TicketDTO) => {
+      if (!matchesFilters(moved)) return
+      if (phoneBoard && moved.status !== lane) setParams({ lane: moved.status })
+      setHighlight({ id: moved.id, key: moved.key })
+    },
+    [matchesFilters, phoneBoard, lane, setParams]
+  )
+  const onTicketSaved = useCallback(
+    (ticket: TicketDTO) => {
+      const before = tickets.find((item) => item.id === ticket.id)
+      applyTicket(ticket)
+      if (!before || before.status === ticket.status) return
+      // A save can land after the sheet closed (closing does not wait for
+      // it): the close has passed, so reveal the card now.
+      if (sheetTicketRef.current) sheetMovedRef.current = ticket.id
+      else revealMoved(ticket)
+    },
+    [tickets, applyTicket, revealMoved]
+  )
+  useEffect(() => {
+    const wasOpen = sheetTicketRef.current
+    sheetTicketRef.current = params.ticket
+    if (!wasOpen || params.ticket) return
+    const movedId = sheetMovedRef.current
+    sheetMovedRef.current = null
+    const moved = movedId
+      ? tickets.find((ticket) => ticket.id === movedId)
+      : undefined
+    if (moved) revealMoved(moved)
+  }, [params.ticket, tickets, revealMoved])
+
   const milestoneTickets = useMemo(
     () =>
       tickets
@@ -339,24 +391,15 @@ export function TicketsApp({
     [tickets]
   )
 
-  // Project switcher and New project. A null key (after the last project is
-  // deleted) clears the param, which shows the "no projects" state.
+  // Project switcher and New project: each project is its own page, opened
+  // with no filters, search or open ticket carried over.
   const onSelectProject = useCallback(
-    (key: string | null) => {
+    (key: string) => {
       setQuery("")
       setCreatedHidden(null)
-      setParams({
-        project: key,
-        status: null,
-        priority: null,
-        milestone: null,
-        kind: null,
-        model: null,
-        q: null,
-        ticket: null,
-      })
+      router.push(projectPath(key))
     },
-    [setParams, setQuery]
+    [router, setQuery]
   )
 
   const [newProject, setNewProject] = useState({ open: false, session: 0 })
@@ -386,11 +429,8 @@ export function TicketsApp({
     project: ProjectDTO | null
     /** The delete dialog's ticket count, frozen when it closes. */
     closedCount: number | null
-    /** Where focus goes once the dialog has closed. */
-    returnFocus: "menu" | "switcher"
-  }>({ dialog: null, session: 0, project: null, closedCount: null, returnFocus: "menu" })
+  }>({ dialog: null, session: 0, project: null, closedCount: null })
   const projectMenuRef = useRef<HTMLButtonElement>(null)
-  const switcherRef = useRef<HTMLButtonElement>(null)
   const openManageDialog = useCallback(
     (dialog: "rename" | "delete") => {
       if (!activeProject) return
@@ -399,7 +439,6 @@ export function TicketsApp({
         session: previous.session + 1,
         project: activeProject,
         closedCount: null,
-        returnFocus: "menu",
       }))
     },
     [activeProject]
@@ -427,19 +466,13 @@ export function TicketsApp({
     },
     [liveDeleteCount]
   )
-  const onManageCloseAutoFocus = useCallback(
-    (event: Event) => {
-      const target =
-        manageProject.returnFocus === "switcher"
-          ? (switcherRef.current ?? projectMenuRef.current)
-          : projectMenuRef.current
-      if (!target) return
-      event.preventDefault()
-      target.focus()
-    },
-    [manageProject.returnFocus]
-  )
-  const { replaceProject, removeProject } = projectsState
+  const onManageCloseAutoFocus = useCallback((event: Event) => {
+    const target = projectMenuRef.current
+    if (!target) return
+    event.preventDefault()
+    target.focus()
+  }, [])
+  const { replaceProject } = projectsState
   const onProjectRenamed = useCallback(
     (project: ProjectDTO) => {
       replaceProject(project)
@@ -447,27 +480,17 @@ export function TicketsApp({
     },
     [replaceProject]
   )
-  const onProjectDeleted = useCallback(
-    (key: string) => {
-      const next =
-        projectsState.projects.find((project) => project.key !== key) ?? null
-      removeProject(key)
-      setManageProject((previous) => ({
-        ...previous,
-        dialog: null,
-        closedCount: liveDeleteCount,
-        returnFocus: "switcher",
-      }))
-      try {
-        if (next) window.localStorage.setItem(LAST_PROJECT_KEY, next.key)
-        else window.localStorage.removeItem(LAST_PROJECT_KEY)
-      } catch {
-        // Storage can be unavailable (private mode); the URL still works.
-      }
-      onSelectProject(next?.key ?? null)
-    },
-    [projectsState.projects, removeProject, onSelectProject, liveDeleteCount]
-  )
+  // The deleted project's page is gone, so leave for Projects. Replace, not
+  // push: going back must not land on "Project not found". The list keeps the
+  // project until then, so the page does not flash that state on the way out.
+  const onProjectDeleted = useCallback(() => {
+    setManageProject((previous) => ({
+      ...previous,
+      dialog: null,
+      closedCount: liveDeleteCount,
+    }))
+    router.replace(PROJECTS_PATH)
+  }, [router, liveDeleteCount])
 
   const [apiKeysOpen, setApiKeysOpen] = useState(false)
   const onOpenApiKeys = useCallback(() => setApiKeysOpen(true), [])
@@ -481,7 +504,7 @@ export function TicketsApp({
         activeKey={projectKey}
         onSelect={onSelectProject}
         onNewProject={onNewProject}
-        triggerRef={switcherRef}
+        muted={!projectKey}
       />
     ),
     [projects, projectKey, onSelectProject, onNewProject]
@@ -491,6 +514,8 @@ export function TicketsApp({
     onOpenTicket,
     onNewTicket,
     onNewTicketInStatus: onNewTicket,
+    onNewTicketInMilestone,
+    onNewMilestone,
     onNewProject,
     onRenameProject: activeProject ? onRenameProject : undefined,
     onDeleteProject: activeProject ? onDeleteProject : undefined,
@@ -545,6 +570,8 @@ export function TicketsApp({
     subtitle,
     projectEmpty: phase === "ready" && tickets.length === 0,
     ...filters.viewProps,
+    tickets,
+    matchesFilters,
     searchRef,
     highlightId: highlight?.id ?? null,
     createdHiddenKey: createdHiddenShown?.key ?? null,
@@ -564,7 +591,7 @@ export function TicketsApp({
         boardTickets={tickets}
         onNavigate={onNavigateTicket}
         onClose={onCloseTicket}
-        onTicketSaved={applyTicket}
+        onTicketSaved={onTicketSaved}
         onTicketDeleted={onTicketDeleted}
         onNoteCountChange={adjustNoteCount}
       />
@@ -575,7 +602,11 @@ export function TicketsApp({
           onOpenChange={onNewTicketOpenChange}
           projectKey={projectKey}
           initialStatus={newTicket.status}
-          initialMilestone={initialMilestone}
+          initialMilestone={
+            newTicket.preset ? newTicket.preset.milestone : initialMilestone
+          }
+          initialKind={newTicket.kind}
+          initialParent={newTicket.preset?.parent ?? null}
           milestoneTickets={milestoneTickets}
           isPhone={isPhone}
           onCreated={onTicketCreated}
@@ -612,9 +643,10 @@ export function TicketsApp({
     </>
   )
 
-  if (isPhone) {
-    return (
-      <>
+  // Every card and row reads its blockers' live statuses from here.
+  return (
+    <BoardTicketsProvider tickets={tickets}>
+      {isPhone ? (
         <TicketsPhone
           {...view}
           projectId={activeProject?.id ?? null}
@@ -622,23 +654,18 @@ export function TicketsApp({
           lane={lane}
           onLaneChange={(next) => setParams({ lane: next })}
         />
-        {sheet}
-      </>
-    )
-  }
-
-  return (
-    <>
-      <TicketsDesktop
-        {...view}
-        projectId={activeProject?.id ?? null}
-        enteringId={enteringId}
-        moveError={moveError}
-        onDismissMoveError={onDismissMoveError}
-        onMove={onMove}
-        onDragActiveChange={ticketsState.setDragActive}
-      />
+      ) : (
+        <TicketsDesktop
+          {...view}
+          projectId={activeProject?.id ?? null}
+          enteringId={enteringId}
+          moveError={moveError}
+          onDismissMoveError={onDismissMoveError}
+          onMove={onMove}
+          onDragActiveChange={ticketsState.setDragActive}
+        />
+      )}
       {sheet}
-    </>
+    </BoardTicketsProvider>
   )
 }

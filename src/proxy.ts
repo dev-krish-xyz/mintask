@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server"
 import { getSessionCookie } from "better-auth/cookies"
 
 import { devBypassUserId } from "@/lib/auth/dev-bypass"
+import { legacyTicketsRedirect } from "@/lib/tickets/project-routes"
 
 // Optimistic check only: it looks for a session cookie, it does not validate
 // it. Every page and server action still checks the session itself
@@ -29,6 +30,13 @@ export default function proxy(request: NextRequest) {
   }
 
   const { pathname, search } = request.nextUrl
+
+  // Old `/tickets` links move first, so a signed-out visitor's sign-in
+  // returns to the new address. The raw query from `request.url`, since
+  // `nextUrl` re-encodes it (`todo,done` would become `todo%2Cdone`).
+  const moved = legacyTicketsRedirect(pathname, new URL(request.url).search)
+  if (moved) return NextResponse.redirect(new URL(moved, request.url), 308)
+
   if (isPublic(pathname) || getSessionCookie(request) || devBypassUserId()) {
     return NextResponse.next()
   }

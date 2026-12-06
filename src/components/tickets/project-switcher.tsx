@@ -1,7 +1,7 @@
 "use client"
 
-import { ChevronDown, Plus } from "lucide-react"
-import type { Ref } from "react"
+import { ChevronDown, LayoutGrid, Plus } from "lucide-react"
+import Link from "next/link"
 
 import {
   DropdownMenu,
@@ -14,7 +14,9 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { PROJECTS_PATH } from "@/lib/tickets/project-routes"
 import type { ProjectDTO } from "@/lib/tickets/types"
+import { cn } from "@/lib/utils"
 
 type ProjectSwitcherProps = {
   title: string
@@ -22,8 +24,8 @@ type ProjectSwitcherProps = {
   activeKey: string | null
   onSelect: (key: string) => void
   onNewProject: () => void
-  /** The title button, so the page can move focus to it (after a project delete). */
-  triggerRef?: Ref<HTMLButtonElement>
+  /** Dims the title, for a key that names no project. */
+  muted?: boolean
 }
 
 /** The header title as a project menu (spec sections 4 and 9). */
@@ -33,19 +35,21 @@ export function ProjectSwitcher({
   activeKey,
   onSelect,
   onNewProject,
-  triggerRef,
+  muted = false,
 }: ProjectSwitcherProps) {
   return (
     // The pull-left sits on the h1, not the button: a negative margin inside
     // the h1 shrinks its fit-content width below the button's and truncates
     // the title even with room to spare.
     <h1
-      className="-ml-1.5 min-w-0 text-6 font-bold text-foreground"
+      className={cn(
+        "-ml-1.5 min-w-0 text-6 font-bold",
+        muted ? "text-muted-foreground" : "text-foreground"
+      )}
     >
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button
-            ref={triggerRef}
             type="button"
             className="relative inline-flex max-w-full items-center gap-1 rounded-lg px-1.5 outline-none before:absolute before:inset-x-0 before:top-1/2 before:h-11 before:-translate-y-1/2 transition-colors duration-150 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 aria-expanded:bg-muted"
           >
@@ -77,6 +81,12 @@ export function ProjectSwitcher({
             ))}
           </DropdownMenuRadioGroup>
           <DropdownMenuSeparator />
+          <DropdownMenuItem asChild>
+            <Link href={PROJECTS_PATH}>
+              <LayoutGrid />
+              All projects
+            </Link>
+          </DropdownMenuItem>
           <DropdownMenuItem onSelect={onNewProject}>
             <Plus />
             New project

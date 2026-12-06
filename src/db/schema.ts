@@ -8,9 +8,11 @@ import {
   index,
   integer,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core"
 
@@ -174,6 +176,12 @@ export const tickets = pgTable(
   (table) => [
     unique("tickets_project_number").on(table.projectId, table.number),
     unique("tickets_project_ref").on(table.projectId, table.ref),
+    // A milestone's name (its ref, else its label) is unique in its project.
+    // Unnamed milestones (both null) never clash. Keep the name in sync with
+    // MILESTONE_NAME_CONSTRAINT in src/lib/tickets/server/errors.ts.
+    uniqueIndex("tickets_project_milestone_name")
+      .on(table.projectId, sql`coalesce(${table.ref}, ${table.milestone})`)
+      .where(sql`${table.kind} = 'milestone'`),
     index("tickets_user_project_status_idx").on(
       table.userId,
       table.projectId,
@@ -204,6 +212,32 @@ export const tickets = pgTable(
     check(
       "tickets_model_format",
       sql`${table.model} is null or ${table.model} ~ '^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,63}$'`
+    ),
+  ]
+)
+
+// One row per "ticket waits on blocker" link, both in the same project (the
+// app checks that, and refuses loops). No user id: a link belongs to whoever
+// owns its tickets, and deleting either ticket removes it.
+export const ticketBlockers = pgTable(
+  "ticket_blockers",
+  {
+    ticketId: uuid("ticket_id")
+      .notNull()
+      .references(() => tickets.id, { onDelete: "cascade" }),
+    blockerId: uuid("blocker_id")
+      .notNull()
+      .references(() => tickets.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    primaryKey({
+      name: "ticket_blockers_pkey",
+      columns: [table.ticketId, table.blockerId],
+    }),
+    index("ticket_blockers_blocker_id_idx").on(table.blockerId),
+    check(
+      "ticket_blockers_not_self",
+      sql`${table.ticketId} <> ${table.blockerId}`
     ),
   ]
 )

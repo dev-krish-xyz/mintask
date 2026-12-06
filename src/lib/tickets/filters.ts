@@ -3,6 +3,7 @@ import type {
   TicketPriority,
   TicketStatus,
 } from "@/lib/tickets/status"
+import { isReady } from "@/lib/tickets/blockers"
 import { modelShortName } from "@/lib/tickets/model-provider"
 import type { TicketDTO } from "@/lib/tickets/types"
 
@@ -37,14 +38,35 @@ export type TicketFilters = {
    */
   models: readonly string[]
   milestone: string | null
+  /** Blocked or Ready (glossary); null means any. */
+  blockers: BlockerFilter | null
   /** Trimmed, lower-cased search text; empty means no search. */
   query: string
 }
 
+/** `blockers=blocked|ready`, single choice; missing means any. */
+export const BLOCKER_FILTERS = ["blocked", "ready"] as const
+
+export type BlockerFilter = (typeof BLOCKER_FILTERS)[number]
+
+export function parseBlockerParam(value: string | null): BlockerFilter | null {
+  const trimmed = value?.trim()
+  return (BLOCKER_FILTERS as readonly string[]).includes(trimmed ?? "")
+    ? (trimmed as BlockerFilter)
+    : null
+}
+
+/** The URL value, or null to drop the param (any). */
+export function blockerParam(blockers: BlockerFilter | null): string | null {
+  return blockers
+}
+
 export function matchesTicketFilters(
   ticket: TicketDTO,
-  { statuses, priorities, kinds, models, milestone, query }: TicketFilters
+  { statuses, priorities, kinds, models, milestone, blockers, query }: TicketFilters
 ) {
+  if (blockers === "blocked" && !ticket.blocked) return false
+  if (blockers === "ready" && !isReady(ticket)) return false
   if (statuses.length > 0 && !statuses.includes(ticket.status)) return false
   if (
     priorities.length > 0 &&

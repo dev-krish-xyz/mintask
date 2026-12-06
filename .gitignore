@@ -56,3 +56,11 @@ next-env.d.ts
 # AI coding tool instructions (Next.js writes AGENTS.md during next dev); kept local
 /AGENTS.md
 /CLAUDE.md
+
+# Playwright MCP screenshots and logs from browser checks
+/.playwright-mcp/
+
+# playwright test output
+/test-results/
+/playwright-report/
+/blob-report/

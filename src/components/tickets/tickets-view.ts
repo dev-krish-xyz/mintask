@@ -2,6 +2,7 @@ import type { ReactNode, RefObject } from "react"
 
 import type { LiveChoice, LiveMode } from "@/lib/live/mode"
 import type {
+  BlockerFilter,
   ModelFilterOption,
   PriorityFilter,
   TicketSort,
@@ -9,14 +10,21 @@ import type {
 import type { TicketKind, TicketStatus } from "@/lib/tickets/status"
 import type { TicketDTO } from "@/lib/tickets/types"
 
-/** What the page shows instead of a view, if anything (spec section 12). */
-export type TicketsPhase = "loading" | "error" | "no-projects" | "ready"
+/**
+ * What the page shows instead of a view, if anything (spec section 12).
+ * `not-found`: no project has the key in the path.
+ */
+export type TicketsPhase = "loading" | "error" | "not-found" | "ready"
 
-export const TICKET_VIEWS = ["board", "list", "table"] as const
+export const TICKET_VIEWS = ["milestones", "board", "list", "table"] as const
 
 export type TicketsView = (typeof TICKET_VIEWS)[number]
 
+/** The view a project opens on when the URL names none. */
+export const DEFAULT_VIEW: TicketsView = "milestones"
+
 export const VIEW_LABELS: Record<TicketsView, string> = {
+  milestones: "Milestones",
   board: "Board",
   list: "List",
   table: "Table",
@@ -43,6 +51,10 @@ export type TicketsP2Callbacks = {
   liveUpdates?: LiveUpdatesSetting
   onOpenTicket?: (ticket: TicketDTO) => void
   onNewTicketInStatus?: (status: TicketStatus) => void
+  /** Milestones view: a new ticket in this milestone, or with none when null. */
+  onNewTicketInMilestone?: (milestone: TicketDTO | null) => void
+  /** Milestones view: the new ticket dialog with kind preset to milestone. */
+  onNewMilestone?: () => void
   /** Opens the project switcher; otherwise the name renders as a plain title. */
   renderProjectTitle?: (title: string) => ReactNode
 }
@@ -58,6 +70,10 @@ export type TicketsViewProps = TicketsP2Callbacks & {
   projectEmpty: boolean
   view: TicketsView
   onViewChange: (view: TicketsView) => void
+  /** Every ticket of the project, unfiltered (Milestones view totals). */
+  tickets: TicketDTO[]
+  /** True when the ticket would show under the current filters and search. */
+  matchesFilters: (ticket: TicketDTO) => boolean
   /** Visible (filtered) tickets per status, in board order. */
   lanes: Record<TicketStatus, TicketDTO[]>
   /** Statuses shown as columns or lane tabs: the status filter, or all. */
@@ -71,10 +87,12 @@ export type TicketsViewProps = TicketsP2Callbacks & {
   models: string[]
   /** Model filter choices, most-used first; empty when no ticket has a model. */
   modelOptions: ModelFilterOption[]
+  /** Blocked or Ready; null means any. */
+  blockers: BlockerFilter | null
   query: string
-  /** Any of status, priority, kind, model, milestone or search is set. */
+  /** Any of status, priority, kind, model, blockers, milestone or search is set. */
   filtersActive: boolean
-  /** How many menu facets (status, priority, kind, model, milestone) are set. */
+  /** How many menu facets (status, priority, kind, model, blockers, milestone) are set. */
   menuFilterCount: number
   /** Table only; null means board order. */
   sort: TicketSort | null
@@ -86,6 +104,7 @@ export type TicketsViewProps = TicketsP2Callbacks & {
   onKindsChange: (kinds: TicketKind[]) => void
   onToggleKind: (kind: TicketKind) => void
   onModelsChange: (models: string[]) => void
+  onBlockersChange: (blockers: BlockerFilter | null) => void
   onMilestoneChange: (milestone: string | null) => void
   onClearFilters: () => void
   highlightId: string | null

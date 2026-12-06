@@ -319,6 +319,11 @@ function ticketLines(tickets, indent = "") {
   return table(tickets.map(ticketRow), indent)
 }
 
+// Linked tickets in mt show: key, status and title.
+function linkLines(tickets, indent = "") {
+  return table(tickets.map((t) => [dash(t.key), dash(t.status), oneLine(t.title)]), indent)
+}
+
 // "cli-agent" or, when the note names its model, "cli-agent (claude-opus-5-5)".
 function noteAuthor(note) {
   return note.model ? `${dash(note.author)} (${note.model})` : dash(note.author)
@@ -483,9 +488,27 @@ const COMMANDS = {
     },
   },
 
+  ready: {
+    usage: "mt ready --project KEY [--milestone M]",
+    desc: "List tickets you can start now: todo, not a milestone, and every blocker in review or done",
+    options: {
+      project: { ...PROJECT_FLAG, desc: "Project key (required)" },
+      milestone: { type: "string", arg: "M", desc: "Only this milestone, for example M0" },
+    },
+    async run({ cfg, values }) {
+      if (!values.project) fail("--project is required")
+      const params = new URLSearchParams({ project: values.project, ready: "true" })
+      if (values.milestone) params.set("milestone", values.milestone)
+      const data = await api(cfg(), "GET", `/tickets?${params}`)
+      const tickets = data.tickets ?? []
+      const scope = [values.project.toUpperCase(), values.milestone].filter(Boolean).join(" ")
+      return { json: data, lines: tickets.length ? ticketLines(tickets) : [`nothing ready in ${scope}`] }
+    },
+  },
+
   show: {
     usage: "mt show ID",
-    desc: "Show a ticket with its fields, body, children and notes (ID is CB-12 or CB:M0-2)",
+    desc: "Show a ticket with its fields, body, blockers, children and notes (ID is CB-12 or CB:M0-2)",
     options: {},
     args: [1, 1, "a ticket id, for example: mt show CB-12"],
     async run({ cfg, positionals: [id] }) {
@@ -508,6 +531,10 @@ const COMMANDS = {
 
       const lines = [...ticketLines([t]), ...table(fields)]
       if (t.body) lines.push("", String(t.body).replace(/\s+$/, ""))
+      const blockers = data.blockers ?? []
+      if (blockers.length) lines.push("", `blocked by (${blockers.length}):`, ...linkLines(blockers, "  "))
+      const blocks = data.blocks ?? []
+      if (blocks.length) lines.push("", `blocks (${blocks.length}):`, ...linkLines(blocks, "  "))
       const children = data.children ?? []
       if (children.length) lines.push("", `children (${children.length}):`, ...ticketLines(children, "  "))
       const notes = data.notes ?? []
@@ -524,6 +551,7 @@ const COMMANDS = {
       milestone: { type: "string", arg: "M", desc: "Milestone, for example M0" },
       kind: { type: "string", arg: "KIND", desc: `Kind: ${KINDS.join(", ")} (default task)` },
       parent: { type: "string", arg: "ID", desc: "Parent ticket: CB-3, CB:M0 or a bare ref like M0" },
+      "blocked-by": { type: "string", arg: "LIST", desc: "Tickets this one waits on, comma separated (CB-3,M0-1)" },
       brief: { type: "string", arg: "PATH", desc: "Path to the brief file, for example briefs/M0-2.md" },
       ref: { type: "string", arg: "REF", desc: "Stable import key, for example M0-2" },
       body: { type: "string", arg: "TEXT", desc: "Markdown body" },
@@ -543,6 +571,7 @@ const COMMANDS = {
       if (values.due) body.due_date = dueDate(values.due)
       if (values.milestone) body.milestone = values.milestone
       if (values.parent) body.parent = values.parent
+      if (values["blocked-by"] !== undefined) body.blocked_by = splitList(values["blocked-by"])
       if (values.brief) body.brief_path = values.brief
       if (values.ref) body.ref = values.ref
       if (values.body) body.body = values.body
@@ -575,6 +604,11 @@ const COMMANDS = {
       milestone: { type: "string", arg: "M", desc: "Milestone" },
       kind: { type: "string", arg: "KIND", desc: `Kind: ${KINDS.join(", ")}` },
       parent: { type: "string", arg: "ID", desc: "Parent ticket: CB-3, CB:M0 or a bare ref" },
+      "blocked-by": {
+        type: "string",
+        arg: "LIST",
+        desc: "Tickets this one waits on, comma separated; replaces the old list, \"\" clears it",
+      },
       brief: { type: "string", arg: "PATH", desc: "Path to the brief file" },
       pr: { type: "string", arg: "URL", desc: "Pull request URL" },
       body: { type: "string", arg: "TEXT", desc: "Markdown body (replaces the old one)" },
@@ -597,6 +631,7 @@ const COMMANDS = {
       }
       if (values.milestone !== undefined) fields.milestone = orNull(values.milestone)
       if (values.parent !== undefined) fields.parent = orNull(values.parent)
+      if (values["blocked-by"] !== undefined) fields.blocked_by = splitList(values["blocked-by"])
       if (values.brief !== undefined) fields.brief_path = orNull(values.brief)
       if (values.pr !== undefined) fields.pr_url = orNull(values.pr)
       if (values.body !== undefined) fields.body = orNull(values.body)

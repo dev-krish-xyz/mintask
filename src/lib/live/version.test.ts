@@ -102,6 +102,44 @@ describe("project version bumps", () => {
     expect(await bumpsOf(() => deleteTicket(userId, second.key))).toBe(1)
   })
 
+  it("bumps once on each blocker write and not on a refused loop", async () => {
+    const blocker = await create("Blocker")
+    let waiting = ""
+    expect(
+      await bumpsOf(async () => {
+        waiting = (
+          await createTicket(
+            userId,
+            ticketCreateSchema.parse({
+              project: KEY,
+              title: "Waiting",
+              blocked_by: [blocker.key],
+            })
+          )
+        ).key
+      })
+    ).toBe(1)
+    const other = await create("Other blocker")
+    expect(
+      await bumpsOf(() =>
+        updateTicket(userId, waiting, { blocked_by: [blocker.key, other.key] })
+      )
+    ).toBe(1)
+    expect(
+      await bumpsOf(() =>
+        expect(
+          updateTicket(userId, blocker.key, { blocked_by: [waiting] })
+        ).rejects.toMatchObject({ status: 422 })
+      )
+    ).toBe(0)
+    expect(await bumpsOf(() => updateTicket(userId, waiting, { blocked_by: [] }))).toBe(1)
+    expect(
+      await bumpsOf(() => updateTicket(userId, waiting, { blocked_by: [other.key] }))
+    ).toBe(1)
+    // Deleting a blocker drops its link in the same single bump.
+    expect(await bumpsOf(() => deleteTicket(userId, other.key))).toBe(1)
+  })
+
   it("bumps once per import batch and not on a dry run or a no-op", async () => {
     const input = importSchema.parse({
       project: KEY,

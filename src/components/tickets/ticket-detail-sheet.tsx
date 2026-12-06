@@ -16,7 +16,10 @@ import {
   updateTicketAction,
   type TicketActionResult,
 } from "@/actions/tickets"
+import { BlockerPicker } from "@/components/tickets/blocker-picker"
 import {
+  BlockedBySection,
+  BlockerSection,
   ChildrenSection,
   CopyBriefButton,
   DescriptionField,
@@ -28,6 +31,7 @@ import {
   sectionLabelClass,
   TextProperty,
   TitleField,
+  type BlockedByItem,
   type MenuOption,
 } from "@/components/tickets/ticket-detail-fields"
 import { NoteComposer, TicketNotes } from "@/components/tickets/ticket-detail-notes"
@@ -69,6 +73,9 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet"
 import { compareBoardOrder } from "@/hooks/use-tickets"
+import { blockerRefusalMessage } from "@/lib/tickets/blocker-candidates"
+import { blockerLists } from "@/lib/tickets/board-blockers"
+import { projectPath } from "@/lib/tickets/project-routes"
 import {
   TICKET_KINDS,
   type TicketKind,
@@ -498,7 +505,16 @@ function TicketDetailBody({
     return true
   }
 
-  async function commit(patch: Patch, optimistic?: Partial<TicketDTO>) {
+  /**
+   * Saves `patch` and resolves to the server's answer (null when the request
+   * failed). `retry: false` keeps a failure out of "Not saved, Retry", for
+   * changes that report their own refusals (blockers).
+   */
+  async function commit(
+    patch: Patch,
+    optimistic?: Partial<TicketDTO>,
+    { retry = true }: { retry?: boolean } = {}
+  ): Promise<TicketActionResult<TicketDTO> | null> {
     const seq = ++saveSeq.current
     // The pre-save values of the optimistic fields, to roll back on failure.
     const previous = optimistic
@@ -535,7 +551,7 @@ function TicketDetailBody({
             : null
       }
       if (!showUnsaved() && seq === saveSeq.current) setSave({ state: "saved" })
-      return
+      return response
     }
     if (previous && optimistic) {
       // Only fields still showing this attempt's value; a newer change wins.
@@ -549,6 +565,10 @@ function TicketDetailBody({
         return next
       })
     }
+    if (!retry) {
+      if (!showUnsaved() && seq === saveSeq.current) setSave({ state: "idle" })
+      return response
+    }
     const failed = unsaved.current
     unsaved.current = {
       patch: { ...failed?.patch, ...patch },
@@ -558,6 +578,7 @@ function TicketDetailBody({
           : undefined,
     }
     showUnsaved()
+    return response
   }
 
   // Board data is live; the detail payload is the fallback.
@@ -573,6 +594,52 @@ function TicketDetailBody({
             .filter((item) => item.parent_id === ticket.id)
             .sort(compareBoardOrder)
         : detail.children
+  const blockerLinks = blockerLists(ticket, boardTickets, detail)
+
+  /*
+   * "Blocked by" edits (design spec 5.3). The list shows the unsaved keys
+   * while a save is in flight; each save sends the whole list, and a refusal
+   * drops back to the last saved list with a message.
+   */
+  const [pendingBlockers, setPendingBlockers] = useState<{
+    keys: string[]
+    adding: string[]
+  } | null>(null)
+  const [blockerMessage, setBlockerMessage] = useState<string | null>(null)
+  const blockerSeq = useRef(0)
+  const savedBlockerKeys =
+    boardTickets.find((item) => item.id === ticket.id)?.blocked_by ??
+    ticket.blocked_by
+  const blockerKeys = pendingBlockers?.keys ?? savedBlockerKeys
+  const blockedByItems: BlockedByItem[] = blockerKeys.flatMap((key) => {
+    const blocker =
+      blockerLinks.blockedBy.find((item) => item.key === key) ??
+      boardTickets.find((item) => item.key === key)
+    return blocker
+      ? [{ ticket: blocker, pending: pendingBlockers?.adding.includes(key) ?? false }]
+      : []
+  })
+
+  async function saveBlockers(keys: string[], added?: string) {
+    const seq = ++blockerSeq.current
+    setPendingBlockers((current) => ({
+      keys,
+      adding: [
+        ...(current?.adding ?? []).filter((key) => keys.includes(key)),
+        ...(added ? [added] : []),
+      ],
+    }))
+    const response = await commit({ blocked_by: keys }, undefined, {
+      retry: false,
+    })
+    if (!response?.ok) {
+      setBlockerMessage(blockerRefusalMessage(response ? response.error : null))
+    }
+    // A newer edit is still saving and owns the list.
+    if (seq !== blockerSeq.current) return
+    setPendingBlockers(null)
+    if (response?.ok) setBlockerMessage(null)
+  }
 
   const parentChoices = boardTickets
     .filter((item) => item.kind === "milestone" && item.id !== ticket.id)
@@ -621,8 +688,7 @@ function TicketDetailBody({
   }
 
   function ticketLink() {
-    const url = new URL("/tickets", window.location.origin)
-    url.searchParams.set("project", ticket.project)
+    const url = new URL(projectPath(ticket.project), window.location.origin)
     url.searchParams.set("ticket", ticket.key)
     return url.toString()
   }
@@ -809,6 +875,36 @@ function TicketDetailBody({
         value={ticket.body}
         onCommit={(body) => void commit({ body })}
       />
+
+      <Separator className="my-5" />
+      <div className="flex flex-col gap-5">
+        <BlockedBySection
+          id={fieldId("blocked-by")}
+          items={blockedByItems}
+          message={blockerMessage}
+          picker={
+            <BlockerPicker
+              ticket={ticket}
+              boardTickets={boardTickets}
+              blockers={blockerKeys}
+              onAdd={(blocker) =>
+                void saveBlockers([...blockerKeys, blocker.key], blocker.key)
+              }
+              onRefuse={setBlockerMessage}
+            />
+          }
+          onOpen={(item) => onNavigate(item.key)}
+          onRemove={(item) =>
+            void saveBlockers(blockerKeys.filter((key) => key !== item.key))
+          }
+        />
+        <BlockerSection
+          id={fieldId("blocks")}
+          label="Blocks"
+          items={blockerLinks.blocks}
+          onOpen={(item) => onNavigate(item.key)}
+        />
+      </div>
 
       {ticket.kind === "milestone" ? (
         <>

@@ -23,6 +23,8 @@ function ticket(overrides: Partial<TicketDTO>): TicketDTO {
     milestone: null,
     parent_id: null,
     parent: null,
+    blocked_by: [],
+    blocked: false,
     brief_path: null,
     pr_url: null,
     model: null,

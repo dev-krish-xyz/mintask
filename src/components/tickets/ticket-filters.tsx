@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef, type ReactNode, type RefObject } from "react"
-import { X } from "lucide-react"
+import { Ban, CirclePlay, X } from "lucide-react"
 
 import { ModelLogo } from "@/components/tickets/model-badge"
 import {
@@ -27,33 +27,65 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
 } from "@/components/ui/dropdown-menu"
-import { PRIORITY_FILTERS, toggleListValue } from "@/lib/tickets/filters"
+import {
+  BLOCKER_FILTERS,
+  PRIORITY_FILTERS,
+  toggleListValue,
+  type BlockerFilter,
+} from "@/lib/tickets/filters"
 import { modelProvider } from "@/lib/tickets/model-provider"
 import { TICKET_KINDS } from "@/lib/tickets/status"
 import { cn } from "@/lib/utils"
 
 const ALL_MILESTONES = "__all"
+const ANY_BLOCKERS = "__any"
+
+/** Blockers filter values (design spec section 6). */
+const BLOCKER_META: Record<
+  BlockerFilter,
+  { label: string; Icon: typeof Ban; color: string }
+> = {
+  blocked: {
+    label: "Blocked",
+    Icon: Ban,
+    color: "text-rose-600 dark:text-rose-400",
+  },
+  ready: {
+    label: "Ready",
+    Icon: CirclePlay,
+    color: "text-sky-600 dark:text-sky-400",
+  },
+}
+
+function BlockerIcon({ value }: { value: BlockerFilter }) {
+  const { Icon, color } = BLOCKER_META[value]
+  return <Icon aria-hidden className={cn("size-4 shrink-0", color)} />
+}
 
 export function milestoneLabel(milestone: string) {
   return milestone === NO_MILESTONE ? "No milestone" : milestone
 }
 
-/** "In progress, High, M1a, Bug, Opus 5.5" for the phone filter summary. */
+/** "In progress, High, M1a, Bug, Opus 5.5, Blocked" for the phone filter summary. */
 export function filterSummary({
   statuses = [],
   priorities = [],
   milestone,
   kinds,
   models = [],
+  blockers = null,
   query,
 }: Pick<TicketsViewProps, "milestone" | "kinds" | "query"> &
-  Partial<Pick<TicketsViewProps, "statuses" | "priorities" | "models">>) {
+  Partial<
+    Pick<TicketsViewProps, "statuses" | "priorities" | "models" | "blockers">
+  >) {
   const parts: string[] = []
   for (const status of statuses) parts.push(STATUS_META[status].label)
   for (const priority of priorities) parts.push(PRIORITY_META[priority].label)
   if (milestone) parts.push(milestoneLabel(milestone))
   for (const kind of kinds) parts.push(KIND_META[kind].label)
   parts.push(...models)
+  if (blockers) parts.push(BLOCKER_META[blockers].label)
   if (query.trim()) parts.push(`“${query.trim()}”`)
   return parts.join(", ")
 }
@@ -105,6 +137,7 @@ type FilterMenuProps = Pick<
   | "kinds"
   | "models"
   | "modelOptions"
+  | "blockers"
   | "milestones"
   | "milestone"
   | "filtersActive"
@@ -112,6 +145,7 @@ type FilterMenuProps = Pick<
   | "onPrioritiesChange"
   | "onToggleKind"
   | "onModelsChange"
+  | "onBlockersChange"
   | "onMilestoneChange"
   | "onClearFilters"
 > & {
@@ -130,6 +164,7 @@ export function FilterMenuItems({
   kinds,
   models,
   modelOptions,
+  blockers,
   milestones,
   milestone,
   filtersActive,
@@ -137,6 +172,7 @@ export function FilterMenuItems({
   onPrioritiesChange,
   onToggleKind,
   onModelsChange,
+  onBlockersChange,
   onMilestoneChange,
   onClearFilters,
   inlineLists = false,
@@ -224,6 +260,36 @@ export function FilterMenuItems({
         </DropdownMenuCheckboxItem>
       ))}
 
+      <DropdownMenuSeparator />
+      <DropdownMenuLabel className={menuLabelClass}>Blockers</DropdownMenuLabel>
+      <DropdownMenuRadioGroup
+        value={blockers ?? ANY_BLOCKERS}
+        onValueChange={(value) =>
+          onBlockersChange(
+            value === ANY_BLOCKERS ? null : (value as BlockerFilter)
+          )
+        }
+      >
+        <DropdownMenuRadioItem
+          value={ANY_BLOCKERS}
+          className={itemClassName}
+          onSelect={keepOpen}
+        >
+          Any
+        </DropdownMenuRadioItem>
+        {BLOCKER_FILTERS.map((value) => (
+          <DropdownMenuRadioItem
+            key={value}
+            value={value}
+            className={itemClassName}
+            onSelect={keepOpen}
+          >
+            <BlockerIcon value={value} />
+            {BLOCKER_META[value].label}
+          </DropdownMenuRadioItem>
+        ))}
+      </DropdownMenuRadioGroup>
+
       {inlineLists && modelOptions.length > 0 ? (
         <>
           <DropdownMenuSeparator />
@@ -285,7 +351,7 @@ export function FilterMenuItems({
 }
 
 type Chip = {
-  facet: "status" | "priority" | "kind" | "model" | "milestone"
+  facet: "status" | "priority" | "kind" | "blockers" | "model" | "milestone"
   name: string
   marks: ReactNode[]
   value: string
@@ -307,11 +373,13 @@ export function FilterChips({
   kinds,
   models,
   modelOptions,
+  blockers,
   milestone,
   onStatusesChange,
   onPrioritiesChange,
   onKindsChange,
   onModelsChange,
+  onBlockersChange,
   onMilestoneChange,
   fallbackFocusRef,
 }: Pick<
@@ -321,11 +389,13 @@ export function FilterChips({
   | "kinds"
   | "models"
   | "modelOptions"
+  | "blockers"
   | "milestone"
   | "onStatusesChange"
   | "onPrioritiesChange"
   | "onKindsChange"
   | "onModelsChange"
+  | "onBlockersChange"
   | "onMilestoneChange"
 > & { fallbackFocusRef: RefObject<HTMLElement | null> }) {
   const chips: Chip[] = []
@@ -373,6 +443,15 @@ export function FilterChips({
         "kinds"
       ),
       onRemove: () => onKindsChange([]),
+    })
+  }
+  if (blockers) {
+    chips.push({
+      facet: "blockers",
+      name: "Blockers",
+      marks: [<BlockerIcon key={blockers} value={blockers} />],
+      value: BLOCKER_META[blockers].label,
+      onRemove: () => onBlockersChange(null),
     })
   }
   if (models.length > 0) {

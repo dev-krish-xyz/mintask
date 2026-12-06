@@ -24,6 +24,10 @@
   --mt-dur-exit-fast: 100ms;
   --mt-dur-sheet-exit: 220ms;
   --mt-dur-data: 300ms;
+  /* A board card gliding to a new lane. */
+  --mt-dur-glide: 300ms;
+  /* The Done glow: a feedback fade, so the 300ms UI cap does not apply. */
+  --mt-dur-glow: 400ms;
 
   /* Distances */
   --mt-rise: 4px;
@@ -97,6 +101,32 @@
 
   .mt-settle {
     animation: mt-settle 260ms var(--mt-ease-out);
+  }
+
+  /*
+   * Done glow: a soft emerald ring and tint over a card or row. Resting
+   * opacity is 0; playDoneGlow (src/lib/motion.ts) animates only the
+   * overlay's opacity, in --mt-dur-glow.
+   */
+  .mt-done-glow {
+    position: relative;
+  }
+
+  .mt-done-glow::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    /* Literal Tailwind emerald-500 / emerald-400: theme variables are only emitted when a utility uses them. */
+    box-shadow: inset 0 0 0 2px oklch(69.6% 0.17 162.48 / 0.45);
+    background: oklch(69.6% 0.17 162.48 / 0.07);
+  }
+
+  .dark .mt-done-glow::after {
+    box-shadow: inset 0 0 0 2px oklch(76.5% 0.177 163.223 / 0.4);
+    background: oklch(76.5% 0.177 163.223 / 0.1);
   }
 
   /* Replaces an element's own `transition-colors`; Tailwind v4 `scale-*` writes `scale`. */

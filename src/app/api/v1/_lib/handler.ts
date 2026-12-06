@@ -55,7 +55,8 @@ function wrap<P, Args extends unknown[]>(
       if (isTicketError(error)) {
         return errorResponse(error.status, error.code, error.message)
       }
-      // Summary only: never the message (it can hold SQL params), body, headers or key.
+      // Summary only: the DB error's code, message and redacted detail, never
+      // drizzle's SQL params, the body, headers or key.
       console.error(
         `[api/v1] ${request.method} ${routePattern(request)} failed: ${safeErrorSummary(error)}`
       )

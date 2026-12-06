@@ -17,13 +17,17 @@ import { LiveUpdatesMenu } from "@/components/tickets/live-updates-menu"
 import { TicketBoard } from "@/components/tickets/ticket-board"
 import { TicketListView } from "@/components/tickets/ticket-list-view"
 import {
+  MilestonesSkeleton,
+  TicketMilestonesView,
+} from "@/components/tickets/ticket-milestones-view"
+import {
   BoardSkeleton,
   CreatedHiddenBanner,
   ListSkeleton,
   LoadError,
   MoveFailedBanner,
   NoMatches,
-  NoProjects,
+  ProjectNotFound,
   TitleSkeleton,
 } from "@/components/tickets/ticket-states"
 import {
@@ -54,6 +58,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { useSwapIn } from "@/hooks/use-motion"
+import { PROJECTS_PATH } from "@/lib/tickets/project-routes"
 import type { TicketStatus } from "@/lib/tickets/status"
 import { cn } from "@/lib/utils"
 
@@ -77,6 +82,8 @@ export function TicketsDesktop(props: TicketsDesktopProps) {
     projectEmpty,
     view,
     onViewChange,
+    tickets,
+    matchesFilters,
     lanes,
     visibleStatuses,
     filtersActive,
@@ -96,6 +103,8 @@ export function TicketsDesktop(props: TicketsDesktopProps) {
     liveUpdates,
     onOpenTicket,
     onNewTicketInStatus,
+    onNewTicketInMilestone,
+    onNewMilestone,
     renderProjectTitle,
     highlightId,
     sort,
@@ -158,21 +167,38 @@ export function TicketsDesktop(props: TicketsDesktopProps) {
             ref={titleRef}
             className="flex min-w-0 items-baseline gap-2 [grid-area:title]"
           >
-            {title === null ? (
-              // One line of the text-6 title (26px line), so the header does
-              // not change height when the real title replaces the skeleton.
-              // On the wide one-line header the tabs follow the title's
-              // width, so they move with the project name.
-              <div className="flex h-[26px] items-center self-center text-6">
-                <TitleSkeleton />
-              </div>
-            ) : renderProjectTitle && phase !== "no-projects" ? (
-              renderProjectTitle(title)
-            ) : (
-              <h1 className="min-w-0 truncate text-6 font-bold text-foreground">
-                {title}
-              </h1>
-            )}
+            <nav
+              aria-label="Breadcrumb"
+              className="flex min-w-0 items-baseline gap-2"
+            >
+              <Link
+                href={PROJECTS_PATH}
+                className="-ml-1.5 shrink-0 rounded-lg px-1.5 text-6 font-semibold text-muted-foreground outline-none transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+              >
+                Projects
+              </Link>
+              <span
+                aria-hidden="true"
+                className="shrink-0 text-6 text-muted-foreground/50"
+              >
+                /
+              </span>
+              {title === null ? (
+                // One line of the text-6 title (26px line), so the header does
+                // not change height when the real title replaces the skeleton.
+                // On the wide one-line header the tabs follow the title's
+                // width, so they move with the project name.
+                <div className="flex h-[26px] items-center self-center text-6">
+                  <TitleSkeleton />
+                </div>
+              ) : renderProjectTitle ? (
+                renderProjectTitle(title)
+              ) : (
+                <h1 className="min-w-0 truncate text-6 font-bold text-foreground">
+                  {title}
+                </h1>
+              )}
+            </nav>
             {subtitle ? (
               <p className="shrink-0 text-4 whitespace-nowrap text-muted-foreground">
                 {subtitle}
@@ -257,7 +283,7 @@ export function TicketsDesktop(props: TicketsDesktopProps) {
               </DropdownMenuContent>
             </DropdownMenu>
             <ThemeToggle />
-            {phase !== "no-projects" ? (
+            {phase !== "not-found" ? (
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
@@ -299,8 +325,8 @@ export function TicketsDesktop(props: TicketsDesktopProps) {
 
       {phase === "error" ? (
         <LoadError onRetry={onRetry} />
-      ) : phase === "no-projects" ? (
-        <NoProjects onNewProject={onNewProject} />
+      ) : phase === "not-found" ? (
+        <ProjectNotFound projectKey={title ?? ""} />
       ) : (
         // Keyed by view so switching starts the new view at the top.
         <div
@@ -315,13 +341,28 @@ export function TicketsDesktop(props: TicketsDesktopProps) {
           )}
         >
           {phase === "loading" ? (
-            view === "list" ? (
+            view === "milestones" ? (
+              <MilestonesSkeleton />
+            ) : view === "list" ? (
               <ListSkeleton />
             ) : view === "table" ? (
               <TableSkeleton />
             ) : (
               <BoardSkeleton />
             )
+          ) : view === "milestones" ? (
+            <TicketMilestonesView
+              tickets={tickets}
+              matchesFilters={matchesFilters}
+              filtersActive={filtersActive}
+              projectEmpty={projectEmpty}
+              highlightId={highlightId}
+              onOpenTicket={onOpenTicket}
+              onNewTicket={onNewTicket}
+              onNewTicketInMilestone={onNewTicketInMilestone}
+              onNewMilestone={onNewMilestone}
+              onClearFilters={onClearFilters}
+            />
           ) : view === "list" ? (
             <TicketListView
               lanes={lanes}

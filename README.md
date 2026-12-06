@@ -164,7 +164,7 @@ npm run db:migrate
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000), create an account, and press `n` for your first task.
+Open [http://localhost:3002](http://localhost:3002), create an account, and press `n` for your first task.
 
 ### Upgrading
 
@@ -354,8 +354,9 @@ Each key can be revoked at any time.
 |---|---|
 | `npm run dev` | Start the dev server. |
 | `npm run lint` | Run ESLint. |
+| `npm run typecheck` | Generate Next.js route types, then type-check the whole app. |
 | `npm test` | Run unit and API tests. |
-| `npm run test:cli` | Run the `mt` tests against a running dev server (`http://localhost:3100`, or set `MT_TEST_SERVER`). |
+| `npm run test:cli` | Run the `mt` tests against a running dev server (`http://localhost:3002`, or set `MT_TEST_SERVER`). |
 | `npm run db:generate -- --name <what>` | Write a new migration from changes in `src/db/schema.ts`. |
 | `npm run db:migrate:dev` | Apply new migrations to the development database. |
 | `npm run db:migrate` | Apply new migrations to the database in `.env.local`. |

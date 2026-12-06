@@ -59,14 +59,22 @@ export async function cleanupUsers() {
   if (ids.length === 0) return
   const db = getDb()
   // Projects cascade to tickets and notes; tickets carry their own user_id, so
-  // delete those explicitly too. Each delete is attempted even if one fails.
-  const results = await Promise.allSettled([
-    db.delete(tickets).where(inArray(tickets.userId, ids)),
-    db.delete(projects).where(inArray(projects.userId, ids)),
-    db.delete(apiKeys).where(inArray(apiKeys.userId, ids)),
-  ])
-  const failed = results.find((r) => r.status === "rejected")
-  if (failed) throw (failed as PromiseRejectedResult).reason
+  // delete any left over too. One after another: concurrent deletes of the
+  // same ticket rows deadlock (40P01). Each is attempted even if one fails.
+  const deletes = [
+    () => db.delete(projects).where(inArray(projects.userId, ids)),
+    () => db.delete(tickets).where(inArray(tickets.userId, ids)),
+    () => db.delete(apiKeys).where(inArray(apiKeys.userId, ids)),
+  ]
+  const failures: unknown[] = []
+  for (const run of deletes) {
+    try {
+      await run()
+    } catch (error) {
+      failures.push(error)
+    }
+  }
+  if (failures.length > 0) throw failures[0]
   createdUserIds.clear()
 }
 

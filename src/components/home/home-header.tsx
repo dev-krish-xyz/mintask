@@ -369,9 +369,9 @@ export function HomeMoreMenu({
           Sync unfinished
         </DropdownMenuItem>
         <DropdownMenuItem asChild>
-          <Link href="/tickets">
+          <Link href="/projects">
             <SquareKanban aria-hidden="true" />
-            Tickets
+            Projects
           </Link>
         </DropdownMenuItem>
         {children}

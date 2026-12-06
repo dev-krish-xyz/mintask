@@ -14,6 +14,15 @@ export const OPEN_STATUSES: readonly TicketStatus[] = [
   "in_review",
 ]
 
+/** Work order: work in flight first, finished work last. */
+export const STATUS_RANK: Record<TicketStatus, number> = {
+  in_progress: 0,
+  in_review: 1,
+  todo: 2,
+  backlog: 3,
+  done: 4,
+}
+
 export const STATUS_LABELS: Record<TicketStatus, string> = {
   backlog: "Backlog",
   todo: "Todo",

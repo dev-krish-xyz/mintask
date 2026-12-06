@@ -12,8 +12,8 @@ import { apiKeys } from "@/db/schema"
 import { sweepStale } from "../api/global-cleanup"
 import { cleanupUsers, createTestUser, type TestUser } from "../api/helpers"
 
-// Override with MT_TEST_SERVER when a dev server already runs on another port.
-const SERVER = process.env.MT_TEST_SERVER ?? "http://localhost:3100"
+// Override with MT_TEST_SERVER to test against a server on another port.
+const SERVER = process.env.MT_TEST_SERVER ?? "http://localhost:3002"
 const BIN = path.resolve(__dirname, "../../bin/mt.mjs")
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "mt-cli-home-"))
 
@@ -71,7 +71,7 @@ beforeAll(async () => {
   try {
     await fetch(`${SERVER}/api/v1/projects`, { signal: AbortSignal.timeout(10_000) })
   } catch {
-    throw new Error(`CLI tests need a running dev server at ${SERVER} (start it with: npm run dev -- -p 3100)`)
+    throw new Error(`CLI tests need a running dev server at ${SERVER} (start it with: npm run dev)`)
   }
   // The CLI config has no globalSetup: sweep rows left by crashed runs here.
   await sweepStale()
@@ -90,7 +90,7 @@ describe("mt cli", () => {
     const home = tempHome("mt-cli-login-")
     try {
       const r = await mt(["login"], { key: null, stdin: `${user.key}\n`, home })
-      expect(r.code).toBe(0)
+      expect(r.code, r.stderr).toBe(0)
       expect(r.stdout).toBe(`Logged in to ${SERVER}\n`)
       expect(r.stdout + r.stderr).not.toContain(user.key)
       const file = path.join(home, ".config/mintask/config.json")
@@ -267,7 +267,7 @@ describe("mt cli", () => {
     const g = await mt(["--help"], { key: null })
     expect(g.code).toBe(0)
     expect(g.stdout).toMatch(/^usage: mt <command>/m)
-    for (const cmd of ["login", "projects", "list", "show", "add", "move", "edit", "link", "note", "rm", "import", "board"]) {
+    for (const cmd of ["login", "projects", "list", "ready", "show", "add", "move", "edit", "link", "note", "rm", "import", "board"]) {
       const r = await mt([cmd, "--help"], { key: null })
       expect(r.code, cmd).toBe(0)
       expect(r.stdout, cmd).toMatch(new RegExp(`^usage: mt ${cmd}`))
@@ -297,7 +297,8 @@ describe("mt cli", () => {
   })
 
   it("project rename keeps the key; project delete needs --yes off a TTY and removes the tickets", async () => {
-    const key = `${projectKey.slice(0, 4)}Z`
+    // Differs from projectKey in its last letter, so the two never collide.
+    const key = `${projectKey.slice(0, 4)}${projectKey.endsWith("Z") ? "Y" : "Z"}`
     await ok(["project", "add", key, "Short lived"])
     await ok(["add", "first", "--project", key])
     await ok(["add", "second", "--project", key])
@@ -367,6 +368,52 @@ describe("mt cli", () => {
     expect((await show(id)).notes.map((n) => n.text)).not.toContain("bad model")
 
     expect(await ok(["rm", id, "--yes"])).toBe(`deleted ${id}\n`)
+  })
+
+  it("--blocked-by sets and clears blockers, show lists both sides, ready lists what can start", async () => {
+    type Added = { ticket: { key: string; blocked_by: string[]; blocked: boolean } }
+    const add = async (title: string, ...flags: string[]) =>
+      (JSON.parse(await ok(["add", title, "--project", projectKey, "--milestone", "B1", ...flags, "--json"])) as Added)
+        .ticket
+    const a = await add("blocker A", "--status", "todo")
+    const b = await add("blocker B", "--status", "todo")
+    const c = await add("waits on both", "--status", "todo", "--blocked-by", `${a.key}, ${b.key}`)
+    await add("B1 milestone", "--kind", "milestone", "--status", "todo")
+    await add("parked", "--status", "backlog")
+    expect(c.blocked_by).toEqual([a.key, b.key])
+    expect(c.blocked).toBe(true)
+
+    const shownC = await ok(["show", c.key])
+    expect(shownC).toContain("blocked by (2):")
+    expect(shownC).toMatch(new RegExp(`^  ${a.key} +todo +blocker A$`, "m"))
+    expect(shownC).toMatch(new RegExp(`^  ${b.key} +todo +blocker B$`, "m"))
+    expect(shownC).not.toContain("blocks (")
+    const shownA = await ok(["show", a.key])
+    expect(shownA).toContain("blocks (1):")
+    expect(shownA).toMatch(new RegExp(`^  ${c.key} +todo +waits on both$`, "m"))
+    expect(shownA).not.toContain("blocked by (")
+
+    const ready = ["ready", "--project", projectKey.toLowerCase(), "--milestone", "B1"]
+    expect(ids(await ok(ready)).sort()).toEqual([a.key, b.key].sort())
+    await ok(["move", a.key, "in_review"])
+    expect(ids(await ok(ready))).toEqual([b.key])
+    await ok(["move", b.key, "done"])
+    expect(ids(await ok(ready))).toEqual([c.key])
+    expect(await ok(["ready", "--project", projectKey, "--milestone", "ZZ9"])).toBe(
+      `nothing ready in ${projectKey} ZZ9\n`
+    )
+    const readyJson = JSON.parse(await ok([...ready, "--json"])) as Record<string, unknown>
+    const listJson = JSON.parse(await ok(["list", "--project", projectKey, "--json"])) as Record<string, unknown>
+    expect(Object.keys(readyJson).sort()).toEqual(Object.keys(listJson).sort())
+    expect((readyJson.tickets as { key: string }[]).map((t) => t.key)).toEqual([c.key])
+    expectFail(await mt(["ready"]), /--project is required/)
+
+    const cleared = JSON.parse(await ok(["edit", c.key, "--blocked-by", "", "--json"])) as Added
+    expect(cleared.ticket.blocked_by).toEqual([])
+    expect(cleared.ticket.blocked).toBe(false)
+    expect(await ok(["show", c.key])).not.toContain("blocked by (")
+    const reset = JSON.parse(await ok(["edit", c.key, "--blocked-by", a.key, "--json"])) as Added
+    expect(reset.ticket.blocked_by).toEqual([a.key])
   })
 
   it("a revoked key exits 1 with the unauthorized message", async () => {

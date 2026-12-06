@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "tickets_project_milestone_name" ON "tickets" USING btree ("project_id",coalesce("ref", "milestone")) WHERE "tickets"."kind" = 'milestone';
