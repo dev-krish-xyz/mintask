@@ -137,9 +137,26 @@ CB-1   todo         M0  M0    Foundation
 CB-12  in_progress  M0  M0-2  db roles and RLS
 ```
 
+### mt ready --project KEY
+
+Lists the tickets you can start now, in board order.
+A ticket is ready when its status is `todo`, it is not a milestone, and every ticket it is blocked by is in `in_review` or `done`.
+`--project KEY` is required.
+`--milestone M` limits it to one milestone.
+The output and the `--json` shape are the same as `mt list`.
+
+```sh
+$ mt ready --project CB --milestone M0
+CB-14  todo  M0  M0-3  policies
+```
+
+When nothing is ready, it prints `nothing ready in CB M0`.
+
 ### mt show ID
 
-Shows one ticket: its line, its fields, its body, its children and its notes.
+Shows one ticket: its line, its fields, its body, what it is blocked by, what it blocks, its children and its notes.
+Each linked ticket shows its key, status and title.
+A section with nothing in it is left out.
 
 ```sh
 $ mt show CB-12
@@ -158,6 +175,12 @@ model      claude-opus-5-5
 
 Short markdown.
 
+blocked by (1):
+  CB-11  done  db schema
+
+blocks (1):
+  CB-15  todo  api routes
+
 children (1):
   CB-14  backlog  M0  M0-3  policies
 
@@ -172,10 +195,14 @@ A note written with a model shows it in brackets after the author.
 
 Creates a ticket and prints its line.
 New tickets default to kind `task` and status `backlog`.
-Optional flags: `--milestone`, `--kind`, `--parent` (`CB-3`, `CB:M0` or a bare ref like `M0`), `--brief PATH`, `--ref REF`, `--body TEXT`, `--status`, `--priority P`, `--due YYYY-MM-DD` and `--model NAME` (see [AI model](#ai-model)).
+Optional flags: `--milestone`, `--kind`, `--parent` (`CB-3`, `CB:M0` or a bare ref like `M0`), `--blocked-by LIST`, `--brief PATH`, `--ref REF`, `--body TEXT`, `--status`, `--priority P`, `--due YYYY-MM-DD` and `--model NAME` (see [AI model](#ai-model)).
+
+`--blocked-by` lists the tickets this one waits on, comma separated, each written like `--parent`.
+Blockers must be in the same project.
+A ticket cannot block itself, and blockers that would form a loop are refused.
 
 ```sh
-$ mt add "db roles and RLS" --project CB --milestone M0 --kind brief --ref M0-2 --parent M0
+$ mt add "db roles and RLS" --project CB --milestone M0 --kind brief --ref M0-2 --parent M0 --blocked-by CB-11
 CB-12  backlog  M0  M0-2  db roles and RLS
 ```
 
@@ -191,8 +218,9 @@ CB-12  in_progress  M0  M0-2  db roles and RLS
 
 ### mt edit ID
 
-Changes one or more fields: `--title`, `--milestone`, `--kind`, `--parent`, `--brief`, `--pr`, `--body`, `--ref`, `--priority` and `--due`.
+Changes one or more fields: `--title`, `--milestone`, `--kind`, `--parent`, `--blocked-by`, `--brief`, `--pr`, `--body`, `--ref`, `--priority` and `--due`.
 An empty value clears an optional field, for example `--pr ""` or `--due ""`.
+`--blocked-by LIST` replaces the whole list of blockers, and `--blocked-by ""` clears it.
 An unknown priority or a date that is not on the calendar is rejected before anything is sent.
 At least one flag is required.
 Use `mt move` to change the status.
@@ -293,6 +321,8 @@ Unknown flags are errors.
 - Always pass `--yes` to `mt rm`, because there is no terminal to confirm on.
 - Check the exit code: 0 means it worked, 1 means it did not, and stderr says why.
 - Find your work with `mt list --mine-open --project CB`, then `mt show CB-12`.
+- Pick the next ticket with `mt ready --project CB`: it lists only work whose blockers are in review or done.
+- Record the order of work with `--blocked-by` on `mt add` or `mt edit`, and check it with `mt show`.
 - Move tickets as you go: `mt move CB-12 in_progress`, then `mt link CB-12 --pr <url>` and `mt move CB-12 in_review`.
 - Leave a short `mt note` when you stop, so the next agent knows where things stand.
 - Quote text arguments, and write values that start with a dash as `--body=-text`.
