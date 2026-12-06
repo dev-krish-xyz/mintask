@@ -22,6 +22,20 @@
       "when": 1796565266071,
       "tag": "0002_unique-milestone-names",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796588675214,
+      "tag": "0003_cli-logins",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796591855235,
+      "tag": "0004_cli-login-location",
+      "breakpoints": true
     }
   ]
 }

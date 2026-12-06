@@ -33,8 +33,12 @@ async function sweep(prefix: string, before?: Date) {
   const cutoff = before ?? new Date(8.64e15)
   // Projects cascade to tickets and ticket_notes; workspaces cascade to
   // tasks/subtasks; auth_users cascades to auth_sessions/auth_accounts.
-  // api_keys and the user_id text columns have no FK, so they are explicit.
+  // api_keys, cli_logins, cli_login_code_misses and the user_id text columns
+  // have no FK, so they are explicit. Pending cli_logins have no user yet;
+  // the start endpoint deletes them once expired.
   await sql.transaction([
+    sql`delete from cli_logins where starts_with(user_id, ${prefix}) and created_at < ${cutoff}`,
+    sql`delete from cli_login_code_misses where starts_with(user_id, ${prefix}) and created_at < ${cutoff}`,
     sql`delete from api_keys where starts_with(user_id, ${prefix}) and created_at < ${cutoff}`,
     sql`delete from tickets where starts_with(user_id, ${prefix}) and created_at < ${cutoff}`,
     sql`delete from projects where starts_with(user_id, ${prefix}) and created_at < ${cutoff}`,

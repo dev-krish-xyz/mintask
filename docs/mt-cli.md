@@ -17,33 +17,99 @@ You can also run it without linking as `node bin/mt.mjs`.
 
 ## Log in
 
-Create an API key in the app, from the menu on the Tickets page header.
-Then run:
+A server is one running copy of mintask, named by its URL, such as the live site `https://mintask.vercel.app` or a local copy at `http://localhost:3002`.
+Each server has its own accounts, projects and API keys, and a key from one never works on another.
+
+`mt` logs in with a browser login, so you never type or paste an API key:
 
 ```sh
 mt login
 ```
 
-`mt` asks for the key without echoing it, checks it against the server, and saves it.
-On success it prints `Logged in to https://mintask.vercel.app`.
-To use another server, pass `--url`, for example `mt login --url http://localhost:3100`.
-If the URL is plain `http` and not this machine (`localhost`, `127.0.0.1` or `[::1]`), `mt login` prints a warning, because the key would travel unencrypted.
-When stdin is not a terminal, `mt login` reads the key from the first line of stdin, for example `printf '%s\n' "$KEY" | mt login`.
-`mt` never prints the key.
+`mt` prints a short login code and a link, and opens the link in your browser:
+
+```
+Your login code: ABCD-EFGH
+Open https://mintask.vercel.app/device?code=ABCD-EFGH and approve
+```
+
+Sign in to mintask in that browser if you are not already.
+The page shows the login code and the name of the computer asking to sign in.
+Check that the code matches the one in your terminal, then click **Approve**.
+Click **Deny** if you did not start this login.
+`mt` waits until you decide, then saves a new API key named `mt on <machine>`, for example `mt on studio`, with a long machine name shortened.
+Set `MINTASK_MACHINE_NAME` to use another machine name than this computer's host name, for example in CI.
+On success it prints `Logged in to <server> as <email> (<key name>)`.
+The login code works for 10 minutes and only once; if it expires or you deny it, `mt login` fails, and you can run it again for a new code.
+
+Logging in again to the same server replaces that server's key: the old key stops working as soon as the new one is issued.
+The new key shows in the app's API keys dialog, where you can revoke it at any time.
+You can hold at most 20 active API keys; at the limit, the page asks you to revoke one first.
+
+Flags:
+
+- `--server URL` logs in to that server, for example `mt login --server http://localhost:3002`; `--url` is an older name for the same flag.
+- `--default` makes that server the default server.
+- `--no-browser` only prints the link, for when the browser is on another machine; `mt` also skips the browser over SSH and on Linux without a display.
+- `--with-key` reads an existing API key from standard input instead, checks it with the server, and saves it, for headless setups such as CI: `mt login --with-key < key.txt`.
+  Create that key in the app, from the **API keys** item in the menu on the Projects page.
+
+If the server URL is plain `http` and not this machine (`localhost`, `127.0.0.1` or `[::1]`), `mt login` prints a warning, because the key would travel unencrypted.
+`mt` never prints an API key.
 
 ## Config
 
-`mt` reads two settings:
-
-| Setting | Env var | Config file field | Default |
-| --- | --- | --- | --- |
-| Server URL | `MINTASK_URL` | `url` | `https://mintask.vercel.app` |
-| API key | `MINTASK_API_KEY` | `api_key` | none |
-
-The config file is `~/.config/mintask/config.json`, written by `mt login`.
+The config file is `~/.config/mintask/config.json`, written by `mt login`, `mt use` and `mt logout`.
+It keeps one API key per server, so logging in to your local server never logs you out of the live site.
+It also names a default server: the server `mt` talks to when a command names no server.
 Its folder has mode 700 and the file has mode 600, so only you can read it.
-An env var wins over the config file, one setting at a time.
-A trailing slash on the URL is ignored.
+
+The first server you log in to becomes the default server.
+After that the default server changes only when you ask, with `mt login --default` or `mt use`.
+An older config file with a single `url` and `api_key` keeps working: that server becomes the default, and the file is rewritten in the new shape on the next change.
+
+Each command picks its server in this order:
+
+1. `--server URL`, which every command accepts.
+2. The `MINTASK_URL` env var.
+3. The default server in the config file.
+4. `https://mintask.vercel.app`.
+
+Each command then uses the API key saved for that server.
+The `MINTASK_API_KEY` env var overrides it, but only for its own server: the one `MINTASK_URL` names, or the default server when `MINTASK_URL` is unset.
+So `mt projects --server <other URL>` never sends `MINTASK_API_KEY` to another server.
+Server URLs are compared without case in the scheme and host, and without a trailing slash or path.
+
+## Servers
+
+### mt status
+
+Checks a server and prints its URL, whether it is the default server, its health, the signed-in user and the API key name.
+
+```sh
+$ mt status
+server   https://mintask.vercel.app
+default  yes
+health   ok
+user     Ada <ada@example.com>
+key      mt on studio
+```
+
+`--server URL` checks another server, and `--all` checks every saved server.
+`mt status` exits with 1 when any checked server is unhealthy or cannot be reached, has no saved key, or rejects its key, and adds a `problem` line saying why.
+Health comes from `GET /api/health`, which needs no key and answers `{ "ok": true }` when the server and its database work.
+
+### mt use
+
+`mt use URL` makes a saved server the default server, for example `mt use http://localhost:3002`.
+It fails for a server you have not logged in to.
+
+### mt logout
+
+`mt logout` revokes the API key on the server and removes the server from the config file.
+`--server URL` logs out of another server.
+Logging out of the default server leaves no default server, so later commands use `MINTASK_URL` or the live site until you run `mt use` or log in again.
+If the server cannot be reached, `mt logout` still removes the key from the file and prints a warning; revoke the key in the app's API keys dialog then.
 
 ## AI model
 
@@ -301,21 +367,40 @@ no milestone  (1 open)
 
 Every command accepts `--json`.
 It prints the raw API response as JSON and nothing else.
-`mt login --json` prints `{ "logged_in": true, "url": ..., "config": ... }`, never the key.
 `mt board --json` prints the ticket list it counted.
+`mt status --json` prints `{ "ok": ..., "servers": [ { "server", "default", "health", "ok", "user", "key", "error" } ] }`.
+
+`mt login --json` prints one JSON line as soon as the login code exists, then one final line with the outcome, and never the API key:
+
+```
+{"event":"code","login_code":"ABCD-EFGH","verification_url_complete":"https://mintask.vercel.app/device?code=ABCD-EFGH","expires_in":600}
+{"event":"logged_in","server":"https://mintask.vercel.app","user":{"name":"Ada","email":"ada@example.com"},"key_name":"mt on studio","default":true}
+```
+
+When the login fails, the final line is `{ "event": "error", "code", "message" }` and `mt` exits with 1.
+The codes are `access_denied` (denied in the browser), `expired_token` (the login code expired), `invalid_grant` (the login is no longer valid) and `login_failed`.
+If the login cannot even start, for example because the server cannot be reached, there is no code line, only the error on stderr.
+`mt login --with-key --json` prints `{ "logged_in": true, "server", "default", "user", "key_name", "config" }`.
 
 ## Errors and exit codes
 
 `mt` exits with 0 on success and 1 on any error.
 An error is one line on stderr, starting with `mt: `, for example `mt: Ticket CB-99 not found`.
+A command with no API key for its server prints `mt: no API key for <url> (run mt login --server <url>, or set MINTASK_API_KEY)`.
 A rejected key prints `mt: unauthorized (check MINTASK_API_KEY or run mt login)`.
+The usual cause is a key from another server; check which server and key `mt` uses with `mt status`, or every saved server with `mt status --all`.
 A server that cannot be reached prints `mt: cannot reach <url>`.
 Requests time out after 30 seconds.
 Unknown flags are errors.
 
 ## For AI agents
 
-- Set `MINTASK_API_KEY` (and `MINTASK_URL` if needed) in the environment, or have a human run `mt login` once.
+- To log in, run `mt login --json --no-browser` in the background, read its first line, and give the human the `verification_url_complete` link and the `login_code`.
+  Wait for the final line: `logged_in` means you are connected.
+  The API key goes straight into the config file, so it never passes through the chat.
+- Check the connection with `mt status`: exit code 0 means the server is healthy and the key works.
+- To read another server without changing the default server, pass `--server URL`; log in to it with `mt login --server URL`, without `--default`.
+- In CI, set `MINTASK_API_KEY` (and `MINTASK_URL` if needed) in the environment, or pipe a key to `mt login --with-key`.
 - Name your model on every write with `--model claude-opus-5-5`, or set `MINTASK_MODEL` once per session.
 - Use `--json` whenever you parse output.
 - Always pass `--yes` to `mt rm`, because there is no terminal to confirm on.

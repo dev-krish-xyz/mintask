@@ -2,6 +2,8 @@ import {
   DELETE as projectDELETE,
   PATCH as projectPATCH,
 } from "@/app/api/v1/projects/[id]/route"
+import { DELETE as ownKeyDELETE } from "@/app/api/v1/me/key/route"
+import { GET as meGET } from "@/app/api/v1/me/route"
 import { GET as projectsGET, POST as projectsPOST } from "@/app/api/v1/projects/route"
 import { POST as importPOST } from "@/app/api/v1/tickets/import/route"
 import { POST as notesPOST } from "@/app/api/v1/tickets/[id]/notes/route"
@@ -27,6 +29,12 @@ async function done(res: Response): Promise<Result> {
  */
 export function client(key: string | null, headers: Record<string, string> = {}) {
   return {
+    me: async () => done(await meGET(request("GET", "/api/v1/me", key))),
+    /** `204` with an empty body on success, so the body is left unread. */
+    revokeOwnKey: async () => {
+      const res = await ownKeyDELETE(request("DELETE", "/api/v1/me/key", key))
+      return { res, status: res.status }
+    },
     listProjects: async () => done(await projectsGET(request("GET", "/api/v1/projects", key))),
     createProject: async (body: unknown) =>
       done(await projectsPOST(request("POST", "/api/v1/projects", key, body))),

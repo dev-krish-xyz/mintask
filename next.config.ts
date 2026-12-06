@@ -8,6 +8,15 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
+        // No page may be framed by another site (clickjacking, e.g. a hidden
+        // /device Approve button). X-Frame-Options covers older browsers.
+        source: "/:path*",
+        headers: [
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+          { key: "X-Frame-Options", value: "DENY" },
+        ],
+      },
+      {
         // The reset link carries its token in the URL; never send it on to
         // other sites as a referrer.
         source: "/reset-password",

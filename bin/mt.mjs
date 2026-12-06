@@ -2,6 +2,7 @@
 // mt: a small command line client for the mintask tickets API (docs/tickets-api.md).
 // Standalone on purpose: Node 20+ built-ins only, no dependencies.
 
+import { spawn } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -21,17 +22,27 @@ const ID_BY_NUMBER = /^[A-Za-z]{2,6}-\d{1,9}$/
 const ID_BY_REF = /^[A-Za-z]{2,6}:[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 const PROJECT_KEY = /^[A-Za-z]{2,6}$/
 
-class CliError extends Error {}
-
-function fail(message) {
-  throw new CliError(message)
+class CliError extends Error {
+  constructor(message, status) {
+    super(message)
+    // The HTTP status when the server refused the request.
+    this.status = status
+  }
 }
 
-// The API key is scrubbed from everything mt writes, as a last line of defense.
-let secret = ""
+function fail(message, status) {
+  throw new CliError(message, status)
+}
+
+// API keys are scrubbed from everything mt writes, as a last line of defense.
+const secrets = new Set()
 
 function scrub(text) {
-  return secret.length >= 4 ? text.split(secret).join("***") : text
+  let out = text
+  for (const secret of secrets) {
+    if (secret.length >= 4) out = out.split(secret).join("***")
+  }
+  return out
 }
 
 function print(lines) {
@@ -40,6 +51,12 @@ function print(lines) {
 }
 
 // ---------------------------------------------------------------- config
+//
+// ~/.config/mintask/config.json keeps one key per server and a default server:
+//   { "default": URL or null, "servers": { URL: { "api_key", "key_name" } } }
+// Server URLs are stored tidied (serverUrl). The old one-server file
+// { "url", "api_key" } is read as one server that is also the default; the
+// next write saves it in the new shape.
 
 function configPath() {
   return path.join(os.homedir(), ".config", "mintask", "config.json")
@@ -56,14 +73,15 @@ function readConfigFile() {
   }
   try {
     const parsed = JSON.parse(text)
-    return parsed && typeof parsed === "object" ? parsed : {}
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {}
   } catch {
     fail(`${file} is not valid JSON`)
   }
 }
 
-function normalizeUrl(raw) {
-  const value = String(raw).trim().replace(/\/+$/, "")
+/** A server URL tidied for saving and comparing: lowercase scheme and host, no path, no trailing slash. */
+function serverUrl(raw) {
+  const value = String(raw).trim()
   let url
   try {
     url = new URL(value)
@@ -73,7 +91,7 @@ function normalizeUrl(raw) {
   if (url.protocol !== "http:" && url.protocol !== "https:") {
     fail(`invalid URL: ${value} (use http or https)`)
   }
-  return value
+  return url.origin
 }
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"])
@@ -84,31 +102,98 @@ function isPlainHttpRemote(value) {
   return url.protocol === "http:" && !LOCAL_HOSTS.has(url.hostname)
 }
 
-function loadConfig() {
-  const env = process.env
-  const file = env.MINTASK_URL && env.MINTASK_API_KEY ? {} : readConfigFile()
-  const url = normalizeUrl(env.MINTASK_URL || file.url || DEFAULT_URL)
-  const key = env.MINTASK_API_KEY || (typeof file.api_key === "string" ? file.api_key : "")
-  return { url, key: key.trim() }
+/** The saved servers and default, from either file shape. */
+function loadSavedConfig() {
+  const file = configPath()
+  const raw = readConfigFile()
+  const config = { default: null, servers: {} }
+  const tidy = (url) => {
+    try {
+      return serverUrl(url)
+    } catch {
+      fail(`${file} names an invalid server URL: ${oneLine(url)}`)
+    }
+  }
+  const savedKey = (value) => (typeof value === "string" ? value.trim() : "")
+
+  if (raw.servers && typeof raw.servers === "object" && !Array.isArray(raw.servers)) {
+    for (const [url, entry] of Object.entries(raw.servers)) {
+      const key = savedKey(entry?.api_key)
+      if (!key) continue
+      config.servers[tidy(url)] = { api_key: key, key_name: typeof entry.key_name === "string" ? entry.key_name : null }
+    }
+    if (typeof raw.default === "string" && raw.default) config.default = tidy(raw.default)
+  } else if (typeof raw.url === "string" || typeof raw.api_key === "string") {
+    const url = tidy(typeof raw.url === "string" && raw.url.trim() ? raw.url : DEFAULT_URL)
+    const key = savedKey(raw.api_key)
+    if (key) config.servers[url] = { api_key: key, key_name: null }
+    config.default = url
+  }
+  return config
 }
 
-function writeConfig(url, key) {
+/** Writes the config atomically (temp file, then rename): file 600, folder 700. */
+function saveConfig(config) {
   const file = configPath()
   const dir = path.dirname(file)
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-  fs.chmodSync(dir, 0o700)
-  fs.writeFileSync(file, JSON.stringify({ url, api_key: key }, null, 2) + "\n", {
-    mode: 0o600,
-  })
-  fs.chmodSync(file, 0o600)
+  const temp = `${file}.${process.pid}.tmp`
+  try {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+    fs.chmodSync(dir, 0o700)
+    const text = JSON.stringify({ default: config.default, servers: config.servers }, null, 2) + "\n"
+    fs.writeFileSync(temp, text, { mode: 0o600 })
+    fs.chmodSync(temp, 0o600)
+    fs.renameSync(temp, file)
+  } catch (error) {
+    fs.rmSync(temp, { force: true })
+    fail(`cannot write ${file} (${error.code ?? "write error"})`)
+  }
   return file
+}
+
+function envAccess() {
+  const env = process.env
+  return {
+    envUrl: env.MINTASK_URL ? serverUrl(env.MINTASK_URL) : null,
+    envKey: (env.MINTASK_API_KEY ?? "").trim(),
+  }
+}
+
+/** The server for a command: --server, then MINTASK_URL, then the config default, then DEFAULT_URL. */
+function chooseServer(flag, config) {
+  if (flag !== undefined) return serverUrl(flag)
+  return envAccess().envUrl ?? config.default ?? DEFAULT_URL
+}
+
+/**
+ * The key to send to a server. MINTASK_API_KEY belongs only to the server
+ * MINTASK_URL names (or to the default when MINTASK_URL is unset); every other
+ * server gets its own saved key, so a key is never sent to another server.
+ */
+function keyFor(url, config) {
+  const { envUrl, envKey } = envAccess()
+  const envHome = envUrl ?? config.default ?? DEFAULT_URL
+  return envKey && url === envHome ? envKey : (config.servers[url]?.api_key ?? "")
+}
+
+/** Server and key for an API command. */
+function loadConfig(flag) {
+  const { envUrl, envKey } = envAccess()
+  // The environment alone is enough: skip the file, so a broken one cannot get in the way.
+  const chosen = flag !== undefined ? serverUrl(flag) : envUrl
+  if (envUrl && envKey && chosen === envUrl) return { url: envUrl, key: envKey }
+  const config = loadSavedConfig()
+  const url = chooseServer(flag, config)
+  return { url, key: keyFor(url, config) }
 }
 
 // ---------------------------------------------------------------- http
 
-async function api(cfg, method, apiPath, body, { inLogin = false, headers = {} } = {}) {
-  if (!cfg.key) fail("no API key (set MINTASK_API_KEY or run mt login)")
-  secret = cfg.key
+const STATUS_TIMEOUT_MS = 10_000
+
+async function api(cfg, method, apiPath, body, { inLogin = false, headers = {}, timeoutMs = TIMEOUT_MS } = {}) {
+  if (!cfg.key) fail(`no API key for ${cfg.url} (run mt login --server ${cfg.url}, or set MINTASK_API_KEY)`)
+  secrets.add(cfg.key)
 
   const init = {
     method,
@@ -119,7 +204,7 @@ async function api(cfg, method, apiPath, body, { inLogin = false, headers = {} }
       accept: "application/json",
       "user-agent": `mt/${VERSION}`,
     },
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    signal: AbortSignal.timeout(timeoutMs),
   }
   if (body !== undefined) {
     init.body = typeof body === "string" ? body : JSON.stringify(body)
@@ -132,7 +217,7 @@ async function api(cfg, method, apiPath, body, { inLogin = false, headers = {} }
     text = await response.text()
   } catch (error) {
     if (error?.name === "TimeoutError") {
-      fail(`cannot reach ${cfg.url} (no answer after ${TIMEOUT_MS / 1000}s)`)
+      fail(`cannot reach ${cfg.url} (no answer after ${timeoutMs / 1000}s)`)
     }
     fail(`cannot reach ${cfg.url}`)
   }
@@ -150,15 +235,75 @@ async function api(cfg, method, apiPath, body, { inLogin = false, headers = {} }
         inLogin
           ? `unauthorized (${cfg.url} rejected this key)`
           : "unauthorized (check MINTASK_API_KEY or run mt login)",
+        401,
       )
     }
     const message = data?.error?.message
-    fail(typeof message === "string" && message ? message : `request failed with HTTP ${response.status}`)
+    fail(
+      typeof message === "string" && message ? message : `request failed with HTTP ${response.status}`,
+      response.status,
+    )
   }
+  if (response.status === 204) return {}
   if (!data || typeof data !== "object") {
     fail(`unexpected response from ${cfg.url} (HTTP ${response.status}, not JSON)`)
   }
   return data
+}
+
+/** GET /api/health, which needs no key: "ok", "unhealthy" (with the HTTP status) or "unreachable". */
+async function checkHealth(url) {
+  try {
+    const response = await fetch(`${url}/api/health`, {
+      headers: { accept: "application/json", "user-agent": `mt/${VERSION}` },
+      signal: AbortSignal.timeout(STATUS_TIMEOUT_MS),
+    })
+    await response.text()
+    return response.ok ? { health: "ok" } : { health: "unhealthy", detail: `HTTP ${response.status}` }
+  } catch {
+    return { health: "unreachable" }
+  }
+}
+
+/** One server's report for mt status; ok only when it is healthy and accepts its key. */
+async function checkServer(url, key, isDefault) {
+  const report = { server: url, default: isDefault, health: "unreachable", ok: false, user: null, key: null, error: null }
+  const { health, detail } = await checkHealth(url)
+  report.health = health
+  let keyState = "-"
+  if (health === "unreachable") {
+    report.error = `cannot reach ${url}`
+  } else if (!key) {
+    keyState = "none saved (run mt login)"
+    report.error = `no API key for ${url}`
+  } else {
+    try {
+      const me = await api({ url, key }, "GET", "/me", undefined, { timeoutMs: STATUS_TIMEOUT_MS })
+      report.user = { name: me.user?.name ?? null, email: me.user?.email ?? null }
+      report.key = { name: me.key?.name ?? null }
+      keyState = dash(report.key.name)
+    } catch (error) {
+      if (!(error instanceof CliError)) throw error
+      keyState = error.status === 401 ? "rejected (revoked or unknown key)" : "-"
+      report.error = error.status === 401 ? `${url} rejected the key` : error.message
+    }
+  }
+  report.ok = health === "ok" && report.key !== null
+  if (!report.ok && !report.error) report.error = `${url} is unhealthy (${detail})`
+
+  // "Name <email>", or whichever part exists; a key without an account row
+  // (the local dev sign-in skip) has neither.
+  const { name, email } = report.user ?? {}
+  const user = name && email ? `${name} <${email}>` : name || email || "-"
+  const fields = [
+    ["server", url],
+    ["default", isDefault ? "yes" : "no"],
+    ["health", health === "unhealthy" ? `unhealthy (${detail})` : health],
+    ["user", user],
+    ["key", keyState],
+  ]
+  if (!report.ok) fields.push(["problem", report.error])
+  return { report, lines: table(fields) }
 }
 
 // ---------------------------------------------------------------- input
@@ -215,40 +360,6 @@ function splitList(raw) {
 // Empty strings clear optional fields.
 function orNull(value) {
   return value === "" ? null : value
-}
-
-function readHidden(prompt) {
-  return new Promise((resolve, reject) => {
-    const stdin = process.stdin
-    let buffer = ""
-    process.stderr.write(prompt)
-    stdin.setRawMode(true)
-    stdin.setEncoding("utf8")
-    stdin.resume()
-
-    const finish = (error) => {
-      stdin.removeListener("data", onData)
-      stdin.setRawMode(false)
-      stdin.pause()
-      process.stderr.write("\n")
-      if (error) reject(error)
-      // Drop terminal escape sequences (bracketed paste) and other control characters.
-      else resolve(buffer.replace(/\x1b\[[0-9;]*[~A-Za-z]/g, "").replace(/[\x00-\x1f\x7f]/g, ""))
-    }
-
-    const onData = (chunk) => {
-      for (const ch of chunk) {
-        if (ch === "\r" || ch === "\n" || ch === "\u0004") return finish()
-        if (ch === "\u0003") return finish(new CliError("cancelled"))
-        if (ch === "\u007f" || ch === "\b") {
-          buffer = buffer.slice(0, -1)
-          continue
-        }
-        buffer += ch
-      }
-    }
-    stdin.on("data", onData)
-  })
 }
 
 function readLine() {
@@ -368,24 +479,344 @@ function modelHeaders(values) {
   return model ? { "x-mintask-model": model } : {}
 }
 
+// The key for mt login --with-key comes from standard input only, never from a
+// prompt or an argument, so it never shows on screen or in shell history.
+async function readKeyFromStdin() {
+  if (process.stdin.isTTY) fail("--with-key reads the key from standard input: mt login --with-key < key.txt")
+  const key = (await readLine()).trim()
+  if (!key) fail("no API key given")
+  return key
+}
+
+// ---------------------------------------------------------------- browser login
+//
+// mt starts a login on the server, shows the code and link, opens the browser,
+// and polls until the login is approved (the server issues a key), denied or
+// expired. The server's errors use the app's envelope: { error: { code, message, interval? } }.
+
+/**
+ * This machine's name for the key name: MINTASK_MACHINE_NAME when set (so tests
+ * and CI can name their keys), else the host name without .local; printable, at
+ * most 40 characters (the server shortens it further for the key name).
+ */
+function machineName() {
+  const raw = process.env.MINTASK_MACHINE_NAME?.trim() || os.hostname().replace(/\.local$/i, "")
+  const name = Array.from(raw.replace(/[^\x20-\x7e]/g, ""))
+    .slice(0, 40)
+    .join("")
+    .trim()
+  return name || "unknown"
+}
+
+/** False over SSH and on Linux without a display, where a browser cannot open for the person. */
+function canOpenBrowser() {
+  const env = process.env
+  if (env.SSH_CONNECTION) return false
+  if (process.platform === "linux" && !env.DISPLAY && !env.WAYLAND_DISPLAY) return false
+  return true
+}
+
+/** The link as a URL when it is on the server mt talks to (same origin), else null. */
+function sameOriginLink(link, url) {
+  try {
+    const parsed = new URL(link)
+    return parsed.origin === new URL(url).origin ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Opens a link in the default browser, with an argument array and no shell; a
+ * failure is ignored, since the link is printed anyway. Test-only: with
+ * MT_TEST_PRINT_BROWSER=1 it prints "mt: test: would open <link>" on stderr
+ * instead, so tests can see what would open without launching a browser.
+ */
+function openBrowser(href) {
+  if (process.env.MT_TEST_PRINT_BROWSER === "1") {
+    process.stderr.write(`mt: test: would open ${href}\n`)
+    return
+  }
+  const [command, args] =
+    process.platform === "darwin"
+      ? ["open", [href]]
+      : process.platform === "win32"
+        ? ["rundll32", ["url.dll,FileProtocolHandler", href]]
+        : ["xdg-open", [href]]
+  try {
+    const child = spawn(command, args, { stdio: "ignore", detached: true })
+    child.on("error", () => {})
+    child.unref()
+  } catch {
+    // No browser opener here; the printed link still works.
+  }
+}
+
+/** POSTs JSON without a key; returns the status and parsed body (null when not JSON). */
+async function postJson(url, apiPath, body) {
+  let response
+  let text
+  try {
+    response = await fetch(`${url}/api/v1${apiPath}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json", "user-agent": `mt/${VERSION}` },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    })
+    text = await response.text()
+  } catch (error) {
+    if (error?.name === "TimeoutError") fail(`cannot reach ${url} (no answer after ${TIMEOUT_MS / 1000}s)`)
+    fail(`cannot reach ${url}`)
+  }
+  try {
+    return { status: response.status, data: text ? JSON.parse(text) : null }
+  } catch {
+    return { status: response.status, data: null }
+  }
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/** Writes one line to stdout and waits until it has gone out, so a reader sees it at once. */
+function emit(line) {
+  return new Promise((resolve) => process.stdout.write(scrub(line) + "\n", () => resolve()))
+}
+
+class LoginError extends CliError {
+  constructor(code, message) {
+    super(message)
+    this.code = code
+  }
+}
+
+const LOGIN_ERRORS = {
+  access_denied: "the login was denied in the browser",
+  expired_token: "the login code expired before it was approved (run mt login again)",
+  invalid_grant: "this login is no longer valid (run mt login again)",
+}
+
+/** Polls until the server issues a key; throws a LoginError when it is denied or expires. */
+async function pollForKey(url, start) {
+  const deadline = Date.now() + start.expires_in * 1000
+  let interval = start.interval
+  let unreachable = 0
+  for (;;) {
+    const wait = Math.min(interval * 1000, deadline - Date.now())
+    if (wait <= 0) throw new LoginError("expired_token", LOGIN_ERRORS.expired_token)
+    await sleep(wait)
+    if (Date.now() >= deadline) throw new LoginError("expired_token", LOGIN_ERRORS.expired_token)
+
+    let reply
+    try {
+      reply = await postJson(url, "/cli-login/token", { device_secret: start.device_secret })
+    } catch (error) {
+      // A network blip should not end a login the person may be approving right now.
+      if (++unreachable >= 3) throw error
+      continue
+    }
+    unreachable = 0
+    const { status, data } = reply
+    if (status === 200 && typeof data?.api_key === "string" && data.api_key) return data
+
+    const code = data?.error?.code
+    if (code === "authorization_pending") continue
+    if (code === "slow_down") {
+      const next = Number(data.error.interval)
+      // The server caps this at 60s; cap it here too so a bad answer cannot stall the login.
+      interval = Math.min(Number.isFinite(next) && next > interval ? next : interval + 5, 60)
+      continue
+    }
+    if (status >= 500) continue
+    if (Object.hasOwn(LOGIN_ERRORS, code)) throw new LoginError(code, LOGIN_ERRORS[code])
+    const message = data?.error?.message
+    throw new LoginError(
+      typeof code === "string" ? code : "login_failed",
+      typeof message === "string" && message ? message : `login failed with HTTP ${status}`,
+    )
+  }
+}
+
+async function browserLogin({ url, config, values }) {
+  const json = Boolean(values.json)
+  const replaces = config.servers[url]?.api_key ?? null
+  if (replaces) secrets.add(replaces)
+
+  const { status, data } = await postJson(url, "/cli-login", { machine_name: machineName(), replaces_key: replaces })
+  if (status !== 200) {
+    const message = data?.error?.message
+    fail(typeof message === "string" && message ? message : `cannot start a login on ${url} (HTTP ${status})`, status)
+  }
+  const start = data
+  const valid =
+    typeof start?.device_secret === "string" &&
+    typeof start.login_code === "string" &&
+    typeof start.verification_url_complete === "string" &&
+    Number(start.expires_in) > 0
+  if (!valid) fail(`unexpected response from ${url} (not a login start)`)
+  secrets.add(start.device_secret)
+  start.expires_in = Number(start.expires_in)
+  start.interval = Number(start.interval) > 0 ? Number(start.interval) : 5
+
+  const link = start.verification_url_complete
+  if (json) {
+    await emit(
+      JSON.stringify({ event: "code", login_code: start.login_code, verification_url_complete: link, expires_in: start.expires_in }),
+    )
+  } else {
+    await emit(`Your login code: ${oneLine(start.login_code)}`)
+    await emit(`Open ${oneLine(link)} and approve`)
+  }
+  // Only a link on this server is opened: a server must not make mt open other sites.
+  const safe = sameOriginLink(link, url)
+  if (!safe) {
+    process.stderr.write(`mt: warning: the login link is not on ${url}; not opening it\n`)
+  } else if (!values["no-browser"] && canOpenBrowser()) {
+    openBrowser(safe.href)
+  }
+
+  let issued
+  try {
+    issued = await pollForKey(url, start)
+  } catch (error) {
+    if (json) {
+      const code = error instanceof LoginError ? error.code : "login_failed"
+      const message = error instanceof CliError ? error.message : String(error?.message ?? error)
+      await emit(JSON.stringify({ event: "error", code, message }))
+    }
+    throw error
+  }
+
+  const key = issued.api_key
+  secrets.add(key)
+  const keyName = typeof issued.key_name === "string" ? issued.key_name : null
+  const user = issued.user && typeof issued.user === "object" ? issued.user : null
+  // Read the config again: another mt may have changed it during the wait.
+  const latest = loadSavedConfig()
+  saveLogin(latest, url, key, keyName, values.default)
+  const isDefault = latest.default === url
+  const who = user?.email ? ` as ${user.email}` : ""
+  return {
+    compactJson: true,
+    json: { event: "logged_in", server: url, user, key_name: keyName, default: isDefault },
+    lines: [`Logged in to ${url}${who} (${dash(keyName)})`],
+  }
+}
+
+/** Saves a checked key for a server; it becomes the default only when asked or when there is none. */
+function saveLogin(config, url, key, keyName, makeDefault) {
+  config.servers[url] = { api_key: key, key_name: keyName }
+  if (makeDefault || !config.default) config.default = url
+  return saveConfig(config)
+}
+
 const COMMANDS = {
   login: {
-    usage: "mt login [--url URL]",
-    desc: "Check an API key and save it to ~/.config/mintask/config.json",
+    usage: "mt login [--server URL] [--default] [--no-browser] [--with-key]",
+    desc:
+      "Log in to a server in the browser: shows a login code and link, opens the browser, and waits for you to " +
+      "approve; saves the key in ~/.config/mintask/config.json, one key per server, replacing the old one. " +
+      "With --json, the first line holds the code and link and the last line the outcome. " +
+      "The key is named mt on <machine>; MINTASK_MACHINE_NAME replaces this machine's host name",
     options: {
-      url: { type: "string", arg: "URL", desc: `Server URL (default: MINTASK_URL, the config file, or ${DEFAULT_URL})` },
+      "no-browser": { type: "boolean", desc: "Only print the link (also skipped over SSH or without a display)" },
+      "with-key": { type: "boolean", desc: "Read an API key from standard input: mt login --with-key < key.txt" },
+      default: { type: "boolean", desc: "Make this server the default (it is anyway when there is none)" },
+      url: { type: "string", arg: "URL", desc: "Same as --server" },
     },
     async run({ values }) {
-      const url = normalizeUrl(values.url ?? loadConfig().url)
+      if (values.url !== undefined && values.server !== undefined) fail("use --server or --url, not both")
+      const config = loadSavedConfig()
+      const url = chooseServer(values.server ?? values.url, config)
       if (isPlainHttpRemote(url)) {
         process.stderr.write(`mt: warning: ${url} is not https; your key would be sent in plain text\n`)
       }
-      const raw = process.stdin.isTTY ? await readHidden("API key: ") : await readLine()
-      const key = raw.trim()
-      if (!key) fail("no API key given")
-      await api({ url, key }, "GET", "/projects", undefined, { inLogin: true })
-      const file = writeConfig(url, key)
-      return { json: { logged_in: true, url, config: file }, lines: [`Logged in to ${url}`] }
+      if (!values["with-key"]) return browserLogin({ url, config, values })
+
+      const key = await readKeyFromStdin()
+      const me = await api({ url, key }, "GET", "/me", undefined, { inLogin: true })
+      const keyName = typeof me.key?.name === "string" ? me.key.name : null
+      const file = saveLogin(config, url, key, keyName, values.default)
+      return {
+        json: {
+          logged_in: true,
+          server: url,
+          default: config.default === url,
+          user: me.user ?? null,
+          key_name: keyName,
+          config: file,
+        },
+        lines: [`Logged in to ${url} as ${dash(me.user?.email)} (${dash(keyName)})`],
+      }
+    },
+  },
+
+  use: {
+    usage: "mt use URL",
+    desc: "Make a saved server the default",
+    options: {},
+    args: [1, 1, `a saved server URL, for example: mt use ${DEFAULT_URL}`],
+    async run({ values, positionals: [raw] }) {
+      if (values.server !== undefined) fail("mt use takes the server as its argument, not --server")
+      const config = loadSavedConfig()
+      const url = serverUrl(raw)
+      if (!config.servers[url]) fail(`${url} is not a saved server (log in first: mt login --server ${url})`)
+      config.default = url
+      const file = saveConfig(config)
+      return { json: { default: url, config: file }, lines: [`Default server is now ${url}`] }
+    },
+  },
+
+  logout: {
+    usage: "mt logout [--server URL]",
+    desc: "Revoke the saved key on a server and remove the server from the config file",
+    options: {},
+    async run({ values }) {
+      const config = loadSavedConfig()
+      const url = chooseServer(values.server, config)
+      const entry = config.servers[url]
+      if (!entry) fail(`not logged in to ${url}`)
+      let warning = null
+      try {
+        await api({ url, key: entry.api_key }, "DELETE", "/me/key", undefined, { timeoutMs: STATUS_TIMEOUT_MS })
+      } catch (error) {
+        if (!(error instanceof CliError)) throw error
+        // A 401 means the key is already revoked or unknown: nothing is left to revoke.
+        if (error.status !== 401) {
+          warning = `could not revoke the key on ${url} (${error.message}); revoke it in the app's API keys dialog`
+        }
+      }
+      delete config.servers[url]
+      if (config.default === url) config.default = null
+      const file = saveConfig(config)
+      if (warning) process.stderr.write(`mt: warning: ${scrub(oneLine(warning))}\n`)
+      return {
+        json: { logged_out: true, server: url, revoked: warning === null, config: file },
+        lines: [`Logged out of ${url}`],
+      }
+    },
+  },
+
+  status: {
+    usage: "mt status [--server URL] [--all]",
+    desc: "Check a server's health, signed-in user and key name; exits 1 if anything is wrong",
+    options: {
+      all: { type: "boolean", desc: "Check every saved server" },
+    },
+    async run({ values }) {
+      if (values.all && values.server !== undefined) fail("use --server or --all, not both")
+      const config = loadSavedConfig()
+      const urls = values.all ? Object.keys(config.servers) : [chooseServer(values.server, config)]
+      if (urls.length === 0) fail("no saved servers (run mt login)")
+      const checks = await Promise.all(urls.map((url) => checkServer(url, keyFor(url, config), url === config.default)))
+      const reports = checks.map((check) => check.report)
+      const failed = reports.filter((report) => !report.ok)
+      return {
+        json: { ok: failed.length === 0, servers: reports },
+        lines: checks.flatMap((check, i) => (i === 0 ? check.lines : ["", ...check.lines])),
+        failure: failed.length
+          ? `status check failed for ${failed.map((report) => report.server).join(", ")}`
+          : null,
+      }
     },
   },
 
@@ -770,6 +1201,11 @@ const COMMANDS = {
 // ---------------------------------------------------------------- help
 
 const GLOBAL_FLAGS = {
+  server: {
+    type: "string",
+    arg: "URL",
+    desc: `Server to use (default: MINTASK_URL, the config default, or ${DEFAULT_URL})`,
+  },
   json: { type: "boolean", desc: "Print the raw API response JSON and nothing else" },
   help: { type: "boolean", short: "h", desc: "Show help" },
 }
@@ -815,11 +1251,14 @@ function globalHelp() {
     `statuses: ${STATUSES.join(", ")}`,
     `priorities: ${PRIORITIES.join(", ")}`,
     "",
-    "config: MINTASK_URL and MINTASK_API_KEY from the environment win over",
-    `~/.config/mintask/config.json ({ "url", "api_key" }); the URL defaults to ${DEFAULT_URL}`,
+    `server: --server, then MINTASK_URL, then the config default, then ${DEFAULT_URL}`,
+    "config: ~/.config/mintask/config.json keeps one key per server and a default server;",
+    "mt login adds a server, mt use changes the default, mt logout removes a server",
+    "keys: MINTASK_API_KEY goes only to the server MINTASK_URL names (or to the default",
+    "when MINTASK_URL is unset); every other server gets its own saved key",
     "model: MINTASK_MODEL names the AI model making changes, like --model on writes;",
     "--model wins over it, and an empty value means no model",
-    "exit codes: 0 on success, 1 on any error (one line on stderr)",
+    "exit codes: 0 on success, 1 on any error or failed mt status check (one line on stderr)",
   )
   return lines
 }
@@ -879,10 +1318,16 @@ async function main(argv) {
   }
 
   let config
-  const cfg = () => (config ??= loadConfig())
+  const cfg = () => (config ??= loadConfig(values.server))
   const result = await command.run({ cfg, values, positionals })
-  if (values.json) process.stdout.write(scrub(JSON.stringify(result.json, null, 2)) + "\n")
+  // A command that streams events (browser login) prints one compact JSON line per event.
+  if (values.json) process.stdout.write(scrub(JSON.stringify(result.json, null, result.compactJson ? 0 : 2)) + "\n")
   else print(result.lines)
+  // A command that printed its report but still failed (mt status).
+  if (result.failure) {
+    process.stderr.write(`mt: ${scrub(oneLine(result.failure))}\n`)
+    process.exitCode = 1
+  }
 }
 
 process.stdout.on("error", (error) => {
