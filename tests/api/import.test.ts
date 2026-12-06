@@ -383,4 +383,174 @@ describe.concurrent("import", () => {
     const repeated = (await state(key)).rows.find((row) => row.ref === "A")
     expect(repeated?.models).toEqual(["claude-opus-5-5", "gpt-5.1"])
   })
+
+  describe("blocked_by", () => {
+    const blockedBy = async (key: string, ref: string) =>
+      (await api.getTicket(`${key}:${ref}`)).json.ticket.blocked_by
+
+    it("links blockers by ref, from the payload in any order and from the project", async () => {
+      const key = await newProject()
+      await api.importTickets({ project: key, tickets: [{ ref: "OLD", title: "old" }] })
+      const { status, json } = await api.importTickets({
+        project: key,
+        tickets: [
+          { ref: "A", title: "a", blocked_by: ["B", "OLD", "B"] },
+          { ref: "B", title: "b" },
+        ],
+      })
+      expect(status).toBe(200)
+      expect(json).toMatchObject({ created: 2, updated: 0, unchanged: 0 })
+      expect(json.results.map((r) => r.key)).toEqual([`${key}-2`, `${key}-3`])
+      expect((await blockedBy(key, "A")).sort()).toEqual([`${key}-1`, `${key}-3`])
+      expect(await blockedBy(key, "B")).toEqual([])
+    })
+
+    it("same list in any order is unchanged, a new list is updated, left out keeps, [] clears", async () => {
+      const key = await newProject()
+      const base = [
+        { ref: "X", title: "x" },
+        { ref: "Y", title: "y" },
+      ]
+      await api.importTickets({
+        project: key,
+        tickets: [...base, { ref: "A", title: "a", blocked_by: ["X", "Y"] }],
+      })
+
+      const same = await api.importTickets({
+        project: key,
+        tickets: [{ ref: "A", title: "a", blocked_by: ["Y", "X"] }],
+      })
+      expect(same.json).toMatchObject({ created: 0, updated: 0, unchanged: 1 })
+
+      const kept = await api.importTickets({ project: key, tickets: [{ ref: "A", title: "a" }] })
+      expect(kept.json).toMatchObject({ updated: 0, unchanged: 1 })
+      expect((await blockedBy(key, "A")).sort()).toEqual([`${key}-1`, `${key}-2`])
+
+      const changed = await api.importTickets({
+        project: key,
+        tickets: [{ ref: "A", title: "a", blocked_by: ["X"] }],
+      })
+      expect(changed.json).toMatchObject({ updated: 1, unchanged: 0 })
+      expect(await blockedBy(key, "A")).toEqual([`${key}-1`])
+
+      const cleared = await api.importTickets({
+        project: key,
+        tickets: [{ ref: "A", title: "a", blocked_by: [] }],
+      })
+      expect(cleared.json).toMatchObject({ updated: 1 })
+      const a = (await api.getTicket(`${key}:A`)).json.ticket
+      expect(a.blocked_by).toEqual([])
+      expect(a.blocked).toBe(false)
+    })
+
+    it("a dry run reports a changed list as updated and writes nothing", async () => {
+      const key = await newProject()
+      await api.importTickets({
+        project: key,
+        tickets: [
+          { ref: "X", title: "x" },
+          { ref: "A", title: "a", blocked_by: ["X"] },
+        ],
+      })
+      const before = await state(key)
+      const dry = await api.importTickets(
+        {
+          project: key,
+          tickets: [
+            { ref: "A", title: "a", blocked_by: ["X", "NEW"] },
+            { ref: "NEW", title: "new" },
+          ],
+        },
+        true
+      )
+      expect(dry.json).toMatchObject({ dry_run: true, created: 1, updated: 1, unchanged: 0 })
+      const after = await state(key)
+      expect(after.rows).toHaveLength(before.rows.length)
+      expect(after.seq).toBe(before.seq)
+      expect(await blockedBy(key, "A")).toEqual([`${key}-1`])
+    })
+
+    it("422 for an unknown or self blocker, and nothing is written", async () => {
+      const key = await newProject()
+      const unknown = await api.importTickets({
+        project: key,
+        tickets: [
+          { ref: "OK", title: "fine" },
+          { ref: "A", title: "a", blocked_by: ["NOPE"] },
+        ],
+      })
+      expectError(unknown.res, unknown.json, 422, "validation_failed")
+      expect(unknown.json.error.message).toBe(
+        `tickets[1].blocked_by: NOPE is not in the payload or in ${key}`
+      )
+      const self = await api.importTickets({
+        project: key,
+        tickets: [{ ref: "A", title: "a", blocked_by: ["A"] }],
+      })
+      expectError(self.res, self.json, 422, "validation_failed")
+      expect(self.json.error.message).toMatch(/blocked_by: A ticket cannot block itself/)
+      const tooMany = await api.importTickets({
+        project: key,
+        tickets: [{ ref: "A", title: "a", blocked_by: Array.from({ length: 51 }, (_, i) => `R${i}`) }],
+      })
+      expectError(tooMany.res, tooMany.json, 422, "validation_failed")
+      expect((await state(key)).rows).toHaveLength(0)
+    })
+
+    it("refuses a loop within the payload or through existing links, naming it", async () => {
+      const key = await newProject()
+      const inPayload = await api.importTickets({
+        project: key,
+        tickets: [
+          { ref: "C", title: "c", blocked_by: ["D"] },
+          { ref: "D", title: "d", blocked_by: ["C"] },
+        ],
+      })
+      expectError(inPayload.res, inPayload.json, 422, "validation_failed")
+      expect(inPayload.json.error.message).toBe("tickets[0].blocked_by: would create a loop: C → D → C")
+      expect((await state(key)).rows).toHaveLength(0)
+
+      await api.importTickets({
+        project: key,
+        tickets: [
+          { ref: "A", title: "a", blocked_by: ["B"] },
+          { ref: "B", title: "b" },
+        ],
+      })
+      const before = await state(key)
+      const merged = await api.importTickets({
+        project: key,
+        tickets: [{ ref: "B", title: "b", blocked_by: ["A"] }],
+      })
+      expectError(merged.res, merged.json, 422, "validation_failed")
+      expect(merged.json.error.message).toBe("tickets[0].blocked_by: would create a loop: B → A → B")
+      expect(await blockedBy(key, "B")).toEqual([])
+
+      expect((await state(key)).seq).toBe(before.seq)
+
+      // A ticket without a ref on the loop is named by its key: A waits on
+      // the plain ticket, which waits on B.
+      const plain = (await api.createTicket({ project: key, title: "plain", blocked_by: [`${key}:B`] })).json.ticket
+      expect((await api.patchTicket(`${key}:A`, { blocked_by: [plain.key] })).status).toBe(200)
+      const viaKey = await api.importTickets({
+        project: key,
+        tickets: [{ ref: "B", title: "b", blocked_by: ["A"] }],
+      })
+      expectError(viaKey.res, viaKey.json, 422, "validation_failed")
+      expect(viaKey.json.error.message).toBe(
+        `tickets[0].blocked_by: would create a loop: B → A → ${plain.key} → B`
+      )
+
+      // Replacing A's list in the same payload breaks the loop.
+      const fixed = await api.importTickets({
+        project: key,
+        tickets: [
+          { ref: "B", title: "b", blocked_by: ["A"] },
+          { ref: "A", title: "a", blocked_by: [] },
+        ],
+      })
+      expect(fixed.json).toMatchObject({ updated: 2 })
+      expect(await blockedBy(key, "B")).toEqual([`${key}-1`])
+    })
+  })
 })

@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto"
 
-import { and, eq, sql } from "drizzle-orm"
+import { and, eq, inArray, sql } from "drizzle-orm"
 import type { BatchItem } from "drizzle-orm/batch"
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core"
 
 import { getDb } from "@/db"
-import { projects, tickets } from "@/db/schema"
+import { projects, ticketBlockers, tickets } from "@/db/schema"
 import { bumpProjectVersion } from "@/lib/live/version"
+import { findBlockerLoop } from "@/lib/tickets/blockers"
 import { formatTicketId } from "@/lib/tickets/ids"
 import {
   conflict,
@@ -36,9 +37,15 @@ type PlannedItem = {
   id: string
   /** undefined: leave alone; null: clear; string: parent ticket id. */
   parentId: string | null | undefined
+  /** undefined: leave the links alone; otherwise the whole new list. */
+  blockerIds: string[] | undefined
 }
 
-function planParents(
+/** Blocker ids per ticket id: who each ticket in the project waits on. */
+type Links = Map<string, string[]>
+
+/** Resolves `parent` and `blocked_by` refs against the payload and the project. */
+function planLinks(
   project: ProjectRow,
   rows: TicketRow[],
   items: ImportTicketInput[]
@@ -53,24 +60,111 @@ function planParents(
     const existing = byRef.get(item.ref)
     const id = existing?.id ?? randomUUID()
     idByRef.set(item.ref, id)
-    return { index, item, existing, id, parentId: undefined as PlannedItem["parentId"] }
+    const plan: PlannedItem = {
+      index,
+      item,
+      existing,
+      id,
+      parentId: undefined,
+      blockerIds: undefined,
+    }
+    return plan
   })
 
   for (const plan of planned) {
     const parent = plan.item.parent
     if (parent === undefined || parent === null) {
       plan.parentId = parent
-      continue
+    } else {
+      const parentId = idByRef.get(parent)
+      if (!parentId) {
+        throw validationFailed(
+          `tickets[${plan.index}].parent: ${parent} is not in the payload or in ${project.key}`
+        )
+      }
+      plan.parentId = parentId
     }
-    const parentId = idByRef.get(parent)
-    if (!parentId) {
-      throw validationFailed(
-        `tickets[${plan.index}].parent: ${parent} is not in the payload or in ${project.key}`
-      )
+
+    const blockedBy = plan.item.blocked_by
+    if (blockedBy === undefined) continue
+    const blockerIds = new Set<string>()
+    for (const ref of blockedBy) {
+      const blockerId = idByRef.get(ref)
+      if (!blockerId) {
+        throw validationFailed(
+          `tickets[${plan.index}].blocked_by: ${ref} is not in the payload or in ${project.key}`
+        )
+      }
+      if (blockerId === plan.id) {
+        throw validationFailed(
+          `tickets[${plan.index}].blocked_by: a ticket cannot block itself`
+        )
+      }
+      blockerIds.add(blockerId)
     }
-    plan.parentId = parentId
+    plan.blockerIds = [...blockerIds]
   }
   return planned
+}
+
+/** The project's blocker links today, read in one query. */
+async function loadLinks(userId: string, projectId: string): Promise<Links> {
+  const rows = await getDb()
+    .select({
+      ticketId: ticketBlockers.ticketId,
+      blockerId: ticketBlockers.blockerId,
+    })
+    .from(ticketBlockers)
+    .innerJoin(tickets, eq(tickets.id, ticketBlockers.ticketId))
+    .where(and(eq(tickets.userId, userId), eq(tickets.projectId, projectId)))
+  const links: Links = new Map()
+  for (const { ticketId, blockerId } of rows) {
+    links.set(ticketId, [...(links.get(ticketId) ?? []), blockerId])
+  }
+  return links
+}
+
+/**
+ * 422 when the blocker links after this import (the project's links with the
+ * payload's lists replacing theirs) would contain a loop. The message names
+ * the loop by ref, or by key for a ticket without one.
+ */
+function assertNoBlockerLoops(
+  project: ProjectRow,
+  rows: TicketRow[],
+  planned: PlannedItem[],
+  links: Links
+) {
+  const edges = new Map(links)
+  for (const plan of planned) {
+    if (plan.blockerIds !== undefined) edges.set(plan.id, plan.blockerIds)
+  }
+  const names = new Map(
+    rows.map((row) => [row.id, row.ref ?? formatTicketId(project.key, row.number)])
+  )
+  for (const plan of planned) names.set(plan.id, plan.item.ref)
+
+  for (const plan of planned) {
+    if (!plan.blockerIds?.length) continue
+    const loop = findBlockerLoop(edges, plan.id, plan.blockerIds)
+    if (loop) {
+      throw validationFailed(
+        `tickets[${plan.index}].blocked_by: would create a loop: ${loop
+          .map((id) => names.get(id))
+          .join(" → ")}`
+      )
+    }
+  }
+}
+
+/** True when `plan` replaces the ticket's blocker list with a different set. */
+function blockersChanged(plan: PlannedItem, links: Links): boolean {
+  if (plan.blockerIds === undefined) return false
+  const current = new Set(links.get(plan.id) ?? [])
+  return (
+    plan.blockerIds.length !== current.size ||
+    plan.blockerIds.some((id) => !current.has(id))
+  )
 }
 
 /** 422 when the parent links after this import would contain a cycle. */
@@ -152,29 +246,42 @@ export async function importTickets(
 ): Promise<ImportResultDTO> {
   const db = getDb()
   const project = await requireProject(userId, input.project)
-  const rows = await db
-    .select()
-    .from(tickets)
-    .where(and(eq(tickets.userId, userId), eq(tickets.projectId, project.id)))
+  const hasBlockers = input.tickets.some((item) => item.blocked_by !== undefined)
+  const [rows, links] = await Promise.all([
+    db
+      .select()
+      .from(tickets)
+      .where(and(eq(tickets.userId, userId), eq(tickets.projectId, project.id))),
+    hasBlockers ? loadLinks(userId, project.id) : new Map<string, string[]>(),
+  ])
 
-  const planned = planParents(project, rows, input.tickets)
+  const planned = planLinks(project, rows, input.tickets)
   assertNoCycles(rows, planned)
+  assertNoBlockerLoops(project, rows, planned, links)
 
   const nextSort = sortCounters(rows)
   const creates: { plan: PlannedItem; values: TicketInsert }[] = []
   const updates: { id: string; changes: Partial<TicketInsert> }[] = []
+  const relinks: Relink[] = []
   const actions: ImportAction[] = []
 
   for (const plan of planned) {
     const { item, existing } = plan
     if (existing) {
       const changes = diff(plan, existing)
-      const changed = Object.keys(changes).length > 0
+      const relink = blockersChanged(plan, links)
+      const changed = Object.keys(changes).length > 0 || relink
       if (changed) {
         updates.push({ id: existing.id, changes: model ? { ...changes, model } : changes })
       }
+      if (relink) {
+        relinks.push({ id: existing.id, blockerIds: plan.blockerIds!, replace: true })
+      }
       actions.push(changed ? "updated" : "unchanged")
       continue
+    }
+    if (plan.blockerIds?.length) {
+      relinks.push({ id: plan.id, blockerIds: plan.blockerIds, replace: false })
     }
     const status = item.status ?? "backlog"
     creates.push({
@@ -214,7 +321,13 @@ export async function importTickets(
         numbers.set(create.plan.id, number)
       })
     }
-    await writeBatch(userId, project, creates.map((c) => c.values), updates)
+    await writeBatch(
+      userId,
+      project,
+      creates.map((c) => c.values),
+      updates,
+      relinks
+    )
   }
 
   const results = planned.map((plan, index) => {
@@ -253,19 +366,33 @@ async function reserveNumbers(
 }
 
 /**
+ * A ticket's new blocker list. `replace` drops its current links first (an
+ * existing ticket); a new ticket has none to drop.
+ */
+type Relink = { id: string; blockerIds: string[]; replace: boolean }
+
+/**
  * One atomic batch, starting with the project's version bump. New rows go in a single INSERT; Postgres checks the
  * self-referencing parent foreign key at the end of that statement, so
- * parents and children can arrive together in any order.
+ * parents and children can arrive together in any order. Blocker links come
+ * last: the old links of relinked tickets are deleted, then every new link
+ * goes in one INSERT, after the tickets it points at exist.
  */
 async function writeBatch(
   userId: string,
   project: ProjectRow,
   inserts: TicketInsert[],
-  updates: { id: string; changes: Partial<TicketInsert> }[]
+  updates: { id: string; changes: Partial<TicketInsert> }[],
+  relinks: Relink[]
 ) {
   const db = getDb()
   const statements: BatchItem<"pg">[] = []
   if (inserts.length > 0) statements.push(db.insert(tickets).values(inserts))
+  // Relinked ids come from this project's rows or from new inserts.
+  const replaced = relinks.filter((r) => r.replace).map((r) => r.id)
+  const newLinks = relinks.flatMap(({ id, blockerIds }) =>
+    blockerIds.map((blockerId) => ({ ticketId: id, blockerId }))
+  )
   for (const { id, changes } of updates) {
     const set: PgUpdateSetSource<typeof tickets> = {
       ...changes,
@@ -285,6 +412,12 @@ async function writeBatch(
         )
     )
   }
+  if (replaced.length > 0) {
+    statements.push(
+      db.delete(ticketBlockers).where(inArray(ticketBlockers.ticketId, replaced))
+    )
+  }
+  if (newLinks.length > 0) statements.push(db.insert(ticketBlockers).values(newLinks))
   const [first, ...rest] = statements
   if (!first) return
   try {

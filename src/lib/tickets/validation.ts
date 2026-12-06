@@ -236,6 +236,14 @@ export const importTicketSchema = z.object({
   milestone: optionalText(LIMITS.milestone),
   /** Ref of the parent ticket, in the payload or already in the project. */
   parent: z.preprocess(emptyToNull, refSchema.nullable().optional()),
+  /**
+   * Refs of the tickets this one waits on, in the payload or already in the
+   * project. Replaces the whole list; `[]` clears it; left out keeps it.
+   */
+  blocked_by: z
+    .array(refSchema)
+    .max(MAX_BLOCKERS, `A ticket can have at most ${MAX_BLOCKERS} blockers`)
+    .optional(),
   brief_path: optionalText(LIMITS.briefPath),
   pr_url: prUrlSchema,
   body: optionalText(LIMITS.body),
@@ -263,6 +271,13 @@ export const importSchema = z
           code: "custom",
           path: ["tickets", index, "parent"],
           message: "A ticket cannot be its own parent",
+        })
+      }
+      if (ticket.blocked_by?.includes(ticket.ref)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["tickets", index, "blocked_by"],
+          message: "A ticket cannot block itself",
         })
       }
     })
