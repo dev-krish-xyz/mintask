@@ -12,8 +12,8 @@ import { apiKeys } from "@/db/schema"
 import { sweepStale } from "../api/global-cleanup"
 import { cleanupUsers, createTestUser, type TestUser } from "../api/helpers"
 
-// Override with MT_TEST_SERVER when a dev server already runs on another port.
-const SERVER = process.env.MT_TEST_SERVER ?? "http://localhost:3100"
+// Override with MT_TEST_SERVER to test against a server on another port.
+const SERVER = process.env.MT_TEST_SERVER ?? "http://localhost:3001"
 const BIN = path.resolve(__dirname, "../../bin/mt.mjs")
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "mt-cli-home-"))
 
@@ -71,7 +71,7 @@ beforeAll(async () => {
   try {
     await fetch(`${SERVER}/api/v1/projects`, { signal: AbortSignal.timeout(10_000) })
   } catch {
-    throw new Error(`CLI tests need a running dev server at ${SERVER} (start it with: npm run dev -- -p 3100)`)
+    throw new Error(`CLI tests need a running dev server at ${SERVER} (start it with: npm run dev -- -p 3001)`)
   }
   // The CLI config has no globalSetup: sweep rows left by crashed runs here.
   await sweepStale()
