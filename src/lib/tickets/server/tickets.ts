@@ -25,6 +25,8 @@ import {
   conflict,
   isUniqueViolation,
   isUuid,
+  MILESTONE_NAME_CONSTRAINT,
+  milestoneNameTaken,
   notFound,
   validationFailed,
 } from "@/lib/tickets/server/errors"
@@ -35,9 +37,10 @@ import {
   type TicketRecord,
 } from "@/lib/tickets/server/map"
 import {
+  assertMilestoneNameFree,
   labelAsMilestone,
   milestoneLabel,
-  relabelChildren,
+  relabelMilestone,
   syncMilestoneLink,
 } from "@/lib/tickets/server/milestone-link"
 import { appendModel } from "@/lib/tickets/server/models"
@@ -395,14 +398,25 @@ function doneAtFor(status: TicketStatus) {
     else null end`
 }
 
-/** Maps a unique ref violation to 409; returns other errors unchanged. */
-function refConflict(
+/**
+ * Maps a unique ref violation to 409, and a milestone name violation (a
+ * clashing write that landed between the app check and this one) to the same
+ * 422 as the app check; returns other errors unchanged. `milestone` is the
+ * written ticket's ref and label, for the name in that message.
+ */
+function writeConflict(
   error: unknown,
   projectKey: string,
-  ref: string | null | undefined
+  milestone: { ref: string | null; milestone: string | null }
 ) {
   if (isUniqueViolation(error, REF_CONSTRAINT)) {
-    return conflict(`Ref ${ref ?? "(none)"} is already taken in ${projectKey}`)
+    return conflict(`Ref ${milestone.ref ?? "(none)"} is already taken in ${projectKey}`)
+  }
+  if (isUniqueViolation(error, MILESTONE_NAME_CONSTRAINT)) {
+    return milestoneNameTaken(
+      milestoneLabel(milestone) ?? "",
+      milestone.ref !== null ? "ref" : "milestone"
+    )
   }
   return error
 }
@@ -563,13 +577,22 @@ export async function createTicket(
   { model = null }: WriteOptions = {}
 ): Promise<TicketDTO> {
   const project = await requireProject(userId, input.project)
-  const syncsLink =
-    input.kind !== "milestone" && Boolean(input.parent || input.milestone)
+  const isMilestone = input.kind === "milestone"
+  const syncsLink = !isMilestone && Boolean(input.parent || input.milestone)
   const [parentId, blockers, milestones] = await Promise.all([
     input.parent ? resolveParentId(userId, project, input.parent) : null,
     resolveBlockers(userId, project, input.blocked_by ?? []),
-    syncsLink ? loadMilestones(userId, project.id) : new Map<string, string | null>(),
+    syncsLink || isMilestone
+      ? loadMilestones(userId, project.id)
+      : new Map<string, string | null>(),
   ])
+  if (isMilestone) {
+    assertMilestoneNameFree(
+      { ref: input.ref ?? null, milestone: input.milestone ?? null },
+      null,
+      milestones
+    )
+  }
   const link = syncMilestoneLink({
     kind: input.kind,
     current: { parentId: null, milestone: null },
@@ -628,7 +651,7 @@ export async function createTicket(
     `)
     id = result.rows[0]?.id as string | undefined
   } catch (error) {
-    throw refConflict(error, project.key, ref)
+    throw writeConflict(error, project.key, { ref, milestone: link.milestone })
   }
   if (!id) throw notFound(`Project ${project.key} not found`)
   return getTicketById(userId, id)
@@ -666,8 +689,10 @@ export async function updateTicket(
     set.status = patch.status
     set.doneAt = doneAtFor(patch.status)
   }
+  let milestones: Map<string, string | null> | undefined
   if (patch.parent !== undefined || patch.milestone !== undefined) {
-    const [parentId, milestones] = await Promise.all([
+    let parentId: string | null | undefined
+    ;[parentId, milestones] = await Promise.all([
       typeof patch.parent === "string"
         ? resolveParentId(
             userId,
@@ -722,16 +747,28 @@ export async function updateTicket(
     }
   }
 
-  // A milestone's children carry its label: renaming it, or making it (or no
-  // longer) a milestone, rewrites theirs in the same batch.
-  const oldLabel = labelAsMilestone(ticket)
-  const newLabel = labelAsMilestone({
+  // A milestone's children, and any ticket carrying its name, carry its label:
+  // renaming it, or making it (or no longer) a milestone, rewrites theirs in
+  // the same batch.
+  const named = {
     kind: patch.kind ?? ticket.kind,
     ref: patch.ref !== undefined ? patch.ref : ticket.ref,
     milestone: patch.milestone !== undefined ? patch.milestone : ticket.milestone,
-  })
+  }
+  const oldLabel = labelAsMilestone(ticket)
+  const newLabel = labelAsMilestone(named)
   if (oldLabel !== newLabel) {
-    linkWrites.push(relabelChildren(userId, ticket.id, newLabel ?? null))
+    // A new name (renamed, or newly a milestone) must be free in the project.
+    if (newLabel != null) {
+      assertMilestoneNameFree(
+        named,
+        ticket.id,
+        milestones ?? (await loadMilestones(userId, ticket.projectId))
+      )
+    }
+    linkWrites.push(
+      relabelMilestone(userId, ticket.projectId, ticket.id, oldLabel, newLabel ?? null)
+    )
   }
 
   try {
@@ -744,14 +781,15 @@ export async function updateTicket(
       ...linkWrites,
     ])
   } catch (error) {
-    throw refConflict(error, projectKey, patch.ref)
+    throw writeConflict(error, projectKey, named)
   }
   return getTicketById(userId, ticket.id)
 }
 
 /**
  * Deletes the ticket and its notes; children keep living without a parent,
- * and a milestone's children also lose its label.
+ * and a milestone's children, and any ticket carrying its name, lose its
+ * label.
  */
 export async function deleteTicket(
   userId: string,
@@ -761,7 +799,17 @@ export async function deleteTicket(
   const db = getDb()
   await db.batch([
     bumpProjectVersion(ticket.projectId),
-    ...(ticket.kind === "milestone" ? [relabelChildren(userId, ticket.id, null)] : []),
+    ...(ticket.kind === "milestone"
+      ? [
+          relabelMilestone(
+            userId,
+            ticket.projectId,
+            ticket.id,
+            milestoneLabel(ticket),
+            null
+          ),
+        ]
+      : []),
     db
       .delete(tickets)
       .where(and(eq(tickets.id, ticket.id), eq(tickets.userId, userId))),

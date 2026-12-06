@@ -700,6 +700,8 @@ export function useLaneGlide(
         clone.removeAttribute(name)
       }
       clone.setAttribute("aria-hidden", "true")
+      // Marks the flying copy, for browser tests (tests/e2e/board-motion.spec.ts).
+      clone.setAttribute("data-glide-clone", "")
       clone.inert = true
       clone.classList.remove("mt-enter", "mt-done-glow")
       Object.assign(clone.style, {

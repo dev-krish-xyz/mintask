@@ -1,9 +1,13 @@
 import { randomBytes } from "node:crypto"
 
-import { neon } from "@neondatabase/serverless"
+import { neon, neonConfig } from "@neondatabase/serverless"
 import type { TestProject } from "vitest/node"
 
+import { retryingFetch } from "../../src/db/retrying-fetch"
 import { TEST_USER_PREFIX } from "../test-user-id"
+
+// Same network-blip retry as the app's shared client (src/db/index.ts).
+neonConfig.fetchFunction = retryingFetch
 
 /*
  * Vitest globalSetup safety net for the API and CLI suites. Per-file

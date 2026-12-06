@@ -128,21 +128,27 @@ Every error has this shape:
 ### Milestone label and parent
 
 A ticket belongs to a milestone when that milestone is its parent, and its `milestone` label always names the same milestone.
-A milestone goes by its `ref`, or by its own `milestone` value when it has no ref.
-Every write (create, update and import) keeps the two in sync for tickets that are not milestones themselves:
+A milestone's name is its `ref`, or its own `milestone` value when it has no ref.
+No two milestones in a project share a name.
+Creating, updating or importing a milestone whose name another milestone in the project already has is a `422 validation_failed` that names the clash.
+That covers a new milestone, a rename, and a ticket turned into a milestone.
+Every write (create, update and import) keeps the label and the parent in sync for tickets that are not milestones themselves:
 
 - Setting `parent` to a milestone sets `milestone` to that milestone, also when the same write sends `milestone` as `null` or empty; a different, non-empty `milestone` in the same write is a `422 validation_failed`.
 - Setting `milestone` to a milestone's name, without a `parent`, makes that milestone the parent, unless the current parent is not a milestone (such as a brief).
 - Setting `milestone` to a name no milestone has, or to `null`, takes the ticket out of its milestone parent.
 - Clearing `parent` clears a `milestone` that named the old milestone parent.
-- Sending `parent: null` with a `milestone` naming a milestone is a `422 validation_failed`; a `milestone` no milestone has is fine.
+- Clearing a parent that is not a milestone (such as a brief) makes the milestone the label names the new parent: the stored label when the write leaves out `milestone`, or the sent `milestone` when it names a milestone.
+- Sending `parent: null` with a `milestone` naming a milestone is a `422 validation_failed` when the ticket has no parent or its parent is a milestone, including on create.
+- Sending `parent: null` with a `milestone` no milestone has is always fine.
 - Setting `parent` to a ticket that is not a milestone leaves `milestone` as it is.
 
-Changes to a milestone itself carry over to its children (other than milestones) in the same write:
+Changes to a milestone itself carry over, in the same write, to every ticket in the project (other than milestones) that is its child or carries its name as label, such as a ticket under one of its briefs:
 
-- Renaming it (a new `ref`, or a new `milestone` value when it has no ref) gives its children the new label.
-- Changing its `kind` away from `milestone`, by update or import, clears its children's labels; they keep it as their parent.
-- Deleting it clears its children's `parent` and `milestone`.
+- Renaming it (a new `ref`, or a new `milestone` value when it has no ref) gives those tickets the new name.
+- Changing its `kind` away from `milestone`, by update or import, clears their labels; its children keep it as their parent.
+- Deleting it clears their labels, and its children lose their `parent`.
+- A ticket whose label names another milestone is left alone.
 
 ### Blockers
 

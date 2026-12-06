@@ -132,6 +132,7 @@ export function ProjectsApp({
     const project = projects.find((item) => item.key === key)
     if (project) ghostExit(gridRef.current, project.id)
     removeProject(key)
+    setManage((previous) => ({ ...previous, dialog: null }))
   }
 
   const openCount = projects.reduce(

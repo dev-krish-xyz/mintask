@@ -34,6 +34,19 @@ export const conflict = (message: string) =>
 export const validationFailed = (message: string) =>
   new TicketError("validation_failed", 422, message)
 
+/**
+ * The unique index on a milestone's name in its project (`src/db/schema.ts`).
+ * A write that slips past the app check (two at once) hits it; that is the
+ * same 422 as `milestoneNameTaken`, not a 409.
+ */
+export const MILESTONE_NAME_CONSTRAINT = "tickets_project_milestone_name"
+
+/** 422 for a milestone name another milestone in the project already has. */
+export const milestoneNameTaken = (name: string, field: string) =>
+  validationFailed(
+    `${field}: "${name.slice(0, 40)}" is already the name of another milestone in this project`
+  )
+
 const UNIQUE_VIOLATION = "23505"
 
 type PgLikeError = { code?: unknown; constraint?: unknown; cause?: unknown }

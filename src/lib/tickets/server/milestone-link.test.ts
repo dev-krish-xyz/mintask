@@ -60,13 +60,35 @@ describe("syncMilestoneLink", () => {
 
   it("clearing a milestone parent clears the label that named it", () => {
     expect(sync({ parentId: "m0", milestone: "M0" }, { parentId: null })).toEqual(none)
+  })
+
+  it("clearing a non-milestone parent makes the milestone the label names the parent", () => {
     expect(sync({ parentId: "brief", milestone: "M0" }, { parentId: null })).toEqual({
-      parentId: null,
+      parentId: "m0",
       milestone: "M0",
+    })
+    expect(sync({ parentId: null, milestone: "M1" }, { parentId: null })).toEqual({
+      parentId: "m1",
+      milestone: "M1",
+    })
+    expect(sync({ parentId: "brief", milestone: "later" }, { parentId: null })).toEqual({
+      parentId: null,
+      milestone: "later",
     })
   })
 
-  it("rejects a null parent with a label naming a milestone", () => {
+  it("a null parent with a label naming a milestone moves a brief's child into that milestone", () => {
+    expect(sync({ parentId: "brief", milestone: null }, { parentId: null, milestone: "M1" })).toEqual({
+      parentId: "m1",
+      milestone: "M1",
+    })
+    expect(sync({ parentId: "brief", milestone: "M0" }, { parentId: null, milestone: "M1" })).toEqual({
+      parentId: "m1",
+      milestone: "M1",
+    })
+  })
+
+  it("rejects a null parent with a label naming a milestone when there is no parent or a milestone parent", () => {
     expect(() => sync(none, { parentId: null, milestone: "M0" })).toThrow(/parent/)
     expect(() =>
       sync({ parentId: "m1", milestone: "M1" }, { parentId: null, milestone: "M1" })

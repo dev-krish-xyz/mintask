@@ -38,6 +38,12 @@ export function BlockerPicker({
   const inputRef = useRef<HTMLInputElement>(null)
 
   const [open, setOpen] = useState(false)
+  // Closing the list hands focus back to "Add blocker", and a focused trigger
+  // opens its tooltip. That tooltip would then be the top layer and take the
+  // next Escape, so the sheet would not close. Keep it shut until the button
+  // loses focus or the pointer comes back to it.
+  const [tipOpen, setTipOpen] = useState(false)
+  const [tipHeld, setTipHeld] = useState(false)
   const [query, setQuery] = useState("")
   const [active, setActive] = useState(0)
 
@@ -90,13 +96,21 @@ export function BlockerPicker({
       open={open}
       onOpenChange={(next) => {
         setOpen(next)
+        setTipHeld(!next)
+        setTipOpen(false)
         if (next) {
           setQuery("")
           setActive(0)
         }
       }}
     >
-      <Tooltip>
+      {/* Gate the tooltip when it asks to open, not only when it renders: a
+          request accepted while held would otherwise stay true and pop the
+          tooltip open later, where it takes the sheet's Escape. */}
+      <Tooltip
+        open={tipOpen}
+        onOpenChange={(next) => setTipOpen(next && !open && !tipHeld)}
+      >
         <TooltipTrigger asChild>
           <PopoverTrigger asChild>
             <Button
@@ -104,6 +118,8 @@ export function BlockerPicker({
               variant="ghost"
               size="icon-sm"
               aria-label="Add blocker"
+              onBlur={() => setTipHeld(false)}
+              onPointerEnter={() => setTipHeld(false)}
               className="ml-auto text-muted-foreground hover:text-foreground"
             >
               <Plus className="size-4" />

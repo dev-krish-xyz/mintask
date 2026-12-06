@@ -6,7 +6,7 @@ const TICKETS: SeedTicket[] = [
   { ref: "X-1", title: "Loose task", sort_order: 2, status: "todo" },
 ]
 
-test("Projects page lists the project and its card opens the project", async ({ page, makeProject }) => {
+test("Projects page lists the project and its card opens the project", { tag: "@smoke" }, async ({ page, makeProject }) => {
   const project = await makeProject(TICKETS)
   await page.goto("/projects")
   const card = page.getByRole("link", { name: project.name, exact: true })
@@ -15,19 +15,15 @@ test("Projects page lists the project and its card opens the project", async ({ 
   await expect(page).toHaveURL(new RegExp(`/projects/${project.key}$`))
 })
 
-test("a project opens in the Milestones view, grouped by milestone", async ({ page, makeProject }) => {
+test("a project opens in the Milestones view, grouped by milestone", { tag: "@smoke" }, async ({ page, makeProject }) => {
   const project = await makeProject(TICKETS)
   await page.goto(`/projects/${project.key}`)
   const alpha = page.getByRole("region", { name: "Alpha milestone" })
-  await expect(alpha.getByText("Write the alpha brief")).toBeVisible()
+  // The first load can include a retried database connect (5s timeout plus backoff).
+  await expect(alpha.getByText("Write the alpha brief")).toBeVisible({ timeout: 30_000 })
   await expect(alpha.getByText("Loose task")).toHaveCount(0)
   const none = page.getByRole("region", { name: "No milestone" })
   await expect(none.getByText("Loose task")).toBeVisible()
 })
 
-test("old /tickets links redirect permanently to the project page", async ({ page, makeProject }) => {
-  const project = await makeProject()
-  const res = await page.request.get(`/tickets?project=${project.key}&view=board`, { maxRedirects: 0 })
-  expect(res.status()).toBe(308)
-  expect(res.headers().location).toMatch(new RegExp(`/projects/${project.key}\\?view=board$`))
-})
+// The /tickets redirect tests live in routing.spec.ts (check 6).

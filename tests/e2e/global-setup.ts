@@ -1,4 +1,8 @@
-import { neon } from "@neondatabase/serverless"
+import { neon, neonConfig } from "@neondatabase/serverless"
+import { retryingFetch } from "../../src/db/retrying-fetch"
+
+// Same network-blip retry as the app's shared client (src/db/index.ts).
+neonConfig.fetchFunction = retryingFetch
 
 /*
  * Safety net for killed runs: removes e2e projects and worker API keys of the

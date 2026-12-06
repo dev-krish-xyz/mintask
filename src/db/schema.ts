@@ -12,6 +12,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core"
 
@@ -175,6 +176,12 @@ export const tickets = pgTable(
   (table) => [
     unique("tickets_project_number").on(table.projectId, table.number),
     unique("tickets_project_ref").on(table.projectId, table.ref),
+    // A milestone's name (its ref, else its label) is unique in its project.
+    // Unnamed milestones (both null) never clash. Keep the name in sync with
+    // MILESTONE_NAME_CONSTRAINT in src/lib/tickets/server/errors.ts.
+    uniqueIndex("tickets_project_milestone_name")
+      .on(table.projectId, sql`coalesce(${table.ref}, ${table.milestone})`)
+      .where(sql`${table.kind} = 'milestone'`),
     index("tickets_user_project_status_idx").on(
       table.userId,
       table.projectId,

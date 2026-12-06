@@ -587,4 +587,122 @@ describe.concurrent("import", () => {
     expectError(conflicting.res, conflicting.json, 422, "validation_failed")
     expect(conflicting.json.error.message).toMatch(/^tickets\[0\]\.milestone/)
   })
+
+  it("taking a ticket out of its brief keeps it in the milestone its label names", async () => {
+    const key = await newProject()
+    await api.importTickets({
+      project: key,
+      tickets: [
+        { ref: "M0", kind: "milestone", title: "m" },
+        { ref: "BR", kind: "brief", title: "brief", parent: "M0" },
+        { ref: "T", title: "t", parent: "BR", milestone: "M0" },
+        { ref: "FREE", title: "free", parent: "BR", milestone: "later" },
+      ],
+    })
+    const r = await api.importTickets({
+      project: key,
+      tickets: [
+        { ref: "T", title: "t", parent: null },
+        { ref: "FREE", title: "free", parent: null },
+      ],
+    })
+    expect(r.json).toMatchObject({ updated: 2 })
+    const byRef = new Map((await state(key)).rows.map((row) => [row.ref, row]))
+    expect(byRef.get("T")).toMatchObject({ parentId: byRef.get("M0")!.id, milestone: "M0" })
+    expect(byRef.get("FREE")).toMatchObject({ parentId: null, milestone: "later" })
+  })
+
+  it("a null parent with a label naming a milestone moves a brief's child there, and is a 422 otherwise", async () => {
+    const key = await newProject()
+    await api.importTickets({
+      project: key,
+      tickets: [
+        { ref: "M0", kind: "milestone", title: "m0" },
+        { ref: "M1", kind: "milestone", title: "m1" },
+        { ref: "BR", kind: "brief", title: "brief", parent: "M0" },
+        { ref: "T", title: "t", parent: "BR", milestone: "M0" },
+        { ref: "IN-M0", title: "in m0", parent: "M0" },
+        { ref: "LOOSE", title: "loose" },
+      ],
+    })
+    const r = await api.importTickets({
+      project: key,
+      tickets: [{ ref: "T", title: "t", parent: null, milestone: "M1" }],
+    })
+    expect(r.json).toMatchObject({ updated: 1 })
+    const byRef = new Map((await state(key)).rows.map((row) => [row.ref, row]))
+    expect(byRef.get("T")).toMatchObject({ parentId: byRef.get("M1")!.id, milestone: "M1" })
+
+    for (const ref of ["IN-M0", "LOOSE", "NEW"]) {
+      const bad = await api.importTickets({
+        project: key,
+        tickets: [{ ref, title: ref, parent: null, milestone: "M1" }],
+      })
+      expectError(bad.res, bad.json, 422, "validation_failed")
+      expect(bad.json.error.message).toMatch(/^tickets\[0\]\.parent/)
+    }
+  })
+
+  it("a milestone turned into a task clears its label from every ticket carrying it", async () => {
+    // An import matches tickets by ref, so it can change a milestone's kind
+    // but never its name.
+    const key = await newProject()
+    await api.importTickets({
+      project: key,
+      tickets: [
+        { ref: "M0", kind: "milestone", title: "m0" },
+        { ref: "M1", kind: "milestone", title: "m1" },
+        { ref: "BR", kind: "brief", title: "brief", parent: "M0" },
+        { ref: "T", title: "t", parent: "BR", milestone: "M0" },
+        { ref: "OTHER", title: "other", parent: "BR", milestone: "M1" },
+      ],
+    })
+    const r = await api.importTickets({
+      project: key,
+      tickets: [{ ref: "M0", kind: "task", title: "m0" }],
+    })
+    expect(r.json).toMatchObject({ updated: 1 })
+    const byRef = new Map((await state(key)).rows.map((row) => [row.ref, row]))
+    const brief = byRef.get("BR")!
+    expect(brief).toMatchObject({ parentId: byRef.get("M0")!.id, milestone: null })
+    expect(byRef.get("T")).toMatchObject({ parentId: brief.id, milestone: null })
+    expect(byRef.get("OTHER")).toMatchObject({ parentId: brief.id, milestone: "M1" })
+  })
+
+  it("refuses a milestone whose name another milestone has, and writes nothing", async () => {
+    const key = await newProject()
+    for (const milestone of ["Plain", "Other"]) {
+      const r = await api.createTicket({ project: key, title: milestone, kind: "milestone", milestone })
+      expect(r.status).toBe(201)
+    }
+    const task = await api.importTickets({ project: key, tickets: [{ ref: "Other", title: "a task" }] })
+    expect(task.json).toMatchObject({ created: 1 })
+    const before = await state(key)
+
+    for (const tickets of [
+      // A new milestone named like an existing one.
+      [{ ref: "Plain", kind: "milestone", title: "p" }],
+      // An existing ticket turned into a milestone.
+      [{ ref: "Other", kind: "milestone", title: "a task" }],
+    ]) {
+      const r = await api.importTickets({ project: key, tickets })
+      expectError(r.res, r.json, 422, "validation_failed")
+      expect(r.json.error.message).toMatch(/^tickets\[0\]\..*"(Plain|Other)"/)
+    }
+    // Two milestones in one import with the same name.
+    const twice = await api.importTickets({
+      project: key,
+      tickets: [
+        { ref: "N", kind: "milestone", title: "n" },
+        { ref: "N", kind: "milestone", title: "n again" },
+      ],
+    })
+    expectError(twice.res, twice.json, 422, "validation_failed")
+    // The rows come back in no set order.
+    const sorted = ({ seq, rows }: typeof before) => ({
+      seq,
+      rows: [...rows].sort((a, b) => a.number - b.number),
+    })
+    expect(sorted(await state(key))).toEqual(sorted(before))
+  })
 })

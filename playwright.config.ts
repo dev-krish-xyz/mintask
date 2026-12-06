@@ -10,6 +10,8 @@ import { defineConfig, devices } from "@playwright/test"
 const port = Number(process.env.E2E_PORT ?? 3002)
 process.env.E2E_BASE_URL = `http://localhost:${port}`
 
+const desktop = { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } }
+
 export default defineConfig({
   testDir: "./tests/e2e",
   globalSetup: "./tests/e2e/global-setup.ts",
@@ -24,8 +26,10 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   projects: [
-    { name: "desktop", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } } },
+    { name: "desktop", use: desktop },
     { name: "phone", use: { ...devices["Pixel 7"], viewport: { width: 390, height: 844 } } },
+    // Dark mode reruns only the smoke tests (tagged `@smoke`).
+    { name: "dark", grep: /@smoke/, use: { ...desktop, colorScheme: "dark" } },
   ],
   webServer: {
     command: `npx next dev -p ${port}`,

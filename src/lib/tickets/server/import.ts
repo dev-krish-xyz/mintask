@@ -12,14 +12,16 @@ import { formatTicketId } from "@/lib/tickets/ids"
 import {
   conflict,
   isUniqueViolation,
+  MILESTONE_NAME_CONSTRAINT,
   notFound,
   validationFailed,
 } from "@/lib/tickets/server/errors"
 import type { ProjectRow, TicketRow } from "@/lib/tickets/server/map"
 import {
+  assertMilestoneNameFree,
   labelAsMilestone,
   milestoneLabel,
-  relabelChildren,
+  relabelMilestone,
   syncMilestoneLink,
 } from "@/lib/tickets/server/milestone-link"
 import { appendModel } from "@/lib/tickets/server/models"
@@ -87,6 +89,16 @@ function planLinks(
   for (const plan of planned) {
     if (kindOf(plan) === "milestone") milestones.set(plan.id, plan.item.ref)
     else milestones.delete(plan.id)
+  }
+  // An imported milestone goes by its ref; no other milestone may have it.
+  for (const plan of planned) {
+    if (kindOf(plan) !== "milestone") continue
+    assertMilestoneNameFree(
+      { ref: plan.item.ref, milestone: null },
+      plan.id,
+      milestones,
+      `tickets[${plan.index}].`
+    )
   }
 
   for (const plan of planned) {
@@ -314,14 +326,16 @@ export async function importTickets(
       if (relink) {
         relinks.push({ id: existing.id, blockerIds: plan.blockerIds!, replace: true })
       }
-      // A milestone's children carry its label (see relabelChildren).
+      // A milestone's children and the tickets carrying its name carry its
+      // label (see relabelMilestone).
       const newLabel = labelAsMilestone({
         kind: item.kind ?? existing.kind,
         ref: item.ref,
         milestone: item.milestone !== undefined ? item.milestone : existing.milestone,
       })
-      if (newLabel !== labelAsMilestone(existing)) {
-        relabels.push({ id: existing.id, label: newLabel ?? null })
+      const oldLabel = labelAsMilestone(existing)
+      if (newLabel !== oldLabel) {
+        relabels.push({ id: existing.id, oldLabel, label: newLabel ?? null })
       }
       actions.push(changed ? "updated" : "unchanged")
       continue
@@ -418,8 +432,11 @@ async function reserveNumbers(
  */
 type Relink = { id: string; blockerIds: string[]; replace: boolean }
 
-/** A milestone whose label changed (null: it stopped being one). */
-type Relabel = { id: string; label: string | null }
+/**
+ * A milestone whose label changed from `oldLabel` (absent or null: it was
+ * none) to `label` (null: it stopped being one).
+ */
+type Relabel = { id: string; oldLabel: string | null | undefined; label: string | null }
 
 /**
  * One atomic batch, starting with the project's version bump. New rows go in a single INSERT; Postgres checks the
@@ -464,8 +481,8 @@ async function writeBatch(
     )
   }
   // After the ticket updates, so children moved by this import are skipped.
-  for (const { id, label } of relabels) {
-    statements.push(relabelChildren(userId, id, label))
+  for (const { id, oldLabel, label } of relabels) {
+    statements.push(relabelMilestone(userId, project.id, id, oldLabel, label))
   }
   if (replaced.length > 0) {
     statements.push(
@@ -482,6 +499,11 @@ async function writeBatch(
     if (isUniqueViolation(error, "tickets_project_ref")) {
       throw conflict(
         `A ref in this import was just created in ${project.key} by another request; retry`
+      )
+    }
+    if (isUniqueViolation(error, MILESTONE_NAME_CONSTRAINT)) {
+      throw validationFailed(
+        `A milestone name in this import was just taken in ${project.key} by another request`
       )
     }
     throw error
