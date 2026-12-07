@@ -5,9 +5,10 @@ import { retryingFetch } from "../../src/db/retrying-fetch"
 neonConfig.fetchFunction = retryingFetch
 
 /*
- * Safety net for killed runs: removes e2e projects and worker API keys of the
- * dev user that are older than 10 minutes, so a run going on in parallel in
- * another terminal is never disturbed. Only rows carrying the e2e markers are
+ * Safety net for killed runs: removes e2e projects, worker API keys, keys
+ * seeded or issued for e2e machines, and e2e browser logins of the dev user
+ * that are older than 10 minutes, so a run going on in parallel in another
+ * terminal is never disturbed. Only rows carrying the e2e markers are
  * touched; projects cascade to their tickets and notes.
  */
 export default async function globalSetup() {
@@ -21,6 +22,12 @@ export default async function globalSetup() {
     sql`delete from projects where user_id = ${userId} and starts_with(name, '[e2e] ')
         and created_at < now() - interval '10 minutes'`,
     sql`delete from api_keys where user_id = ${userId} and starts_with(name, 'e2e worker ')
+        and created_at < now() - interval '10 minutes'`,
+    sql`delete from api_keys where user_id = ${userId}
+        and (starts_with(name, '[e2e]') or starts_with(name, 'mt on [e2e]'))
+        and created_at < now() - interval '10 minutes'`,
+    // A login started by a test is never approved by anyone else, so any user's row may go.
+    sql`delete from cli_logins where starts_with(machine_name, '[e2e]')
         and created_at < now() - interval '10 minutes'`,
   ])
 }

@@ -22,14 +22,32 @@ mt projects --json
 | --- | --- | --- |
 | A `projects` list | Connected. | Carry on. |
 | `command not found: mt` | `mt` is not installed. | Ask the user to run `npm link` in their mintask repo, or use `node <mintask repo>/bin/mt.mjs` in place of `mt`. |
-| `mt: no API key ...` | Not logged in. | Ask the user to create an API key in the app (Tickets page header menu, then **API keys**) and run `mt login` in their own terminal. |
-| `mt: unauthorized ...` | The key is wrong, revoked, or belongs to another server. | Ask the user to check which server they made the key on. A key made on the live site does not work on `localhost`, and the other way round. |
+| `mt: no API key ...` | Not logged in to that server. | Start a browser login yourself, as below. |
+| `mt: unauthorized ...` | The API key is revoked, or it is from another server. | Run `mt status --all` to see each saved server and whether its key works. To use another saved server, pass `--server URL`. If the key for this server is rejected, start a browser login, as below. |
 | `mt: cannot reach <url>` | The server is down or the URL is wrong. | For a local server, ask the user to start it. Otherwise report the URL you tried. |
 
+To log in, run this in the background (it waits up to 10 minutes for the user):
+
+```sh
+mt login --json --no-browser
+```
+
+Read its first line, `{"event":"code","login_code":...,"verification_url":...}`, and give the user both the link and the login code.
+Ask them to open the link, type the login code there, check that the page names their computer, and click **Approve**.
+The link never carries the code, so always give the code too.
+Then wait for the final line: `{"event":"logged_in",...}` means you are connected, and `{"event":"error",...}` means the login was denied, expired, or the new key did not work.
+Logging in again replaces the server's old key, and `mt` revokes the old key only after the new one works.
+If `mt` warns that the old key is still active, tell the user they can revoke it in the app's API keys dialog.
+The API key goes straight from the server into the config file; you never see it.
+Add `--server URL` to log in to a server other than the default server; it does not change the default server.
+
 Never ask the user to paste an API key into the chat, and never print, log, echo or commit one.
-`mt login` is interactive and is for the user to run, not you.
-Settings come from `MINTASK_URL` and `MINTASK_API_KEY` in the environment first, then `~/.config/mintask/config.json`.
-The default server is `https://mintask.vercel.app`.
+Never read or print `~/.config/mintask/config.json`, which holds the API keys.
+
+A server is one running copy of mintask, named by its URL; the live site and a local copy are two servers, and a key from one never works on the other.
+The config file keeps one API key per server and a default server.
+A command uses `--server URL` first, then `MINTASK_URL`, then the default server, then `https://mintask.vercel.app`.
+`mt status` shows the server a command would use, its health, the signed-in user and the API key name, and exits with 1 when anything is wrong.
 
 ## 2. Find the right project
 
@@ -66,6 +84,13 @@ Pass `--project KEY` on `list` and `board` so you never act on another project's
 Add `--json` to any command whenever you need to read the output in code.
 It prints only the raw API JSON.
 Exit code 0 means success, and 1 means failure with one line on stderr starting with `mt: `.
+Add `--server URL` to any command to use a server other than the default server, for example to read production with `mt projects --server https://mintask.vercel.app`.
+Never change the default server (`mt use`, `mt login --default`) unless the user asks.
+
+```sh
+mt status                                     # server, health, user and API key name; exit 1 if anything is wrong
+mt status --all                               # the same for every saved server
+```
 
 ### Read
 
@@ -211,6 +236,8 @@ Update it at the moment each thing happens, not in a batch at the end.
 | A `409` conflict message | The project key or ref is taken. Pick another, or update the existing ticket. |
 | A `422` validation message | The message names the bad field. Fix that field and retry once. |
 | `mt: cannot reach <url>` | See section 1. Do not retry in a loop. |
+| `mt: no API key for <url> ...` or `mt: unauthorized ...` | Run `mt status --all` to see which servers are saved and which keys work, then see section 1. |
+| A ticket or project you expect is missing | You may be on another server. Run `mt status` to see which one, and pass `--server URL` for the right one. |
 
 For anything not covered here, run `mt help <command>`.
 

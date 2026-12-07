@@ -1,6 +1,17 @@
 import { createHash, randomBytes } from "node:crypto"
 
-import { and, count, desc, eq, isNull, lt, or, sql } from "drizzle-orm"
+import {
+  and,
+  count,
+  desc,
+  eq,
+  getTableColumns,
+  isNull,
+  lt,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm"
 
 import { getDb } from "@/db"
 import { apiKeys } from "@/db/schema"
@@ -43,7 +54,7 @@ export function generateApiKey() {
  * contain a key hash. Rethrow without them, keeping only the driver error as
  * `cause` so `safeErrorSummary` can still report its SQLSTATE and constraint.
  */
-function scrubbed(message: string, error: unknown): Error {
+export function scrubbed(message: string, error: unknown): Error {
   const cause =
     error instanceof Error && error.cause instanceof Error
       ? error.cause
@@ -137,6 +148,46 @@ export async function createApiKey(
   } catch (error) {
     throw scrubbed("API key create failed", error)
   }
+}
+
+/*
+ * Statement builders for `db.batch`, which neon-http runs as one transaction.
+ * They are not executed here. `when` is an SQL condition checked at that
+ * point in the batch, so a later statement can depend on an earlier one.
+ */
+
+export type NewApiKeyRow = {
+  id: string
+  userId: string
+  name: string
+  prefix: string
+  hash: string
+}
+
+// `insert ... select` lists every column in table order; this keeps the
+// select below honest if a column is ever added to `api_keys`.
+const API_KEY_COLUMNS =
+  "id,userId,name,prefix,hash,lastUsedAt,revokedAt,createdAt"
+
+/** Inserts a key, but only when `when` holds. */
+export function insertApiKeyWhen(row: NewApiKeyRow, when: SQL) {
+  if (Object.keys(getTableColumns(apiKeys)).join(",") !== API_KEY_COLUMNS) {
+    throw new Error("api_keys columns changed; update insertApiKeyWhen")
+  }
+  return getDb()
+    .insert(apiKeys)
+    .select(
+      sql`select ${row.id}::uuid, ${row.userId}::text, ${row.name}::text, ${row.prefix}::text, ${row.hash}::text, null::timestamptz, null::timestamptz, now() where ${when}`
+    )
+}
+
+/**
+ * The number of active keys of `userId` other than the one with
+ * `exceptHash`, as an SQL expression (the 20-key cap counts a key about to
+ * be replaced as gone).
+ */
+export function activeKeyCountExcept(userId: string, exceptHash: string | null) {
+  return sql<number>`(select count(*)::int from ${apiKeys} where ${apiKeys.userId} = ${userId} and ${apiKeys.revokedAt} is null and ${apiKeys.hash} is distinct from ${exceptHash}::text)`
 }
 
 /** Active (not revoked) keys, newest first. */

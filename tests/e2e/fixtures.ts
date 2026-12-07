@@ -1,4 +1,7 @@
 import { createHash, randomBytes, randomInt } from "node:crypto"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
 
 import { neon, neonConfig } from "@neondatabase/serverless"
 import { test as base, expect, type APIRequestContext } from "@playwright/test"
@@ -49,11 +52,23 @@ type TestFixtures = {
   makeProject: (tickets?: SeedTicket[]) => Promise<TestProject>
   /** Changes a seeded ticket's status through the API, as `mt move` does. */
   moveTicket: (project: TestProject, ref: string, status: TicketStatus) => Promise<void>
+  /**
+   * Starts a browser login as `mt login` does, for a machine named with the
+   * E2E_PREFIX marker. The login and any key issued for it are deleted after.
+   */
+  startLogin: (options?: { replacesKey?: string }) => Promise<StartedLogin>
   /** Auto: fails the test if any page logged a console error or threw. */
   failOnConsoleErrors: void
 }
 
-function sql() {
+export type StartedLogin = {
+  device_secret: string
+  /** `ABCD-EFGH`. */
+  login_code: string
+  machineName: string
+}
+
+export function sql() {
   const url = process.env.DATABASE_URL
   if (!url) throw new Error("DATABASE_URL is not set; run through `npm run test:e2e`.")
   return neon(url)
@@ -63,6 +78,54 @@ export function devUserId() {
   const id = process.env.DEV_AUTH_USER_ID?.trim()
   if (!id) throw new Error("DEV_AUTH_USER_ID is not set; run through `npm run test:e2e`.")
   return id
+}
+
+// One lock for this machine, so runs on other ports (worktrees) wait too:
+// they all share the one dev user.
+const LIMITS_LOCK = path.join(os.tmpdir(), "mintask-e2e-dev-user-limits.lock")
+
+/** True when the lock's holder is gone: its process died, or it never wrote its pid. */
+function limitsLockIsStale() {
+  try {
+    const pid = Number(fs.readFileSync(path.join(LIMITS_LOCK, "pid"), "utf8"))
+    process.kill(pid, 0)
+    return false
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === "ESRCH") return true
+    if (code === "ENOENT") {
+      // Between mkdir and the pid write, or a holder killed right there.
+      const made = fs.statSync(LIMITS_LOCK, { throwIfNoEntry: false })
+      return made !== undefined && Date.now() - made.mtimeMs > 30_000
+    }
+    return false
+  }
+}
+
+/**
+ * Holds the dev user's per-user limits (wrong-code tries, the 20-key cap) for
+ * one test file at a time, across workers and runs. `--repeat-each` and
+ * parallel workers would otherwise run two such files at once, and one
+ * file's filler keys or wrong codes would trip the other. Call it in
+ * `beforeAll` and call the returned release in `afterAll`.
+ */
+export async function lockDevUserLimits(waitMs: number): Promise<() => void> {
+  const deadline = Date.now() + waitMs
+  for (;;) {
+    try {
+      fs.mkdirSync(LIMITS_LOCK)
+      fs.writeFileSync(path.join(LIMITS_LOCK, "pid"), String(process.pid))
+      return () => fs.rmSync(LIMITS_LOCK, { recursive: true, force: true })
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
+    }
+    if (limitsLockIsStale()) {
+      fs.rmSync(LIMITS_LOCK, { recursive: true, force: true })
+      continue
+    }
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${LIMITS_LOCK}`)
+    await new Promise((resolve) => setTimeout(resolve, 250))
+  }
 }
 
 function randomKey() {
@@ -156,6 +219,29 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
     for (const page of context.pages()) await page.close()
     for (const key of made) {
       await api.delete(`/api/v1/projects/${key}`, { headers: { "x-confirm-project": key } })
+    }
+  },
+
+  startLogin: async ({ request }, provide) => {
+    const started: StartedLogin[] = []
+    await provide(async ({ replacesKey } = {}) => {
+      const machineName = `${E2E_PREFIX} ${randomKey()}`
+      const res = await request.post("/api/v1/cli-login", {
+        data: { machine_name: machineName, ...(replacesKey ? { replaces_key: replacesKey } : {}) },
+      })
+      expect(res.ok(), `start login: ${await res.text()}`).toBe(true)
+      const login = { ...((await res.json()) as Omit<StartedLogin, "machineName">), machineName }
+      started.push(login)
+      return login
+    })
+    const db = sql()
+    for (const login of started) {
+      const hash = createHash("sha256").update(login.device_secret).digest("hex")
+      await db.transaction([
+        db`delete from cli_logins where device_secret_hash = ${hash}`,
+        db`delete from api_keys where user_id = ${devUserId()}
+           and name = ${`mt on ${login.machineName}`}`,
+      ])
     }
   },
 

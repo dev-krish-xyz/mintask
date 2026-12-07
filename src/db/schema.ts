@@ -287,6 +287,74 @@ export const apiKeys = pgTable(
   ]
 )
 
+// Browser logins for `mt login` (RFC 8628 shape, ADR 0002). Secrets, codes
+// and the caller's IP are stored only as SHA-256 hex hashes.
+export const cliLogins = pgTable(
+  "cli_logins",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    deviceSecretHash: text("device_secret_hash").notNull(),
+    loginCodeHash: text("login_code_hash").notNull(),
+    machineName: text("machine_name").notNull(),
+    // Hash of the key `mt` held for this server; revoked on issue when it is
+    // an active key of the approving user.
+    replacesKeyHash: text("replaces_key_hash"),
+    ipHash: text("ip_hash").notNull(),
+    // Coarse requester location from Vercel's geo headers, shown on /device
+    // as a phishing hint; null off Vercel. Never the raw IP.
+    locationCity: text("location_city"),
+    locationCountry: text("location_country"),
+    status: text("status", {
+      enum: ["pending", "approved", "denied", "issued"],
+    })
+      .notNull()
+      .default("pending"),
+    // Set by Approve or Deny.
+    userId: text("user_id"),
+    // The key created on issue; also marks which poll won the issue.
+    apiKeyId: uuid("api_key_id"),
+    // Seconds `mt` must wait between polls; grows by 5 on each slow_down.
+    pollInterval: integer("poll_interval").notNull().default(5),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    lastPolledAt: timestamp("last_polled_at", { withTimezone: true }),
+  },
+  (table) => [
+    unique("cli_logins_device_secret_hash").on(table.deviceSecretHash),
+    unique("cli_logins_login_code_hash").on(table.loginCodeHash),
+    index("cli_logins_ip_hash_created_at_idx").on(
+      table.ipHash,
+      table.createdAt
+    ),
+    index("cli_logins_expires_at_idx").on(table.expiresAt),
+    check(
+      "cli_logins_status",
+      sql`${table.status} in ('pending', 'approved', 'denied', 'issued')`
+    ),
+  ]
+)
+
+// Wrong login codes a signed-in user typed on /device; feeds only the
+// per-user limit and is pruned as it goes.
+export const cliLoginCodeMisses = pgTable(
+  "cli_login_code_misses",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("cli_login_code_misses_user_created_at_idx").on(
+      table.userId,
+      table.createdAt
+    ),
+  ]
+)
+
 // Login tables used by Better Auth (src/lib/auth). All prefixed with auth_ so
 // they never clash with app tables. The TypeScript keys follow Better Auth's
 // field names; the database columns use snake_case like the rest of the schema.
