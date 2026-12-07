@@ -26,23 +26,27 @@ Each server has its own accounts, projects and API keys, and a key from one neve
 mt login
 ```
 
-`mt` prints a short login code and a link, and opens the link in your browser:
+`mt` prints a link and a short login code, and opens the link in your browser:
 
 ```
-Your login code: ABCD-EFGH
-Open https://mintask.vercel.app/device?code=ABCD-EFGH and approve
+Open https://mintask.vercel.app/device and type this code: ABCD-EFGH
 ```
 
 Sign in to mintask in that browser if you are not already.
-The page shows the login code and the name of the computer asking to sign in.
-Check that the code matches the one in your terminal, then click **Approve**.
+Type the code from your terminal on that page.
+The link never carries the code, so a login link someone else sends you cannot sign them in with one click.
+The page then shows the code and the name of the computer asking to sign in.
+Check that both match, then click **Approve**.
 Click **Deny** if you did not start this login.
 `mt` waits until you decide, then saves a new API key named `mt on <machine>`, for example `mt on studio`, with a long machine name shortened.
 Set `MINTASK_MACHINE_NAME` to use another machine name than this computer's host name, for example in CI.
 On success it prints `Logged in to <server> as <email> (<key name>)`.
 The login code works for 10 minutes and only once; if it expires or you deny it, `mt login` fails, and you can run it again for a new code.
 
-Logging in again to the same server replaces that server's key: the old key stops working as soon as the new one is issued.
+Logging in again to the same server replaces that server's key.
+`mt` first checks that the new key works, then saves it and revokes the old key.
+If the new key cannot be checked, `mt` keeps the old key, exits with 1, and the new key may show as never used in the API keys dialog, where you can revoke it.
+If the old key cannot be revoked, `mt` keeps the new key and warns that the old one is still active; revoke it in the API keys dialog.
 The new key shows in the app's API keys dialog, where you can revoke it at any time.
 You can hold at most 20 active API keys; at the limit, the page asks you to revoke one first.
 
@@ -373,12 +377,13 @@ It prints the raw API response as JSON and nothing else.
 `mt login --json` prints one JSON line as soon as the login code exists, then one final line with the outcome, and never the API key:
 
 ```
-{"event":"code","login_code":"ABCD-EFGH","verification_url_complete":"https://mintask.vercel.app/device?code=ABCD-EFGH","expires_in":600}
-{"event":"logged_in","server":"https://mintask.vercel.app","user":{"name":"Ada","email":"ada@example.com"},"key_name":"mt on studio","default":true}
+{"event":"code","login_code":"ABCD-EFGH","verification_url":"https://mintask.vercel.app/device","expires_in":600}
+{"event":"logged_in","server":"https://mintask.vercel.app","user":{"name":"Ada","email":"ada@example.com"},"key_name":"mt on studio","default":true,"replaced_old_key":false}
 ```
 
+`replaced_old_key` is `true` when this login revoked the key it replaced, and `false` when there was none or revoking it failed (then stderr has a warning).
 When the login fails, the final line is `{ "event": "error", "code", "message" }` and `mt` exits with 1.
-The codes are `access_denied` (denied in the browser), `expired_token` (the login code expired), `invalid_grant` (the login is no longer valid) and `login_failed`.
+The codes are `access_denied` (denied in the browser), `expired_token` (the login code expired), `invalid_grant` (the login is no longer valid), `key_check_failed` (the new key did not work, so the old one was kept) and `login_failed`.
 If the login cannot even start, for example because the server cannot be reached, there is no code line, only the error on stderr.
 `mt login --with-key --json` prints `{ "logged_in": true, "server", "default", "user", "key_name", "config" }`.
 
@@ -395,8 +400,9 @@ Unknown flags are errors.
 
 ## For AI agents
 
-- To log in, run `mt login --json --no-browser` in the background, read its first line, and give the human the `verification_url_complete` link and the `login_code`.
+- To log in, run `mt login --json --no-browser` in the background, read its first line, and give the human both the `verification_url` link and the `login_code` to type on that page.
   Wait for the final line: `logged_in` means you are connected.
+  Logging in again replaces the old key only after the new one works.
   The API key goes straight into the config file, so it never passes through the chat.
 - Check the connection with `mt status`: exit code 0 means the server is healthy and the key works.
 - To read another server without changing the default server, pass `--server URL`; log in to it with `mt login --server URL`, without `--default`.

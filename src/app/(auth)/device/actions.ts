@@ -6,40 +6,57 @@ import { requireUserId, UnauthorizedError } from "@/lib/auth/session"
 import {
   approveCliLogin,
   denyCliLogin,
+  getCliLogin,
+  normalizeLoginCode,
   type CliLoginDecision,
+  type CliLoginView,
 } from "@/lib/tickets/server/cli-login"
 import { safeErrorSummary } from "@/lib/tickets/server/errors"
 
-export type DeviceDecisionResult =
-  | CliLoginDecision
-  | { state: "signed_out" }
-  | { state: "error" }
+type Failure = { state: "signed_out" } | { state: "error" }
+
+export type DeviceLookupResult = CliLoginView | { state: "malformed" } | Failure
+export type DeviceDecisionResult = CliLoginDecision | Failure
 
 const codeSchema = z.string().max(64)
 
-async function decide(
+async function run<T>(
   name: string,
   code: unknown,
-  run: (userId: string, code: string) => Promise<CliLoginDecision>
-): Promise<DeviceDecisionResult> {
+  invalid: T,
+  action: (userId: string, code: string) => Promise<T>
+): Promise<T | Failure> {
   try {
     const userId = await requireUserId()
-    return await run(userId, codeSchema.parse(code))
+    const parsed = codeSchema.safeParse(code)
+    if (!parsed.success) return invalid
+    return await action(userId, parsed.data)
   } catch (error) {
     if (error instanceof UnauthorizedError) return { state: "signed_out" }
-    if (error instanceof z.ZodError) return { state: "not_found" }
     // Messages can carry SQL params (code hashes), so only a summary is logged.
     console.error(`device ${name} failed: ${safeErrorSummary(error)}`)
     return { state: "error" }
   }
 }
 
+/**
+ * Looks up the login for a code typed on /device. The page keeps the result
+ * in its own state, so no link can open the confirm step directly. A code
+ * that cannot be a login code is `malformed` and does not count as a wrong
+ * try; any other unknown code counts toward the per-user limit.
+ */
+export async function lookupDeviceLogin(code: string): Promise<DeviceLookupResult> {
+  return run<DeviceLookupResult>("lookup", code, { state: "malformed" }, (userId, typed) =>
+    normalizeLoginCode(typed) ? getCliLogin(userId, typed) : Promise.resolve({ state: "malformed" })
+  )
+}
+
 /** Approves the `mt login` waiting on `code`; `mt` gets its key at its next poll. */
-export async function approveDeviceLogin(code: string) {
-  return decide("approve", code, approveCliLogin)
+export async function approveDeviceLogin(code: string): Promise<DeviceDecisionResult> {
+  return run<DeviceDecisionResult>("approve", code, { state: "not_found" }, approveCliLogin)
 }
 
 /** Denies the `mt login` waiting on `code`. */
-export async function denyDeviceLogin(code: string) {
-  return decide("deny", code, denyCliLogin)
+export async function denyDeviceLogin(code: string): Promise<DeviceDecisionResult> {
+  return run<DeviceDecisionResult>("deny", code, { state: "not_found" }, denyCliLogin)
 }

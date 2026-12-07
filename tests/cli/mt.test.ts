@@ -771,7 +771,7 @@ describe("mt login in the browser", () => {
     return { first, done }
   }
 
-  type CodeEvent = { event: string; login_code: string; verification_url_complete: string; expires_in: number }
+  type CodeEvent = { event: string; login_code: string; verification_url: string; expires_in: number }
 
   async function startJson(args: string[], dir: string) {
     const run = startLogin(["--json", ...args], dir)
@@ -813,7 +813,7 @@ describe("mt login in the browser", () => {
     expect(run.event).toEqual({
       event: "code",
       login_code: expect.stringMatching(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/),
-      verification_url_complete: `${SERVER}/device?code=${run.event.login_code}`,
+      verification_url: `${SERVER}/device`,
       expires_in: 600,
     })
     await decide(run.event.login_code, "approved")
@@ -837,15 +837,16 @@ describe("mt login in the browser", () => {
       user: { name: "CLI Person", email: `${user.userId}@example.test` },
       key_name: saved.key_name,
       default: true,
+      replaced_old_key: false,
     })
     expect(await meStatus(saved.api_key)).toBe(200)
   })
 
-  it("plain mode shows the code and link, then who logged in", async () => {
+  it("plain mode shows the link and the code to type, then who logged in", async () => {
     const dir = home()
     const run = startLogin([], dir)
     const line = await run.first
-    const code = /^Your login code: ([A-Z2-9]{4}-[A-Z2-9]{4})$/.exec(line)?.[1]
+    const code = new RegExp(`^Open ${SERVER}/device and type this code: ([A-Z2-9]{4}-[A-Z2-9]{4})$`).exec(line)?.[1]
     expect(code, line).toBeTruthy()
     await decide(code!, "approved")
     const r = await run.done
@@ -853,8 +854,7 @@ describe("mt login in the browser", () => {
     const saved = readConfig(dir).servers[SERVER]
     expect(r.stdout).toBe(
       [
-        `Your login code: ${code}`,
-        `Open ${SERVER}/device?code=${code} and approve`,
+        `Open ${SERVER}/device and type this code: ${code}`,
         `Logged in to ${SERVER} as ${user.userId}@example.test (${saved.key_name})`,
         "",
       ].join("\n")
@@ -862,7 +862,7 @@ describe("mt login in the browser", () => {
     expect(r.stdout + r.stderr).not.toContain(saved.api_key)
   })
 
-  it("replaces the saved key for the server, keeps another default, and --default takes it over", async () => {
+  it("replaces the saved key for the server and mt revokes the old one, keeps another default, and --default takes it over", async () => {
     const dir = home()
     const old = await addApiKey(user.userId, "old-cli-key")
     writeConfig(dir, {
@@ -877,7 +877,8 @@ describe("mt login in the browser", () => {
     await decide(kept.event.login_code, "approved")
     const r1 = await kept.done
     expect(r1.code, r1.stderr).toBe(0)
-    expect(jsonLines(r1.stdout)[1]).toMatchObject({ event: "logged_in", default: false })
+    expect(r1.stderr).toBe("")
+    expect(jsonLines(r1.stdout)[1]).toMatchObject({ event: "logged_in", default: false, replaced_old_key: true })
     const first = readConfig(dir)
     expect(first.default).toBe(UNREACHABLE)
     expect(first.servers[UNREACHABLE].api_key).toBe(FAKE_KEY)
@@ -888,7 +889,7 @@ describe("mt login in the browser", () => {
     await decide(taken.event.login_code, "approved")
     const r2 = await taken.done
     expect(r2.code, r2.stderr).toBe(0)
-    expect(jsonLines(r2.stdout)[1]).toMatchObject({ event: "logged_in", default: true })
+    expect(jsonLines(r2.stdout)[1]).toMatchObject({ event: "logged_in", default: true, replaced_old_key: true })
     const second = readConfig(dir)
     expect(second.default).toBe(SERVER)
     expect(await meStatus(first.servers[SERVER].api_key)).toBe(401)
@@ -924,62 +925,165 @@ describe("mt login in the browser", () => {
     expect(fs.existsSync(configFile(dir))).toBe(false)
   })
 
+  const OLD_KEY = `mt_${"o".repeat(43)}`
+  const NEW_KEY = `mt_${"n".repeat(43)}`
+
   /**
-   * A stand-in login server: it starts a login whose link `link(url)` makes, and
-   * answers every poll with access_denied, so mt ends at once.
+   * A stand-in login server. It starts a login whose link `link(url)` makes;
+   * with `issue` every poll gets NEW_KEY, else access_denied, so mt ends at once.
+   * GET /me with NEW_KEY answers `me`, DELETE /me/key with OLD_KEY answers
+   * `revoke`, and every request is recorded.
    */
-  async function deniedLoginServer(link: (url: string) => string) {
+  async function fakeLoginServer({
+    link = (url: string) => `${url}/device`,
+    issue = false,
+    me = 200,
+    revoke = 204,
+    ownsOld = true,
+  }: { link?: (url: string) => string; issue?: boolean; me?: number; revoke?: number; ownsOld?: boolean } = {}) {
     let url = ""
     let started: Record<string, unknown> = {}
+    const seen: { method: string; path: string; auth: string | undefined }[] = []
     const server = http.createServer((req, res) => {
       let body = ""
       req.on("data", (chunk) => (body += chunk))
       req.on("end", () => {
-        res.writeHead(req.url === "/api/v1/cli-login" ? 200 : 400, { "content-type": "application/json" })
-        if (req.url !== "/api/v1/cli-login") {
-          return res.end(JSON.stringify({ error: { code: "access_denied", message: "Denied." } }))
+        const auth = req.headers.authorization
+        seen.push({ method: req.method ?? "", path: req.url ?? "", auth })
+        const send = (status: number, data?: unknown) => {
+          res.writeHead(status, { "content-type": "application/json" })
+          res.end(data === undefined ? "" : JSON.stringify(data))
         }
-        started = JSON.parse(body)
-        res.end(
-          JSON.stringify({
+        const failure = (status: number) =>
+          send(status, { error: { code: status === 401 ? "unauthorized" : "internal", message: `Fake HTTP ${status}` } })
+        if (req.url === "/api/v1/cli-login") {
+          started = JSON.parse(body)
+          return send(200, {
             device_secret: "s".repeat(43),
             login_code: "ABCD-EFGH",
-            verification_url_complete: link(url),
+            verification_url: link(url),
             expires_in: 60,
             interval: 1,
           })
-        )
+        }
+        if (req.url === "/api/v1/cli-login/token") {
+          if (!issue) return send(400, { error: { code: "access_denied", message: "Denied." } })
+          return send(200, {
+            api_key: NEW_KEY,
+            key_name: "mt on fake",
+            user: { name: "Fake Person", email: "fake@example.test" },
+            replaces_key: ownsOld,
+          })
+        }
+        if (req.url === "/api/v1/me" && req.method === "GET" && auth === `Bearer ${NEW_KEY}`) {
+          if (me !== 200) return failure(me)
+          return send(200, { user: { name: "Fake Person", email: "fake@example.test" }, key: { name: "mt on fake" } })
+        }
+        if (req.url === "/api/v1/me/key" && req.method === "DELETE" && auth === `Bearer ${OLD_KEY}`) {
+          return revoke === 204 ? send(204) : failure(revoke)
+        }
+        failure(401)
       })
     })
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
     url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
     return {
       url,
+      seen,
       started: () => started,
       close: () => new Promise((resolve) => server.close(resolve)),
     }
   }
 
+  /** A home whose only saved login is OLD_KEY on `url`. */
+  function homeWithOldKey(url: string) {
+    const dir = home()
+    writeConfig(dir, { default: url, servers: { [url]: { api_key: OLD_KEY, key_name: "old" } } })
+    return dir
+  }
+
   it("opens only a link on the server it logs in to, and sends MINTASK_MACHINE_NAME", async () => {
-    const same = await deniedLoginServer((url) => `${url}/device?code=ABCD-EFGH`)
+    const same = await fakeLoginServer()
     try {
       const r = await startLogin([], home(), same.url, { browser: true }).done
       expect(r.code).toBe(1)
-      expect(r.stderr).toBe(`mt: test: would open ${same.url}/device?code=ABCD-EFGH\nmt: the login was denied in the browser\n`)
+      expect(r.stderr).toBe(`mt: test: would open ${same.url}/device\nmt: the login was denied in the browser\n`)
       expect(same.started().machine_name).toBe(MACHINE)
     } finally {
       await same.close()
     }
 
-    const foreign = await deniedLoginServer(() => "https://elsewhere.example/device?code=ABCD-EFGH")
+    const foreign = await fakeLoginServer({ link: () => "https://elsewhere.example/device" })
     try {
       const r = await startLogin([], home(), foreign.url, { browser: true }).done
       expect(r.code).toBe(1)
-      expect(r.stdout).toContain("Open https://elsewhere.example/device?code=ABCD-EFGH and approve")
+      expect(r.stdout).toContain("Open https://elsewhere.example/device and type this code: ABCD-EFGH")
       expect(r.stderr).not.toContain("would open")
       expect(r.stderr).toContain(`mt: warning: the login link is not on ${foreign.url}; not opening it\n`)
     } finally {
       await foreign.close()
+    }
+  })
+
+  it("a new key that cannot be confirmed keeps the old key, revokes nothing and exits 1", async () => {
+    const fake = await fakeLoginServer({ issue: true, me: 500 })
+    try {
+      const dir = homeWithOldKey(fake.url)
+      const before = readConfig(dir)
+      const r = await startLogin(["--json"], dir, fake.url).done
+      expect(r.code).toBe(1)
+      expect(r.stderr).toMatch(/^mt: could not confirm the new key on .*kept the old key.*API keys dialog.*\n$/)
+      expect(jsonLines(r.stdout).at(-1)).toMatchObject({ event: "error", code: "key_check_failed" })
+      expect(readConfig(dir)).toEqual(before)
+      expect(fake.started().replaces_key).toBe(OLD_KEY)
+      expect(fake.seen.some((req) => req.method === "DELETE")).toBe(false)
+      expect(r.stdout + r.stderr).not.toContain(NEW_KEY)
+      expect(r.stdout + r.stderr).not.toContain(OLD_KEY)
+    } finally {
+      await fake.close()
+    }
+  })
+
+  it("a failed revoke of the old key warns, keeps the new key and exits 0; a 401 counts as revoked", async () => {
+    const fake = await fakeLoginServer({ issue: true, revoke: 500 })
+    try {
+      const dir = homeWithOldKey(fake.url)
+      const r = await startLogin(["--json"], dir, fake.url).done
+      expect(r.code, r.stderr).toBe(0)
+      expect(r.stderr).toMatch(/^mt: warning: the old key on .* is still active .*API keys dialog\n$/)
+      expect(jsonLines(r.stdout).at(-1)).toMatchObject({ event: "logged_in", replaced_old_key: false })
+      expect(readConfig(dir).servers[fake.url]).toEqual({ api_key: NEW_KEY, key_name: "mt on fake" })
+      expect(fake.seen).toContainEqual({ method: "DELETE", path: "/api/v1/me/key", auth: `Bearer ${OLD_KEY}` })
+      expect(r.stdout + r.stderr).not.toContain(NEW_KEY)
+      expect(r.stdout + r.stderr).not.toContain(OLD_KEY)
+    } finally {
+      await fake.close()
+    }
+
+    const gone = await fakeLoginServer({ issue: true, revoke: 401 })
+    try {
+      const r = await startLogin(["--json"], homeWithOldKey(gone.url), gone.url).done
+      expect(r.code, r.stderr).toBe(0)
+      expect(r.stderr).toBe("")
+      expect(jsonLines(r.stdout).at(-1)).toMatchObject({ event: "logged_in", replaced_old_key: true })
+    } finally {
+      await gone.close()
+    }
+  })
+
+  it("leaves an old key of another account active and says so", async () => {
+    const fake = await fakeLoginServer({ issue: true, ownsOld: false })
+    try {
+      const dir = homeWithOldKey(fake.url)
+      const r = await startLogin(["--json"], dir, fake.url).done
+      expect(r.code, r.stderr).toBe(0)
+      expect(r.stderr).toMatch(/^mt: note: the old key saved for .* belongs to another account, so it was left active\n$/)
+      expect(jsonLines(r.stdout).at(-1)).toMatchObject({ event: "logged_in", replaced_old_key: false })
+      expect(fake.seen.some((s) => s.method === "DELETE")).toBe(false)
+      expect(readConfig(dir).servers[fake.url]).toEqual({ api_key: NEW_KEY, key_name: "mt on fake" })
+      expect(r.stdout + r.stderr).not.toContain(OLD_KEY)
+    } finally {
+      await fake.close()
     }
   })
 
@@ -1001,7 +1105,6 @@ describe("mt login in the browser", () => {
             device_secret: "s".repeat(43),
             login_code: "ABCD-EFGH",
             verification_url: `${url}/device`,
-            verification_url_complete: `${url}/device?code=ABCD-EFGH`,
             expires_in: 4,
             interval: 1,
           })

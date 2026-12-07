@@ -650,21 +650,22 @@ async function browserLogin({ url, config, values }) {
   const valid =
     typeof start?.device_secret === "string" &&
     typeof start.login_code === "string" &&
-    typeof start.verification_url_complete === "string" &&
+    typeof start.verification_url === "string" &&
     Number(start.expires_in) > 0
   if (!valid) fail(`unexpected response from ${url} (not a login start)`)
   secrets.add(start.device_secret)
   start.expires_in = Number(start.expires_in)
   start.interval = Number(start.interval) > 0 ? Number(start.interval) : 5
 
-  const link = start.verification_url_complete
+  // The link never carries the code: the person types it, so a login link sent
+  // by someone else cannot be approved with one click.
+  const link = start.verification_url
   if (json) {
     await emit(
-      JSON.stringify({ event: "code", login_code: start.login_code, verification_url_complete: link, expires_in: start.expires_in }),
+      JSON.stringify({ event: "code", login_code: start.login_code, verification_url: link, expires_in: start.expires_in }),
     )
   } else {
-    await emit(`Your login code: ${oneLine(start.login_code)}`)
-    await emit(`Open ${oneLine(link)} and approve`)
+    await emit(`Open ${oneLine(link)} and type this code: ${oneLine(start.login_code)}`)
   }
   // Only a link on this server is opened: a server must not make mt open other sites.
   const safe = sameOriginLink(link, url)
@@ -690,14 +691,62 @@ async function browserLogin({ url, config, values }) {
   secrets.add(key)
   const keyName = typeof issued.key_name === "string" ? issued.key_name : null
   const user = issued.user && typeof issued.user === "object" ? issued.user : null
+
+  // Confirm the new key before switching to it, so a key lost on the way never
+  // replaces one that works. The server does not revoke the old key; mt does
+  // that below, only once the new one is saved and confirmed.
+  try {
+    await api({ url, key }, "GET", "/me", undefined, { inLogin: true, timeoutMs: STATUS_TIMEOUT_MS })
+  } catch (error) {
+    if (!(error instanceof CliError)) throw error
+    const kept = replaces ? "kept the old key" : "saved nothing"
+    const message =
+      `could not confirm the new key on ${url} (${error.message}); ${kept}. ` +
+      "The new key may show as never used in the app's API keys dialog; revoke it there"
+    if (json) await emit(JSON.stringify({ event: "error", code: "key_check_failed", message }))
+    fail(message)
+  }
+
   // Read the config again: another mt may have changed it during the wait.
   const latest = loadSavedConfig()
   saveLogin(latest, url, key, keyName, values.default)
   const isDefault = latest.default === url
+
+  let replacedOldKey = false
+  // The server says whether the old key belongs to the account that approved.
+  // A key of another account (say one pasted in for CI) is left active.
+  if (replaces && replaces !== key && issued.replaces_key !== true) {
+    process.stderr.write(
+      `mt: note: the old key saved for ${url} belongs to another account, so it was left active\n`
+    )
+  } else if (replaces && replaces !== key) {
+    try {
+      await api({ url, key: replaces }, "DELETE", "/me/key", undefined, { timeoutMs: STATUS_TIMEOUT_MS })
+      replacedOldKey = true
+    } catch (error) {
+      if (!(error instanceof CliError)) throw error
+      // A 401 means the old key is already revoked or unknown: nothing is left to revoke.
+      if (error.status === 401) {
+        replacedOldKey = true
+      } else {
+        const warning =
+          `the old key on ${url} is still active (${error.message}); revoke it in the app's API keys dialog`
+        process.stderr.write(`mt: warning: ${scrub(oneLine(warning))}\n`)
+      }
+    }
+  }
+
   const who = user?.email ? ` as ${user.email}` : ""
   return {
     compactJson: true,
-    json: { event: "logged_in", server: url, user, key_name: keyName, default: isDefault },
+    json: {
+      event: "logged_in",
+      server: url,
+      user,
+      key_name: keyName,
+      default: isDefault,
+      replaced_old_key: replacedOldKey,
+    },
     lines: [`Logged in to ${url}${who} (${dash(keyName)})`],
   }
 }
@@ -713,8 +762,9 @@ const COMMANDS = {
   login: {
     usage: "mt login [--server URL] [--default] [--no-browser] [--with-key]",
     desc:
-      "Log in to a server in the browser: shows a login code and link, opens the browser, and waits for you to " +
-      "approve; saves the key in ~/.config/mintask/config.json, one key per server, replacing the old one. " +
+      "Log in to a server in the browser: shows a link and a code, opens the link, and waits while you type the " +
+      "code there and approve; saves the key in ~/.config/mintask/config.json, one key per server. " +
+      "A new key is checked first, then replaces the old one, which mt revokes. " +
       "With --json, the first line holds the code and link and the last line the outcome. " +
       "The key is named mt on <machine>; MINTASK_MACHINE_NAME replaces this machine's host name",
     options: {

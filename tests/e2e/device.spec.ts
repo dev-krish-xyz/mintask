@@ -4,7 +4,8 @@ import type { Page } from "@playwright/test"
 import { devUserId, E2E_PREFIX, expect, lockDevUserLimits, sql, test } from "./fixtures"
 
 /*
- * The /device approval page for `mt login` (CLI login spec, piece P2).
+ * The /device approval page for `mt login` (CLI login spec, piece P2, and
+ * "Changes after review": the code is always typed, never read from a link).
  * Logins are seeded through the public start endpoint; the database is only
  * touched to set up expiry, the wrong-code limit and the key cap.
  *
@@ -58,41 +59,69 @@ function poll(page: Page, deviceSecret: string) {
   return page.request.post("/api/v1/cli-login/token", { data: { device_secret: deviceSecret } })
 }
 
+/** Types `code` into the code form already on the page and continues. */
+async function typeCode(page: Page, code: string) {
+  await page.getByLabel("Login code").fill(code)
+  await page.getByRole("button", { name: "Continue" }).click()
+}
+
+/** Opens /device and types `code`, as a person does from their terminal. */
+async function openWithCode(page: Page, code: string) {
+  await page.goto("/device")
+  await expect(page.getByRole("heading", { name: "Sign in to mt" })).toBeVisible()
+  await typeCode(page, code)
+}
+
 test("no site can frame the approval page (clickjacking)", async ({ request }) => {
   const res = await request.get("/device")
   expect(res.headers()["content-security-policy"]).toContain("frame-ancestors 'none'")
   expect(res.headers()["x-frame-options"]).toBe("DENY")
 })
 
-test("enter code: a bare link asks for the code and continues to it",async ({ page, startLogin }) => {
+test("enter code: the page asks for the code and continues to it", async ({ page, startLogin }) => {
   const login = await startLogin()
   await page.goto("/device")
   await expect(page.getByRole("heading", { name: "Sign in to mt" })).toBeVisible()
+  await expect(page.getByText("Type the code shown in your terminal.")).toBeVisible()
   const input = page.getByLabel("Login code")
   await expect(input).toBeFocused()
+  await shoot(page, "enter")
 
   // Too short: caught on the page, no lookup.
-  await input.fill("abc")
-  await page.getByRole("button", { name: "Continue" }).click()
+  await typeCode(page, "abc")
   await expect(page.getByText("Enter the 8-character code from your terminal.")).toBeVisible()
 
-  // Lowercase without the dash still works.
-  await input.fill(login.login_code.replace("-", "").toLowerCase())
-  await page.getByRole("button", { name: "Continue" }).click()
-  await expect(page).toHaveURL(`/device?code=${login.login_code}`)
+  // Lowercase without the dash still works; the URL never holds the code.
+  await typeCode(page, login.login_code.replace("-", "").toLowerCase())
   await expect(page.getByRole("heading", { name: "Approve this login?" })).toBeVisible()
+  await expect(page).toHaveURL("/device")
 })
 
-test("enter code: a malformed code in the link shows the input with an error", async ({ page }) => {
-  await page.goto("/device?code=nope")
+test("an old ?code= link shows the empty code form and reveals nothing", async ({ page, startLogin }) => {
+  const login = await startLogin()
+  await page.goto(`/device?code=${login.login_code}`)
+  await expect(page.getByRole("heading", { name: "Sign in to mt" })).toBeVisible()
+  await expect(page.getByLabel("Login code")).toHaveValue("")
+  await expect(page.getByRole("heading", { name: "Approve this login?" })).toHaveCount(0)
+  await expect(page.getByText(login.login_code)).toHaveCount(0)
+  await expect(page.getByText(login.machineName)).toHaveCount(0)
+  await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0)
+
+  // The login itself is untouched: it is still pending.
+  const res = await poll(page, login.device_secret)
+  expect(((await res.json()) as { error: { code: string } }).error.code).toBe("authorization_pending")
+})
+
+test("enter code: letters that cannot be in a code show the form error", async ({ page }) => {
+  await openWithCode(page, "IIII-OOOO")
   await expect(page.getByRole("heading", { name: "Sign in to mt" })).toBeVisible()
   await expect(page.getByText("Enter the 8-character code from your terminal.")).toBeVisible()
-  await expect(page.getByLabel("Login code")).toBeVisible()
+  await expect(page.getByLabel("Login code")).toBeFocused()
 })
 
 test("confirm and approve: the key is issued to mt and shows in the API keys dialog", async ({ page, startLogin }) => {
   const login = await startLogin()
-  await page.goto(`/device?code=${login.login_code}`)
+  await openWithCode(page, login.login_code)
 
   await expect(page.getByRole("heading", { name: "Approve this login?" })).toBeVisible()
   await expect(page.getByText(login.login_code, { exact: true })).toBeVisible()
@@ -105,14 +134,14 @@ test("confirm and approve: the key is issued to mt and shows in the API keys dia
     )
   ).toBeVisible()
   await expect(page.getByText(/This replaces your key/)).toHaveCount(0)
-  // Focus starts on the heading, so Enter alone never approves.
+  // Focus moves to the heading, so Enter alone never approves.
   await expect(page.getByRole("heading", { name: "Approve this login?" })).toBeFocused()
   const approve = page.getByRole("button", { name: "Approve" })
   await expect(approve).not.toBeFocused()
   await shoot(page, "confirm")
 
   await approve.click()
-  await expect(page.getByRole("heading", { name: "Login approved" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Login approved" })).toBeFocused()
   await expect(page.getByText("Return to your terminal")).toBeVisible()
   await shoot(page, "approved")
 
@@ -122,8 +151,8 @@ test("confirm and approve: the key is issued to mt and shows in the API keys dia
   expect(issued.api_key).toMatch(/^mt_/)
   expect(issued.key_name).toBe(`mt on ${login.machineName}`)
 
-  // Issued: the link no longer works.
-  await page.goto(`/device?code=${login.login_code}`)
+  // Issued: the code no longer works.
+  await openWithCode(page, login.login_code)
   await expect(page.getByRole("heading", { name: "This code no longer works" })).toBeVisible()
 
   await page.goto("/projects")
@@ -132,17 +161,20 @@ test("confirm and approve: the key is issued to mt and shows in the API keys dia
   await expect(page.getByRole("dialog").getByText(issued.key_name, { exact: true })).toBeVisible()
 })
 
-test("deny: mt is refused and the link then shows denied", async ({ page, startLogin }) => {
+test("deny: mt is refused and the code then shows denied", async ({ page, startLogin }) => {
   const login = await startLogin()
-  await page.goto(`/device?code=${login.login_code}`)
+  await openWithCode(page, login.login_code)
   await page.getByRole("button", { name: "Deny" }).click()
-  await expect(page.getByRole("heading", { name: "Login denied" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Login denied" })).toBeFocused()
 
   const res = await poll(page, login.device_secret)
   expect(res.status()).toBe(400)
   expect(((await res.json()) as { error: { code: string } }).error.code).toBe("access_denied")
 
+  // A reload starts over at the code form; typing the code again shows denied.
   await page.reload()
+  await expect(page.getByRole("heading", { name: "Sign in to mt" })).toBeVisible()
+  await typeCode(page, login.login_code)
   await expect(page.getByRole("heading", { name: "Login denied" })).toBeVisible()
 })
 
@@ -156,31 +188,29 @@ test("confirm names the key a repeat login replaces", async ({ page, startLogin 
     returning id`
   try {
     const login = await startLogin({ replacesKey: key })
-    await page.goto(`/device?code=${login.login_code}`)
+    await openWithCode(page, login.login_code)
     await expect(page.getByText(`This replaces your key ${name}, which will stop working.`)).toBeVisible()
   } finally {
     await db`delete from api_keys where id = ${row.id}`
   }
 })
 
-test("expired: the link says the code no longer works", async ({ page, startLogin }) => {
+test("expired: the code no longer works", async ({ page, startLogin }) => {
   const login = await startLogin()
   const hash = createHash("sha256").update(login.device_secret).digest("hex")
   await sql()`update cli_logins set expires_at = now() - interval '1 second' where device_secret_hash = ${hash}`
-  await page.goto(`/device?code=${login.login_code}`)
-  await expect(page.getByRole("heading", { name: "This code no longer works" })).toBeVisible()
+  await openWithCode(page, login.login_code)
+  await expect(page.getByRole("heading", { name: "This code no longer works" })).toBeFocused()
   await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0)
 })
 
 test("not found: an unknown code offers the input to try again", async ({ page, startLogin }) => {
-  await page.goto("/device?code=ZZZZ-ZZZZ")
-  await expect(page.getByRole("heading", { name: "We couldn't find that code" })).toBeVisible()
-  const input = page.getByLabel("Login code")
-  await expect(input).toBeFocused()
+  await openWithCode(page, "ZZZZ-ZZZZ")
+  await expect(page.getByRole("heading", { name: "We couldn't find that code" })).toBeFocused()
+  await expect(page.getByLabel("Login code")).toBeVisible()
 
   const login = await startLogin()
-  await input.fill(login.login_code)
-  await page.getByRole("button", { name: "Continue" }).click()
+  await typeCode(page, login.login_code)
   await expect(page.getByRole("heading", { name: "Approve this login?" })).toBeVisible()
   await clearMisses()
 })
@@ -192,7 +222,7 @@ test("too many tries: wrong codes lock the page for a while", async ({ page, sta
     Array.from({ length: 10 }, () => db`insert into cli_login_code_misses (user_id) values (${devUserId()})`)
   )
   try {
-    await page.goto(`/device?code=${login.login_code}`)
+    await openWithCode(page, login.login_code)
     await expect(page.getByRole("heading", { name: "Too many tries" })).toBeVisible()
   } finally {
     await clearMisses()
@@ -217,7 +247,7 @@ test("key limit: at 20 active keys the page asks to revoke one instead of approv
         returning id`
       ids.push(row.id as string)
     }
-    await page.goto(`/device?code=${login.login_code}`)
+    await openWithCode(page, login.login_code)
     await expect(page.getByText(/You have reached the limit of 20 active API keys/)).toBeVisible()
     await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0)
     await expect(page.getByRole("button", { name: "Deny" })).toBeVisible()
