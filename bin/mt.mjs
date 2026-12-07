@@ -10,7 +10,9 @@ import readline from "node:readline"
 import { parseArgs } from "node:util"
 
 const VERSION = "0.1.0"
-const DEFAULT_URL = "https://mintask.vercel.app"
+// Tests set MT_TEST_DEFAULT_URL to an unreachable address, so a test that
+// forgets --server fails loudly instead of sending keys to production.
+const DEFAULT_URL = process.env.MT_TEST_DEFAULT_URL || "https://mintask.vercel.app"
 const TIMEOUT_MS = 30_000
 
 const STATUSES = ["backlog", "todo", "in_progress", "in_review", "done"]

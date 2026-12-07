@@ -7,6 +7,7 @@
 // It never blocks twice in a row, never blocks in other repos, and any error
 // lets the agent finish. Set MINTASK_REMINDER=off to turn it off.
 
+import { execFileSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
 
@@ -70,12 +71,24 @@ export function toolCallsThisTurn(transcriptText) {
   return calls
 }
 
+// True when git ignores the file (private notes, plans, scratch), so it never
+// lands in a commit. Any git error counts as not ignored.
+export function isGitIgnored(relative, root) {
+  try {
+    execFileSync("git", ["check-ignore", "-q", "--", relative], { cwd: root, stdio: "ignore", timeout: 2000 })
+    return true
+  } catch {
+    return false
+  }
+}
+
 // True for files in the repo that count as work. Edits to the instruction
-// files themselves (for example during setup) are not work on a ticket.
+// files themselves (for example during setup) and to git-ignored files (for
+// example planning notes) are not work on a ticket.
 function isWorkFile(file, root) {
   const relative = path.relative(root, path.resolve(root, file))
   if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) return false
-  return !INSTRUCTION_FILES.includes(relative)
+  return !INSTRUCTION_FILES.includes(relative) && !isGitIgnored(relative, root)
 }
 
 export function decide(input, transcriptText) {

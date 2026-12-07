@@ -1,7 +1,7 @@
 ---
 name: mintask-setup
 description: Set up and track work in mintask tickets with the `mt` CLI. Use when the user mentions mintask, tickets, the board, a ticket id like MT-12 or CB:M0-2, asks to set up mintask or ticket tracking for a repo, or asks to find, pick up, create, move, note, link a PR to, plan or import tickets, or when a project's CLAUDE.md, AGENTS.md or GEMINI.md says work is tracked in mintask.
-allowed-tools: Bash(grep:*), Bash(mt projects:*), Bash(mt list:*), Bash(mt ready:*), Bash(mt show:*), Bash(mt board:*), Bash(mt add:*), Bash(mt move:*), Bash(mt edit:*), Bash(mt link:*), Bash(mt note:*), Bash(mt help:*), Bash(mt --help), Bash(mt --version)
+allowed-tools: Bash(grep:*), Bash(mt status:*), Bash(mt login:*), Bash(mt projects:*), Bash(mt list:*), Bash(mt ready:*), Bash(mt show:*), Bash(mt board:*), Bash(mt status:*), Bash(mt login:*), Bash(mt add:*), Bash(mt move:*), Bash(mt edit:*), Bash(mt link:*), Bash(mt note:*), Bash(mt help:*), Bash(mt --help), Bash(mt --version)
 ---
 
 # mintask tickets
