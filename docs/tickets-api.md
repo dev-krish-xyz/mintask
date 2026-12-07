@@ -174,6 +174,7 @@ Each project has its `id`, `key`, `name` and `created_at`, plus a summary of its
 | `total` | All tickets in the project. |
 | `done` | Tickets with status `done`. |
 | `current_milestone` | The earliest milestone that is not done, or `null` when every milestone is done or there are none. Milestones are ordered by the number in their ref, so `M2` comes before `M10`. Shape: `{ "key", "ref", "title", "progress": { "done", "total" } }`, where `progress` counts the milestone's direct children. |
+| `milestones` | Every milestone in the project, done ones included, in the same order as `current_milestone` uses: by the number in the ref (`M2` before `M10`), then refs without a number, then milestones without a ref. Each is `{ "key", "ref", "name", "title", "status", "progress": { "done", "total" } }`, where `name` is the milestone's ref, else its label (the value the board's `?milestone=` filter takes), with `progress` as in `current_milestone`. An empty list when the project has no milestones. |
 | `last_activity_at` | When a ticket in the project last changed; the project's `created_at` when it has no tickets. |
 | `models` | Every AI model seen on the project's tickets, without duplicates, sorted. |
 
@@ -194,6 +195,10 @@ Each project has its `id`, `key`, `name` and `created_at`, plus a summary of its
         "title": "Saved carts",
         "progress": { "done": 3, "total": 9 }
       },
+      "milestones": [
+        { "key": "CB-31", "ref": "M3", "name": "M3", "title": "Guest checkout", "status": "done", "progress": { "done": 7, "total": 7 } },
+        { "key": "CB-40", "ref": "M4", "name": "M4", "title": "Saved carts", "status": "in_progress", "progress": { "done": 3, "total": 9 } }
+      ],
       "last_activity_at": "2026-12-06T14:25:00.000Z",
       "models": ["claude-opus-5-5", "claude-sonnet-5"]
     }

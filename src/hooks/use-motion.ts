@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react"
 
 import {
   EASE_IN_OUT,
@@ -12,6 +12,12 @@ import {
   prefersReducedMotion,
 } from "@/lib/motion"
 import { detectLaneChanges, type LaneChanges, type LaneEntry } from "@/lib/tickets/lane-changes"
+import {
+  detectSectionChanges,
+  holdDoneLabel,
+  type SectionChanges,
+  type SectionEntry,
+} from "@/lib/tickets/milestone-changes"
 
 /**
  * Motion hooks.
@@ -213,7 +219,10 @@ export function swapDuration(variant: SwapVariant): number {
 export function useSwapIn<K>(
   ref: RefObject<HTMLElement | null>,
   key: K,
-  opts?: { variant?: SwapVariant | ((prev: K, next: K) => SwapVariant); duration?: number }
+  opts?: {
+    variant?: SwapVariant | ((prev: K, next: K) => SwapVariant)
+    duration?: number | ((prev: K, next: K) => number)
+  }
 ): void {
   const previousKey = useRef(key)
   const running = useRef<Animation | null>(null)
@@ -237,7 +246,7 @@ export function useSwapIn<K>(
 
     const resolved = typeof variant === "function" ? variant(previous, key) : variant
     running.current = element.animate(swapKeyframes(resolved, prefersReducedMotion()), {
-      duration: duration ?? swapDuration(resolved),
+      duration: typeof duration === "function" ? duration(previous, key) : (duration ?? swapDuration(resolved)),
       easing: EASE_OUT,
       fill: "backwards",
     })
@@ -468,7 +477,14 @@ export function glideLanding(top: number, height: number, visible: Span): { top:
 /** More crossing cards than this in one update (a big agent batch) move instantly. */
 export const MAX_GLIDES = 6
 
-const GLIDE_MS = 300
+/**
+ * How long a cross-lane glide takes for a trip of `distance` px (design spec
+ * B1): about 250ms for one lane, never under 240ms nor over 300ms.
+ */
+export function glideDuration(distance: number): number {
+  return Math.min(300, Math.max(240, 200 + distance * 0.1))
+}
+
 const SIBLING_MS = 220
 const FADE_MS = 150
 const ENTER_MS = 200
@@ -535,11 +551,27 @@ function laneCounts(entries: readonly LaneEntry[]): Map<string, number> {
 
 type GlideState = {
   entries: readonly LaneEntry[] | null
+  resetKey: string | null
   spots: Map<string, CardSpot>
   /** Ends every running glide at its final frame (clones removed, cards shown). */
   stops: Set<() => void>
   observer: ResizeObserver | null
   board: HTMLElement | null
+}
+
+/**
+ * The lane changes since the last commit, or null when there is nothing to
+ * compare: the first commit, or a `resetKey` change (the milestone switcher),
+ * even when the list changed in the same commit.
+ */
+export function laneChangesInScope(
+  previous: { entries: readonly LaneEntry[] | null; resetKey: string | null },
+  entries: readonly LaneEntry[],
+  resetKey: string,
+  droppedIds: Iterable<string> = []
+): LaneChanges | null {
+  if (!previous.entries || previous.resetKey !== resetKey) return null
+  return detectLaneChanges(previous.entries, entries, droppedIds)
 }
 
 function stopAll(s: GlideState): void {
@@ -556,20 +588,34 @@ function stopAll(s: GlideState): void {
  * glides nor FLIPs. Recent keyboard intent moves instantly; reduced motion
  * fades the card in place. The Done glow plays in every case.
  *
+ * A commit whose `resetKey` changed (the Board milestone switcher) shows a
+ * list that is not comparable to the last one: it stops running motion and
+ * only re-measures, with no glide, FLIP, count tick or glow.
+ *
  * Returns `finishGlides`, for a drag that starts mid-glide.
  */
 export function useLaneGlide(
   boardRef: RefObject<HTMLElement | null>,
   entries: readonly LaneEntry[],
-  droppedRef: RefObject<Set<string>>
+  droppedRef: RefObject<Set<string>>,
+  resetKey: string
 ): { finishGlides: () => void } {
-  const state = useRef<GlideState>({ entries: null, spots: new Map(), stops: new Set(), observer: null, board: null })
+  const state = useRef<GlideState>({
+    entries: null,
+    resetKey: null,
+    spots: new Map(),
+    stops: new Set(),
+    observer: null,
+    board: null,
+  })
 
   useLayoutEffect(() => {
     const s = state.current
     const board = boardRef.current
     const previous = s.entries
+    const previousKey = s.resetKey
     s.entries = entries
+    s.resetKey = resetKey
     const dropped = [...droppedRef.current]
     droppedRef.current.clear()
     stopAll(s)
@@ -594,10 +640,8 @@ export function useLaneGlide(
     const oldSpots = s.spots
     const { cards, spots } = measureBoard(board)
     s.spots = spots
-    if (!previous) return
-
-    const changes = detectLaneChanges(previous, entries, dropped)
-    if (changes.moved.length === 0) return
+    const changes = laneChangesInScope({ entries: previous, resetKey: previousKey }, entries, resetKey, dropped)
+    if (!previous || !changes || changes.moved.length === 0) return
 
     // Card fades, enters and sibling moves: a new list mid-move cancels them, so
     // the next measure reads true layout positions.
@@ -729,7 +773,12 @@ export function useLaneGlide(
       const keyframes: Keyframe[] = fade
         ? [start, { opacity: 1, offset: 0.6 }, { transform: "none", opacity: 0 }]
         : [start, { transform: "none", opacity: 1 }]
-      const animation = clone.animate(keyframes, { duration: GLIDE_MS, easing: EASE_OUT, fill: "forwards" })
+      // In-out: a card crossing the screen while visible eases in and out (motion spec 1.2).
+      const animation = clone.animate(keyframes, {
+        duration: glideDuration(Math.hypot(dx, dy)),
+        easing: EASE_IN_OUT,
+        fill: "forwards",
+      })
       let landed = false
       const land = () => {
         if (landed) return
@@ -744,7 +793,7 @@ export function useLaneGlide(
       animation.addEventListener("finish", land)
       animation.addEventListener("cancel", land)
     }
-  }, [boardRef, entries, droppedRef])
+  }, [boardRef, entries, droppedRef, resetKey])
 
   useEffect(() => {
     const s = state.current
@@ -754,6 +803,7 @@ export function useLaneGlide(
       s.observer = null
       s.board = null
       s.entries = null
+      s.resetKey = null
       s.spots = new Map()
     }
   }, [])
@@ -797,6 +847,7 @@ export function tickedLanes(
 type PhoneLaneState = {
   scroller: HTMLElement | null
   lane: string | null
+  resetKey: string | null
   entries: readonly LaneEntry[] | null
   /** Each visible card's wrapper, kept after unmount so a leaving card can be ghosted. */
   items: Map<string, HTMLElement>
@@ -826,7 +877,8 @@ function measureLane(scroller: HTMLElement): { items: Map<string, HTMLElement>; 
  * siblings close the gap with FLIP, an arriving card gets `.mt-enter`, lane
  * counts tick, and arrivals in Done glow (no-glide timing). Recent keyboard
  * intent and big batches are instant; reduced motion fades arrivals in. The
- * Done glow plays in every case.
+ * Done glow plays in every case. A commit whose `resetKey` changed (the
+ * milestone switcher) only re-measures, like `useLaneGlide`.
  *
  * DOM contract inside `rootRef`: the lane scroller is `[data-lane-scroller]`
  * and positioned (its cards' offsetParent); each card wrapper carries
@@ -835,11 +887,13 @@ function measureLane(scroller: HTMLElement): { items: Map<string, HTMLElement>; 
 export function usePhoneLaneMotion(
   rootRef: RefObject<HTMLElement | null>,
   lane: string,
-  entries: readonly LaneEntry[]
+  entries: readonly LaneEntry[],
+  resetKey: string
 ): void {
   const state = useRef<PhoneLaneState>({
     scroller: null,
     lane: null,
+    resetKey: null,
     entries: null,
     items: new Map(),
     spots: new Map(),
@@ -851,9 +905,11 @@ export function usePhoneLaneMotion(
     const s = state.current
     const scroller = rootRef.current?.querySelector<HTMLElement>("[data-lane-scroller]") ?? null
     const previous = s.entries
-    const sameScope = scroller !== null && scroller === s.scroller && lane === s.lane
+    const previousKey = s.resetKey
+    const sameView = scroller !== null && scroller === s.scroller && lane === s.lane
     s.entries = entries
     s.lane = lane
+    s.resetKey = resetKey
     for (const stop of [...s.stops]) stop()
 
     if (scroller !== s.scroller) {
@@ -878,10 +934,9 @@ export function usePhoneLaneMotion(
     const { items, spots } = measureLane(scroller)
     s.items = items
     s.spots = spots
-    if (!previous || !sameScope) return
-
-    const changes = detectLaneChanges(previous, entries)
-    if (changes.moved.length === 0) return
+    if (!sameView) return
+    const changes = laneChangesInScope({ entries: previous, resetKey: previousKey }, entries, resetKey)
+    if (!previous || !changes || changes.moved.length === 0) return
     const motion = visibleLaneMotion(changes, lane)
     const cardOf = (id: string) => items.get(id)?.firstElementChild as HTMLElement | null | undefined
     const track = (animation: Animation) => {
@@ -958,7 +1013,7 @@ export function usePhoneLaneMotion(
       const card = cardOf(id)
       if (card) playDoneGlow(card)
     }
-  }, [rootRef, lane, entries])
+  }, [rootRef, lane, entries, resetKey])
 
   useEffect(() => {
     const s = state.current
@@ -968,6 +1023,7 @@ export function usePhoneLaneMotion(
       s.observer = null
       s.scroller = null
       s.entries = null
+      s.resetKey = null
       s.items = new Map()
       s.spots = new Map()
     }
@@ -990,4 +1046,497 @@ export function useDoneGlow(containerRef: RefObject<HTMLElement | null>, entries
       if (row) playDoneGlow(row)
     }
   }, [containerRef, entries])
+}
+
+export type SectionMotionPlan = {
+  /** Some row changed place, so rows and sections FLIP. */
+  moves: boolean
+  /** More row changes than `MAX_GLIDES` (a big agent batch): layout changes apply instantly. */
+  overBudget: boolean
+  /** Section keys that do not glide in this refresh: milestones that just completed (held, or landing at once). */
+  frozen: ReadonlySet<string>
+  /** The milestone that plays the completion sequence (design 5.3): the first one completed, within budget. */
+  sequence: string | null
+  /** Anything shown changed; a refresh of identical data is not a change and interrupts nothing. */
+  changed: boolean
+}
+
+/** How one Milestones view refresh moves (milestone focus design 5.2, 5.4). Siblings are free, as on the board. */
+export function planSectionMotion(changes: SectionChanges): SectionMotionPlan {
+  const count = changes.reordered.length + changes.arrived.length + changes.departed.length
+  const overBudget = count > MAX_GLIDES
+  return {
+    moves: count > 0,
+    overBudget,
+    frozen: new Set(changes.completed),
+    sequence: overBudget ? null : (changes.completed[0] ?? null),
+    changed: Object.values(changes).some((list) => list.length > 0),
+  }
+}
+
+/** A row wrapper's place: content-relative to the container (`abs`) and to its section (`rel`). */
+type SectionRowSpot = { section: string; abs: LaneSpot; rel: FlipPoint; hidden: boolean }
+
+type SectionLayout = {
+  rows: Map<string, HTMLElement>
+  rowSpots: Map<string, SectionRowSpot>
+  sections: Map<string, HTMLElement>
+  sectionSpots: Map<string, FlipPoint>
+}
+
+const EMPTY_LAYOUT: SectionLayout = { rows: new Map(), rowSpots: new Map(), sections: new Map(), sectionSpots: new Map() }
+
+/** Offsets, not client rects, so page scroll, the phone's inner scroll and running FLIPs never skew a spot. */
+function measureSections(container: HTMLElement): SectionLayout {
+  const sections = new Map<string, HTMLElement>()
+  const sectionSpots = new Map<string, FlipPoint>()
+  for (const element of container.querySelectorAll<HTMLElement>("[data-section-key]")) {
+    const key = element.dataset.sectionKey
+    if (!key) continue
+    const box = offsetBox(element, container)
+    sections.set(key, element)
+    sectionSpots.set(key, { left: box.x, top: box.y })
+  }
+  const rows = new Map<string, HTMLElement>()
+  const rowSpots = new Map<string, SectionRowSpot>()
+  for (const element of container.querySelectorAll<HTMLElement>("[data-flip-key]")) {
+    const key = element.dataset.flipKey
+    const section = element.parentElement?.closest<HTMLElement>("[data-section-key]")?.dataset.sectionKey
+    if (!key || !section) continue
+    const box = offsetBox(element, container)
+    const base = sectionSpots.get(section) ?? { left: 0, top: 0 }
+    rows.set(key, element)
+    rowSpots.set(key, {
+      section,
+      abs: { left: box.x, top: box.y, width: box.width },
+      rel: { left: box.x - base.left, top: box.y - base.top },
+      // Rows of a folded section stay in the DOM, inert and clipped.
+      hidden: element.closest("[inert]") !== null,
+    })
+  }
+  return { rows, rowSpots, sections, sectionSpots }
+}
+
+/** How the held milestone's release plays (design 5.3). */
+type SectionRelease =
+  /** The sequence ran to its end: sections glide from their spots just before release. */
+  | { mode: "glide"; from: SectionLayout }
+  /** Interrupted by a fold toggle: jump to the released state. */
+  | { mode: "instant" }
+  /** The hold failed a DOM condition: play the refresh as if nothing had been held. */
+  | { mode: "deferred"; old: SectionLayout; changes: SectionChanges }
+
+type MilestonesMotionState = {
+  container: HTMLElement | null
+  resetKey: string | null
+  entries: readonly SectionEntry[] | null
+  /** The milestone held at the last commit. */
+  held: string | null
+  release: SectionRelease | null
+  layout: SectionLayout
+  stops: Set<() => void>
+  timers: number[]
+  observer: ResizeObserver | null
+  observed: Set<HTMLElement>
+  /**
+   * The element holding focus inside the container, with its section key, to
+   * hand focus on when a refresh removes it. Cleared once focus moves
+   * elsewhere while the element stays in the page.
+   */
+  focused: { element: Element; section: string } | null
+  onFocusIn: ((event: FocusEvent) => void) | null
+  onFocusOut: ((event: FocusEvent) => void) | null
+}
+
+export type MilestoneCompleting = { id: string; phase: "glow" | "fold" }
+
+type HoldState = { entries: readonly SectionEntry[]; resetKey: string; completing: MilestoneCompleting | null }
+
+/** Completion sequence timeline (design 5.3), from the refresh. */
+const HEADER_GLOW_AT = 300
+const FOLD_AT = 700
+const RELEASE_AT = 840
+
+/**
+ * The milestone to hold for a new render, from the conditions known in
+ * render; the DOM ones (header in view, focus outside) are checked after
+ * commit. A refresh with no visible change keeps the running hold; any other
+ * change ends it.
+ */
+function nextCompleting(hold: HoldState, entries: readonly SectionEntry[], resetKey: string): MilestoneCompleting | null {
+  if (hold.resetKey !== resetKey) return null
+  const plan = planSectionMotion(detectSectionChanges(hold.entries, entries))
+  if (!plan.changed) return hold.completing
+  if (plan.sequence === null || prefersReducedMotion() || isRecentKeyboardIntent(performance.now())) return null
+  return { id: plan.sequence, phase: "glow" }
+}
+
+/** True when `element` shows inside the container's visible area (the phone's inner scroller or the page viewport). */
+function inVisibleArea(element: HTMLElement, container: HTMLElement): boolean {
+  const box = element.getBoundingClientRect()
+  const area = container.getBoundingClientRect()
+  const top = Math.max(area.top, 0)
+  const bottom = Math.min(area.bottom, window.innerHeight)
+  return box.height > 0 && box.bottom > top && box.top < bottom
+}
+
+function sectionElement(container: HTMLElement, key: string): HTMLElement | null {
+  return container.querySelector<HTMLElement>(`[data-section-key="${CSS.escape(key)}"]`)
+}
+
+function stopMilestones(s: MilestonesMotionState): void {
+  for (const stop of [...s.stops]) stop()
+  for (const timer of s.timers) window.clearTimeout(timer)
+  s.timers = []
+}
+
+function trackAnimation(s: MilestonesMotionState, animation: Animation): void {
+  const stop = () => {
+    s.stops.delete(stop)
+    animation.cancel()
+  }
+  const done = () => s.stops.delete(stop)
+  s.stops.add(stop)
+  animation.addEventListener("finish", done)
+  animation.addEventListener("cancel", done)
+}
+
+function flipElement(s: MilestonesMotionState, element: HTMLElement, dx: number, dy: number): void {
+  trackAnimation(
+    s,
+    element.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], {
+      duration: SIBLING_MS,
+      easing: EASE_IN_OUT,
+    })
+  )
+}
+
+function tickCounts(s: MilestonesMotionState, container: HTMLElement, ids: readonly string[]): void {
+  for (const id of ids) {
+    for (const count of container.querySelectorAll<HTMLElement>(`[data-section-count="${CSS.escape(id)}"]`)) {
+      trackAnimation(s, count.animate(swapKeyframes("rise", false), { duration: TICK_MS, easing: EASE_OUT }))
+    }
+  }
+}
+
+function enter(element: HTMLElement): void {
+  element.classList.add("mt-enter")
+  const clear = () => element.classList.remove("mt-enter")
+  element.addEventListener("animationend", clear, { once: true })
+  element.addEventListener("animationcancel", clear, { once: true })
+}
+
+/**
+ * One refresh's motion (design 5.2): leaving rows fade in place, sections and
+ * rows FLIP, arriving rows enter, counts tick, rows reaching Done glow.
+ * Keys in `frozen` land without a glide; `freezeSections` lands every
+ * section at once (a hold the refresh interrupted jumps to its release).
+ */
+function playSectionRefresh(
+  s: MilestonesMotionState,
+  container: HTMLElement,
+  old: SectionLayout,
+  layout: SectionLayout,
+  changes: SectionChanges,
+  extra: { frozen?: string | null; freezeSections?: boolean } = {}
+): void {
+  const plan = planSectionMotion(changes)
+  const instant = plan.overBudget || isRecentKeyboardIntent(performance.now())
+  const frozen = new Set(plan.frozen)
+  if (extra.frozen) frozen.add(extra.frozen)
+
+  if (!instant && plan.moves) {
+    const arrived = new Set(changes.arrived)
+
+    // Leaving rows: put the unmounted wrapper back at its old spot for one
+    // synchronous moment so ghostExit can clone it, then take it out again.
+    // A temporary key keeps it apart from the same row arriving elsewhere.
+    for (const id of changes.departed) {
+      const element = old.rows.get(id)
+      const spot = old.rowSpots.get(id)
+      if (!element || !spot || spot.hidden || element.isConnected) continue
+      const ghostKey = `ghost:${id}`
+      element.dataset.flipKey = ghostKey
+      Object.assign(element.style, {
+        position: "absolute",
+        left: `${spot.abs.left}px`,
+        top: `${spot.abs.top}px`,
+        width: `${spot.abs.width}px`,
+        margin: "0",
+      })
+      container.appendChild(element)
+      ghostExit(container, ghostKey)
+      element.remove()
+    }
+
+    // Sections close or open the gap; rows glide inside their section.
+    if (!extra.freezeSections) {
+      const oldSections = new Map<string, FlipPoint>()
+      for (const [key, point] of old.sectionSpots) if (!frozen.has(key)) oldSections.set(key, point)
+      for (const [key, { dx, dy }] of flipDeltas(oldSections, layout.sectionSpots)) {
+        const element = layout.sections.get(key)
+        if (element) flipElement(s, element, dx, dy)
+      }
+    }
+    const oldRows = new Map<string, FlipPoint>()
+    const newRows = new Map<string, FlipPoint>()
+    for (const [id, spot] of layout.rowSpots) {
+      const before = old.rowSpots.get(id)
+      if (spot.hidden || arrived.has(id) || !before || before.hidden || before.section !== spot.section) continue
+      oldRows.set(id, before.rel)
+      newRows.set(id, spot.rel)
+    }
+    for (const [id, { dx, dy }] of flipDeltas(oldRows, newRows)) {
+      const element = layout.rows.get(id)
+      if (element) flipElement(s, element, dx, dy)
+    }
+
+    for (const id of changes.arrived) {
+      const element = layout.rows.get(id)
+      if (element && !layout.rowSpots.get(id)?.hidden) enter(element)
+    }
+  }
+
+  if (!instant) tickCounts(s, container, changes.ticked)
+
+  for (const id of changes.intoDone) {
+    const wrapper = layout.rows.get(id)
+    if (!wrapper || layout.rowSpots.get(id)?.hidden) continue
+    playDoneGlow(wrapper.querySelector<HTMLElement>("[data-glide-key]") ?? wrapper)
+  }
+}
+
+/** Release at the end of the sequence (840ms): every section glides from its spot just before, the Done label enters if new, `Done N` ticks. */
+function playSectionRelease(s: MilestonesMotionState, container: HTMLElement, from: SectionLayout, layout: SectionLayout): void {
+  for (const [key, { dx, dy }] of flipDeltas(from.sectionSpots, layout.sectionSpots)) {
+    const element = layout.sections.get(key)
+    if (element) flipElement(s, element, dx, dy)
+  }
+  const label = layout.sections.get("done-label")
+  if (label && !from.sections.has("done-label")) enter(label)
+  tickCounts(s, container, ["done-label"])
+}
+
+/**
+ * Keeps focus off `body` when a section that held it is replaced (a
+ * completed milestone becomes its folded row): focus moves to the folded
+ * row's fold toggle, or the section title when it lands unfolded. Only when
+ * the focused element was really removed and focus fell to `body`; focus the
+ * user moved elsewhere is left alone.
+ */
+function handOffFocus(s: MilestonesMotionState, container: HTMLElement, replaced: readonly string[]): void {
+  const focused = s.focused
+  const active = document.activeElement
+  if (!focused || focused.element.isConnected || !replaced.includes(focused.section)) return
+  if (active !== null && active !== document.body) return
+  s.focused = null
+  const element = sectionElement(container, focused.section)
+  const target =
+    element?.tagName === "SECTION"
+      ? element.querySelector<HTMLElement>("h2 button")
+      : element?.querySelector<HTMLElement>("button[aria-expanded]")
+  target?.focus()
+}
+
+function removeFocusListeners(s: MilestonesMotionState): void {
+  if (s.container && s.onFocusIn) s.container.removeEventListener("focusin", s.onFocusIn)
+  if (s.container && s.onFocusOut) s.container.removeEventListener("focusout", s.onFocusOut)
+  s.onFocusIn = null
+  s.onFocusOut = null
+  s.focused = null
+}
+
+const releaseHold = (hold: HoldState): HoldState => (hold.completing ? { ...hold, completing: null } : hold)
+
+/**
+ * Live row motion on the Milestones view (milestone focus design 5): when the
+ * ticket list changes (live updates, the detail sheet), rows that re-sort
+ * glide (FLIP), arriving rows enter, leaving rows fade out in place while
+ * siblings and sections close the gap, rows reaching Done glow, and section
+ * counts tick. Never on the first commit, a `resetKey` change (project or
+ * filters), fold toggles (the list did not change), recent keyboard intent,
+ * more than `MAX_GLIDES` row changes, or reduced motion (which also drops the
+ * glow).
+ *
+ * A milestone reaching Done plays the completion sequence (design 5.3):
+ * `completing` holds it in its open slot (the view renders it there), its
+ * header glows at 300ms, `phase` turns "fold" at 700ms, and at 840ms it is
+ * released and every section glides to its new spot. It lands at once
+ * instead when its header is out of view, focus is inside it (focus then
+ * moves to its folded row), the refresh is over budget, or another
+ * completion runs in the same refresh. A new change, a scope change or
+ * `finish()` (call it on fold toggles) ends a running hold at once.
+ *
+ * DOM contract inside `containerRef` (positioned): each section block or
+ * folded row carries `data-section-key`, each row wrapper `data-flip-key`,
+ * each count `data-section-count`, and each section header `data-section-header`.
+ */
+export function useMilestonesMotion(
+  containerRef: RefObject<HTMLElement | null>,
+  entries: readonly SectionEntry[],
+  opts: { resetKey: string }
+): { completing: MilestoneCompleting | null; finish: () => void } {
+  const { resetKey } = opts
+  // Previous-value-in-state (as `useEnterIds`): the view needs the hold in
+  // the same render to place the held section.
+  const [hold, setHold] = useState<HoldState>({ entries, resetKey, completing: null })
+  let completing = hold.completing
+  if (hold.entries !== entries || hold.resetKey !== resetKey) {
+    completing = nextCompleting(hold, entries, resetKey)
+    setHold({ entries, resetKey, completing })
+  }
+  const heldId = completing?.id ?? null
+
+  const state = useRef<MilestonesMotionState>({
+    container: null,
+    resetKey: null,
+    entries: null,
+    held: null,
+    release: null,
+    layout: EMPTY_LAYOUT,
+    stops: new Set(),
+    timers: [],
+    observer: null,
+    observed: new Set(),
+    focused: null,
+    onFocusIn: null,
+    onFocusOut: null,
+  })
+
+  const finish = useCallback(() => {
+    const s = state.current
+    if (!s.held) return
+    for (const timer of s.timers) window.clearTimeout(timer)
+    s.timers = []
+    s.release = { mode: "instant" }
+    setHold(releaseHold)
+  }, [])
+
+  useLayoutEffect(() => {
+    const s = state.current
+    const container = containerRef.current
+    const previous = s.entries
+    const sameScope = container !== null && container === s.container && resetKey === s.resetKey
+    const refreshed = !sameScope || entries !== previous
+    const changes = refreshed && previous && sameScope ? detectSectionChanges(previous, entries) : null
+    const changed = changes ? planSectionMotion(changes).changed : refreshed
+    const wasHeld = s.held
+    const release = s.release
+    s.entries = entries
+    s.resetKey = resetKey
+    s.held = heldId
+    s.release = null
+    // A real change or a new scope ends whatever is playing.
+    if (changed) stopMilestones(s)
+
+    if (container !== s.container) {
+      s.observer?.disconnect()
+      s.observed.clear()
+      s.observer = null
+      removeFocusListeners(s)
+      s.container = container
+      if (container) {
+        // Fold toggles and resizes move rows without a list change: re-measure quietly.
+        s.observer = new ResizeObserver(() => {
+          if (s.container) s.layout = measureSections(s.container)
+        })
+        s.onFocusIn = (event) => {
+          const target = event.target instanceof Element ? event.target : null
+          const section = target?.closest<HTMLElement>("[data-section-key]")?.dataset.sectionKey
+          s.focused = target && section ? { element: target, section } : null
+        }
+        // Focus leaving the element (to the sheet, another control, or empty
+        // space) forgets it once the move settles; a removed element is kept
+        // for `handOffFocus`. A move inside the container is a new focusin.
+        s.onFocusOut = () => {
+          const focused = s.focused
+          window.setTimeout(() => {
+            if (s.focused === focused && focused?.element.isConnected) s.focused = null
+          }, 0)
+        }
+        container.addEventListener("focusin", s.onFocusIn)
+        container.addEventListener("focusout", s.onFocusOut)
+      }
+    }
+    if (!container) {
+      s.layout = EMPTY_LAYOUT
+      return
+    }
+    const old = s.layout
+    const layout = measureSections(container)
+    s.layout = layout
+    if (s.observer) syncObserved(s.observer, s.observed, [container, ...layout.sections.values()])
+    const reduced = prefersReducedMotion()
+
+    if (!refreshed) {
+      // Same list: the held milestone changed phase (the fold is CSS) or was released.
+      if (wasHeld && !heldId) {
+        if (release?.mode === "deferred" && !reduced) playSectionRefresh(s, container, release.old, layout, release.changes)
+        else if (release?.mode === "glide" && !reduced) playSectionRelease(s, container, release.from, layout)
+        handOffFocus(s, container, [wasHeld])
+      }
+      return
+    }
+    if (!changes || !previous) {
+      // New scope: re-measure only; a hold left from the old scope ends
+      // (a new container; a new resetKey never holds).
+      if (heldId) s.timers.push(window.setTimeout(() => setHold(releaseHold), 0))
+      return
+    }
+    if (!changed) return
+
+    if (heldId) {
+      const section = layout.sections.get(heldId)
+      const header = section?.querySelector<HTMLElement>("[data-section-header]")
+      if (reduced || !section || !header || !inVisibleArea(header, container) || section.contains(document.activeElement)) {
+        // Land at once: the release commit plays this refresh as if nothing were held.
+        s.release = { mode: "deferred", old, changes: detectSectionChanges(holdDoneLabel(previous, wasHeld), entries) }
+        setHold(releaseHold)
+        return
+      }
+    }
+    // Counts as shown: the held milestone is not in `Done N` until its release ticks it.
+    const shown = wasHeld || heldId ? detectSectionChanges(holdDoneLabel(previous, wasHeld), holdDoneLabel(entries, heldId)) : changes
+    if (!reduced) playSectionRefresh(s, container, old, layout, shown, { frozen: wasHeld, freezeSections: wasHeld !== null })
+    handOffFocus(s, container, wasHeld ? [...changes.completed, wasHeld] : changes.completed)
+    if (!heldId) return
+
+    const id = heldId
+    s.timers.push(
+      window.setTimeout(() => {
+        const header = sectionElement(container, id)?.querySelector<HTMLElement>("[data-section-header]")
+        const glow = header ? playDoneGlow(header) : null
+        if (glow) trackAnimation(s, glow)
+      }, HEADER_GLOW_AT),
+      window.setTimeout(() => {
+        setHold((current) =>
+          current.completing?.id === id ? { ...current, completing: { id, phase: "fold" } } : current
+        )
+      }, FOLD_AT),
+      window.setTimeout(() => {
+        s.timers = []
+        s.release = { mode: "glide", from: measureSections(container) }
+        setHold(releaseHold)
+      }, RELEASE_AT)
+    )
+
+  }, [containerRef, entries, resetKey, heldId, completing?.phase])
+
+  useEffect(() => {
+    const s = state.current
+    return () => {
+      stopMilestones(s)
+      s.observer?.disconnect()
+      s.observer = null
+      s.observed.clear()
+      removeFocusListeners(s)
+      s.container = null
+      s.entries = null
+      s.held = null
+      s.release = null
+      s.layout = EMPTY_LAYOUT
+    }
+  }, [])
+
+  return { completing, finish }
 }

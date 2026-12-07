@@ -17,6 +17,8 @@ import { addApiKey, cleanupUsers, createTestUser, type TestUser } from "../api/h
 
 // Override with MT_TEST_SERVER to test against a server on another port.
 const SERVER = process.env.MT_TEST_SERVER ?? "http://localhost:3002"
+/** Where `mt` falls back when a test names no server: unreachable, never production. */
+const NO_SERVER = "http://127.0.0.1:9"
 const BIN = path.resolve(__dirname, "../../bin/mt.mjs")
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "mt-cli-home-"))
 // Nothing listens on port 9 (discard), so connections are refused at once.
@@ -49,6 +51,7 @@ function mt(args: string[], opts: Opts = {}) {
     NODE_ENV: "test",
     PATH: process.env.PATH ?? "",
     HOME: opts.home ?? HOME,
+    MT_TEST_DEFAULT_URL: NO_SERVER,
   }
   const url = opts.url === undefined ? SERVER : opts.url
   if (url) env.MINTASK_URL = url
@@ -740,6 +743,7 @@ describe("mt login in the browser", () => {
       NODE_ENV: "test",
       PATH: process.env.PATH ?? "",
       HOME: dir,
+      MT_TEST_DEFAULT_URL: NO_SERVER,
       MINTASK_MACHINE_NAME: MACHINE,
       ...(browser ? { MT_TEST_PRINT_BROWSER: "1", DISPLAY: ":0" } : {}),
     }

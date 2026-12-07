@@ -3,6 +3,7 @@ import { and, asc, eq, sql } from "drizzle-orm"
 import { getDb } from "@/db"
 import { projects, tickets } from "@/db/schema"
 import { formatTicketId } from "@/lib/tickets/ids"
+import type { TicketStatus } from "@/lib/tickets/status"
 import {
   conflict,
   isUniqueViolation,
@@ -45,12 +46,33 @@ type SummaryMilestone = {
   total: number
 }
 
+type SummaryMilestoneItem = SummaryMilestone & { name: string | null; status: TicketStatus }
+
+/**
+ * The milestone order for the milestone ticket aliased `ms`, shared by the
+ * current milestone and the milestones list so the two never drift.
+ * The rule in src/lib/tickets/milestone-order.ts; keep them in step.
+ */
+const milestoneOrder = sql.raw(
+  `substring(ms.ref from '[0-9]+')::numeric nulls last, ms.ref collate "C" nulls last, ms.number`
+)
+
+/** The `ms` milestone's direct children: done, and all. */
+function milestoneProgress(userId: string) {
+  return sql`'done', (select count(*) from tickets c
+                   where c.parent_id = ms.id and c.user_id = ${userId}
+                     and c.status = 'done'),
+          'total', (select count(*) from tickets c
+                    where c.parent_id = ms.id and c.user_id = ${userId})`
+}
+
 /**
  * The user's projects with their summaries, most recent activity first (ties
  * by key). One round trip: every figure is an aggregate in a correlated
  * subquery on the indexed project id, so no ticket rows are loaded.
  * The current milestone is the earliest milestone not done, by the number in
- * its ref (M2 before M10), then by ref, then by ticket number.
+ * its ref (M2 before M10), then by ref, then by ticket number; the milestones
+ * list holds every milestone, done ones included, in that same order.
  */
 export async function listProjectSummaries(
   userId: string
@@ -90,26 +112,33 @@ export async function listProjectSummaries(
           'number', ms.number,
           'ref', ms.ref,
           'title', ms.title,
-          'done', (select count(*) from tickets c
-                   where c.parent_id = ms.id and c.user_id = ${userId}
-                     and c.status = 'done'),
-          'total', (select count(*) from tickets c
-                    where c.parent_id = ms.id and c.user_id = ${userId})
+          ${milestoneProgress(userId)}
         )
         from tickets ms
         where ms.project_id = ${outerId} and ms.user_id = ${userId}
           and ms.kind = 'milestone' and ms.status <> 'done'
-        -- The rule in src/lib/tickets/milestone-order.ts; keep them in step.
-        order by substring(ms.ref from '[0-9]+')::numeric nulls last,
-          ms.ref collate "C" nulls last, ms.number
+        order by ${milestoneOrder}
         limit 1
+      )`,
+      milestones: sql<SummaryMilestoneItem[]>`(
+        select coalesce(json_agg(json_build_object(
+          'number', ms.number,
+          'ref', ms.ref,
+          'name', coalesce(ms.ref, ms.milestone),
+          'title', ms.title,
+          'status', ms.status,
+          ${milestoneProgress(userId)}
+        ) order by ${milestoneOrder}), '[]'::json)
+        from tickets ms
+        where ms.project_id = ${outerId} and ms.user_id = ${userId}
+          and ms.kind = 'milestone'
       )`,
     })
     .from(projects)
     .where(eq(projects.userId, userId))
     .orderBy(sql`"last_activity" desc`, asc(projects.key))
 
-  return rows.map(({ project, lastActivity, stats, models, milestone }) => {
+  return rows.map(({ project, lastActivity, stats, models, milestone, milestones }) => {
     const counts = {
       backlog: Number(stats.backlog),
       todo: Number(stats.todo),
@@ -133,6 +162,14 @@ export async function listProjectSummaries(
             },
           }
         : null,
+      milestones: (milestones ?? []).map((m) => ({
+        key: formatTicketId(project.key, m.number),
+        ref: m.ref,
+        name: m.name,
+        title: m.title,
+        status: m.status,
+        progress: { done: Number(m.done), total: Number(m.total) },
+      })),
       last_activity_at: lastActivity.toISOString(),
       models: models ?? [],
     }

@@ -18,6 +18,7 @@ import { useToday } from "@/hooks/use-today"
 import { blockerState } from "@/lib/tickets/board-blockers"
 import { daysBetween, dueState, formatDue } from "@/lib/tickets/due"
 import { NO_PRIORITY, type PriorityFilter } from "@/lib/tickets/filters"
+import { progressPercent } from "@/lib/tickets/progress"
 import {
   STATUS_LABELS,
   type TicketKind,
@@ -416,7 +417,7 @@ export function ProgressRing({
         aria-hidden="true"
         className="text-2 text-muted-foreground tabular-nums"
       >
-        {Math.round(ratio * 100)}%
+        {progressPercent(done, total)}%
       </span>
     </span>
   )

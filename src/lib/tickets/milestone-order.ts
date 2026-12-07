@@ -1,7 +1,8 @@
 /*
  * The one milestone order, used wherever milestones are listed in order.
- * The project summary's current milestone (src/lib/tickets/server/projects.ts)
- * runs the same rule in SQL, so keep the two in step:
+ * The project summary's current milestone and milestones list
+ * (`milestoneOrder` in src/lib/tickets/server/projects.ts) run the same rule
+ * in SQL, so keep the two in step:
  *   1. the first run of digits in the ref, as a number; refs without one last
  *   2. the ref's text, by code point (`collate "C"`); no ref last
  *   3. the ticket number

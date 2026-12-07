@@ -1,6 +1,6 @@
 "use client"
 
-import type { ComponentProps } from "react"
+import { useEffect, useState, type ComponentProps } from "react"
 import { useSortable } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
 import { GitPullRequest, ListTree, MessageSquare } from "lucide-react"
@@ -15,6 +15,7 @@ import {
   ProgressRing,
 } from "@/components/tickets/ticket-meta"
 import { ticketExcerpt } from "@/lib/tickets/excerpt"
+import { progressPercent } from "@/lib/tickets/progress"
 import type { TicketStatus } from "@/lib/tickets/status"
 import type { TicketDTO } from "@/lib/tickets/types"
 import { cn } from "@/lib/utils"
@@ -160,6 +161,52 @@ export function TicketCard({
           ) : null}
         </div>
       ) : null}
+      {ticket.kind === "milestone" ? (
+        <MilestoneMark
+          done={ticket.progress?.done ?? 0}
+          total={ticket.progress?.total ?? 0}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+/**
+ * The milestone card's mark (M7 design spec section 2): a 3px progress line
+ * on the bottom edge, clipped by the card's corners, green when complete.
+ * Shown on every milestone card, so a milestone with no children shows the
+ * bare track. Decorative: the progress ring carries the readable progress.
+ */
+function MilestoneMark({ done, total }: { done: number; total: number }) {
+  const percent = progressPercent(done, total)
+  // Off for the first paint so the line renders at its value without a sweep.
+  const [animate, setAnimate] = useState(false)
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setAnimate(true))
+    return () => cancelAnimationFrame(frame)
+  }, [])
+
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]"
+    >
+      <div
+        data-milestone-mark
+        className="absolute inset-x-0 bottom-0 h-[3px] bg-foreground/[0.08] dark:bg-white/[0.10]"
+      >
+        <div
+          className={cn(
+            "h-full",
+            percent === 100
+              ? "bg-emerald-500 dark:bg-emerald-400"
+              : "bg-foreground/70",
+            animate &&
+              "transition-[width] duration-(--mt-dur-data) ease-(--mt-ease-out) motion-reduce:transition-none"
+          )}
+          style={{ width: `${percent}%` }}
+        />
+      </div>
     </div>
   )
 }

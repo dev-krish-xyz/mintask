@@ -219,6 +219,271 @@ test("check 19: with reduced motion a status change moves the card with no glide
   expect((await motionLog(page)).glides).toEqual([])
 })
 
+/*
+ * Milestone focus design spec part B, section 6 (B1 to B3). These read every
+ * Web Animations call the page makes: `logAnimations` wraps
+ * `Element.prototype.animate` before the page loads and records what each
+ * call animated, so tests check timing, curve and travel, not pixels.
+ */
+
+const EASE_IN_OUT = "cubic-bezier(0.77, 0, 0.175, 1)"
+
+type AnimationKind = "panel" | "clone" | "count" | "card" | "ghost" | "other"
+type AnimationCall = { kind: AnimationKind; duration: number; easing: string; travels: boolean }
+type AnimationLog = { calls: AnimationCall[]; entered: number }
+
+async function logAnimations(page: Page) {
+  await page.addInitScript(() => {
+    const log: AnimationLog = { calls: [], entered: 0 }
+    ;(window as unknown as { __animations: AnimationLog }).__animations = log
+    const animate = Element.prototype.animate
+    Element.prototype.animate = function (this: Element, keyframes, options) {
+      const frames = (Array.isArray(keyframes) ? keyframes : []) as Keyframe[]
+      const timing = typeof options === "number" ? { duration: options } : (options ?? {})
+      const el = this as HTMLElement
+      const last = frames[frames.length - 1]
+      const kind: AnimationKind =
+        el.id === "tickets-view-panel"
+          ? "panel"
+          : el.hasAttribute("data-glide-clone")
+            ? "clone"
+            : el.hasAttribute("data-lane-count")
+              ? "count"
+              : el.hasAttribute("data-glide-key") || el.hasAttribute("data-flip-key")
+                ? "card"
+                : el.getAttribute("aria-hidden") === "true" && last?.opacity === 0
+                  ? "ghost"
+                  : "other"
+      log.calls.push({
+        kind,
+        duration: Number(timing.duration ?? 0),
+        easing: String(timing.easing ?? "linear"),
+        travels: frames.some((frame) => frame.transform !== undefined && frame.transform !== "none"),
+      })
+      return animate.call(this, keyframes, options)
+    }
+    // Phone arrivals enter with the `.mt-enter` CSS animation, not WAAPI.
+    new MutationObserver((records) => {
+      for (const record of records) {
+        if (record.target instanceof HTMLElement && record.target.classList.contains("mt-enter")) log.entered += 1
+      }
+    }).observe(document, { subtree: true, attributes: true, attributeFilter: ["class"] })
+  })
+}
+
+async function animationCalls(page: Page, kind?: AnimationKind): Promise<AnimationCall[]> {
+  const log = await page.evaluate(() => (window as unknown as { __animations: AnimationLog }).__animations)
+  return kind ? log.calls.filter((call) => call.kind === kind) : log.calls
+}
+
+async function clearAnimationLog(page: Page) {
+  await page.evaluate(() => {
+    const log = (window as unknown as { __animations: AnimationLog }).__animations
+    log.calls.length = 0
+    log.entered = 0
+  })
+}
+
+async function enteredCount(page: Page): Promise<number> {
+  return page.evaluate(() => (window as unknown as { __animations: AnimationLog }).__animations.entered)
+}
+
+async function chooseMilestone(page: Page, text: string | RegExp) {
+  await page.locator("[data-milestone-switcher]").click()
+  await page.getByRole("menuitemradio").filter({ hasText: text }).click()
+  await expect(page.getByRole("menu")).toHaveCount(0)
+}
+
+const MILESTONE_SEED: SeedTicket[] = [
+  { ref: "M1", kind: "milestone", title: "Alpha milestone", milestone: "M1", status: "backlog" },
+  { ref: "M2", kind: "milestone", title: "Beta milestone", milestone: "M2", status: "backlog" },
+  { ref: "M1-1", title: "Alpha task", milestone: "M1", parent: "M1", status: "todo" },
+  { ref: "M1-2", title: "Alpha second", milestone: "M1", parent: "M1", status: "todo" },
+  { ref: "M2-1", title: "Beta task", milestone: "M2", parent: "M2", status: "todo" },
+]
+
+test("B1: a cross-lane glide eases in and out and takes 240 to 300ms by distance", async ({
+  page,
+  makeProject,
+  moveTicket,
+}) => {
+  test.skip(isPhone(page), "The phone board shows one lane, so nothing glides across lanes.")
+  const project = await makeProject([
+    { ref: "X-1", title: "Far task", status: "backlog" },
+    { ref: "X-2", title: "Near task", status: "todo" },
+  ])
+  await logAnimations(page)
+  await openBoard(page, project.key)
+  await expect(card(page, "Far task")).toBeVisible()
+
+  await moveTicket(project, "X-1", "done")
+  await expect(laneCount(page, "done")).toHaveText("1", { timeout: 30_000 })
+  await expect.poll(async () => (await animationCalls(page, "clone")).filter((call) => call.travels)).toHaveLength(1)
+  const [far] = (await animationCalls(page, "clone")).filter((call) => call.travels)
+  expect(far.easing).toBe(EASE_IN_OUT)
+  expect(far.duration).toBeGreaterThan(270)
+  expect(far.duration).toBeLessThanOrEqual(300)
+
+  await clearAnimationLog(page)
+  await moveTicket(project, "X-2", "in_progress")
+  await expect(laneCount(page, "in_progress")).toHaveText("1", { timeout: 30_000 })
+  await expect.poll(async () => (await animationCalls(page, "clone")).filter((call) => call.travels)).toHaveLength(1)
+  const [near] = (await animationCalls(page, "clone")).filter((call) => call.travels)
+  expect(near.easing).toBe(EASE_IN_OUT)
+  expect(near.duration).toBeGreaterThanOrEqual(240)
+  expect(near.duration).toBeLessThan(270)
+})
+
+test("B2: loading the board fades the panel once, from skeleton to loaded", async ({ page, makeProject }) => {
+  const project = await makeProject(SEED)
+  await logAnimations(page)
+  await page.goto(`/projects/${project.key}?view=board`)
+  await expect(laneCount(page, "todo")).toHaveText("2")
+  // Long enough for a second, late fade to show up.
+  await page.waitForTimeout(800)
+  const panel = await animationCalls(page, "panel")
+  expect(panel).toHaveLength(1)
+  expect(panel[0]).toMatchObject({ duration: 200, travels: false })
+})
+
+test("B3: changing the milestone fades the board once and moves no card, also right after an API move", async ({
+  page,
+  makeProject,
+  moveTicket,
+}) => {
+  const project = await makeProject(MILESTONE_SEED)
+  await logAnimations(page)
+  await openBoard(page, project.key)
+  await expect(card(page, "Alpha task")).toBeVisible()
+  await page.waitForTimeout(400)
+  await clearAnimationLog(page)
+
+  await chooseMilestone(page, /Alpha milestone/)
+  await expect(card(page, "Beta task")).toHaveCount(0)
+  await page.waitForTimeout(400)
+  expect(await animationCalls(page, "panel")).toEqual([
+    { kind: "panel", duration: 150, easing: expect.any(String), travels: false },
+  ])
+  expect(await animationCalls(page, "clone")).toEqual([])
+  expect(await animationCalls(page, "count")).toEqual([])
+  expect((await animationCalls(page, "card")).filter((call) => call.travels)).toEqual([])
+
+  // An agent moves a card that stays shown in the target milestone just
+  // before the switch. Its refresh is held until the switch has landed, so
+  // the order is fixed: the switch carries no card motion, and the refresh
+  // then plays as one ordinary move inside the Beta list.
+  await chooseMilestone(page, "All milestones")
+  await expect(card(page, "Beta task")).toBeVisible()
+  await page.waitForTimeout(400)
+  await clearAnimationLog(page)
+  const refresh = await holdBoardRefreshWith(page, project.key, "in_progress")
+  await moveTicket(project, "M2-1", "in_progress")
+  await refresh.caught
+  await chooseMilestone(page, /Beta milestone/)
+  await expect(card(page, "Alpha task")).toHaveCount(0)
+  await expect(card(page, "Beta task")).toBeVisible()
+  await page.waitForTimeout(400)
+  expect(await animationCalls(page, "panel")).toHaveLength(1)
+  expect(await animationCalls(page, "clone")).toEqual([])
+  expect(await animationCalls(page, "count")).toEqual([])
+  expect(await animationCalls(page, "ghost")).toEqual([])
+  expect((await animationCalls(page, "card")).filter((call) => call.travels)).toEqual([])
+
+  await clearAnimationLog(page)
+  refresh.release()
+  await expect(laneCount(page, "in_progress")).toHaveText("1", { timeout: 30_000 })
+  await page.waitForTimeout(600)
+  expect(await animationCalls(page, "panel"), "the refresh is no second switch").toEqual([])
+  if (isPhone(page)) {
+    // The Todo lane shows: the card leaves it as one ghost.
+    expect(await animationCalls(page, "ghost")).toHaveLength(1)
+  } else {
+    expect((await animationCalls(page, "clone")).filter((call) => call.travels)).toHaveLength(1)
+  }
+})
+
+/**
+ * Holds the board's live refreshes that carry a ticket in `status` (server
+ * action POSTs) until `release()`. `caught` resolves when the first arrives.
+ */
+async function holdBoardRefreshWith(page: Page, projectKey: string, status: TicketStatus) {
+  let release!: () => void
+  let caught!: () => void
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  const arrived = new Promise<void>((resolve) => (caught = resolve))
+  await page.route(
+    (url) => url.pathname === `/projects/${projectKey}`,
+    async (route) => {
+      const request = route.request()
+      if (request.method() !== "POST" || request.headers()["next-action"] === undefined) return route.fallback()
+      const response = await route.fetch()
+      const body = await response.text()
+      if (body.includes(`"status":"${status}"`)) {
+        caught()
+        await gate
+      }
+      await route.fulfill({ response, body })
+    }
+  )
+  return { caught: arrived, release }
+}
+
+test("phone: an API move out of the lane ghosts out and ticks the count, a move in enters", async ({
+  page,
+  makeProject,
+  moveTicket,
+}) => {
+  test.skip(!isPhone(page), "Phone board only: one lane visible.")
+  const project = await makeProject([
+    { ref: "X-1", title: "Leaving task", status: "todo" },
+    { ref: "X-2", title: "Staying task", status: "todo" },
+    { ref: "X-3", title: "Arriving task", status: "backlog" },
+  ])
+  await logAnimations(page)
+  await openBoard(page, project.key, "todo")
+  await expect(card(page, "Leaving task")).toBeVisible()
+  await page.waitForTimeout(400)
+  await clearAnimationLog(page)
+
+  await moveTicket(project, "X-1", "done")
+  await expect(card(page, "Leaving task")).toHaveCount(0, { timeout: 30_000 })
+  await expect.poll(async () => (await animationCalls(page, "ghost")).length).toBe(1)
+  expect((await animationCalls(page, "count")).length).toBeGreaterThan(0)
+
+  await moveTicket(project, "X-3", "todo")
+  await expect(card(page, "Arriving task")).toBeVisible({ timeout: 30_000 })
+  await expect.poll(() => enteredCount(page)).toBeGreaterThan(0)
+})
+
+test("reduced motion: API moves fade the card in place and the switcher fades without travel", async ({
+  page,
+  makeProject,
+  moveTicket,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  const project = await makeProject(MILESTONE_SEED)
+  await logAnimations(page)
+  await openBoard(page, project.key, "in_progress")
+  await expect(laneCount(page, "todo")).toHaveText("3")
+  await page.waitForTimeout(400)
+  await clearAnimationLog(page)
+
+  await moveTicket(project, "M1-1", "in_progress")
+  await expect(laneCount(page, "in_progress")).toHaveText("1", { timeout: 30_000 })
+  await expect.poll(async () => (await animationCalls(page, "card")).filter((call) => call.duration === 150)).toHaveLength(1)
+  expect((await animationCalls(page, "card")).filter((call) => call.travels)).toEqual([])
+  expect(await animationCalls(page, "clone")).toEqual([])
+
+  await clearAnimationLog(page)
+  await chooseMilestone(page, /Beta milestone/)
+  await expect(laneCount(page, "in_progress")).toHaveText("0")
+  await page.waitForTimeout(400)
+  const panel = await animationCalls(page, "panel")
+  expect(panel).toHaveLength(1)
+  expect(panel[0].travels).toBe(false)
+  expect(await animationCalls(page, "clone")).toEqual([])
+})
+
 test("check 20: each empty lane shows its line, and dragging over one shows the drop hint", async ({
   page,
   makeProject,

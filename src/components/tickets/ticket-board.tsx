@@ -95,6 +95,11 @@ function findStatus(columns: Columns, id: UniqueIdentifier) {
 export type TicketBoardProps = {
   /** Visible (filtered) tickets per lane, in board order. */
   lanes: Record<TicketStatus, TicketDTO[]>
+  /**
+   * The milestone switcher's value (null for all milestones). A change shows a
+   * list not comparable to the last one, so that commit moves no cards.
+   */
+  milestone?: string | null
   /** Columns to show, in board order (the status filter, or all five). */
   statuses: readonly TicketStatus[]
   /** True when the project has no tickets at all. */
@@ -125,6 +130,7 @@ export type TicketBoardProps = {
  */
 export function TicketBoard({
   lanes,
+  milestone = null,
   statuses,
   projectEmpty,
   filtersActive,
@@ -196,7 +202,7 @@ export function TicketBoard({
     [lanes]
   )
   const droppedRef = useRef(new Set<string>())
-  const { finishGlides } = useLaneGlide(gridRef, entries, droppedRef)
+  const { finishGlides } = useLaneGlide(gridRef, entries, droppedRef, milestone ?? "")
 
   function setColumns(next: Columns | null) {
     columnsRef.current = next ?? baseColumns
@@ -461,7 +467,7 @@ function Lane({
       ref={setNodeRef}
       aria-labelledby={headingId}
       className={cn(
-        "flex flex-col rounded-[16px] transition-colors duration-150 ease-out",
+        "flex flex-col rounded-[16px] transition-colors duration-150 ease-[ease]",
         targeted &&
           "bg-foreground/[0.035] ring-1 ring-foreground/10 dark:bg-white/[0.035]"
       )}
@@ -471,7 +477,7 @@ function Lane({
           4px gap below is padding (not margin) so cards never show through. */}
       <header
         className={cn(
-          "group/lane sticky top-0 z-[1] flex h-10 shrink-0 items-center gap-2 rounded-t-[16px] pr-0.5 pb-1 pl-1.5 transition-colors duration-150 ease-out",
+          "group/lane sticky top-0 z-[1] flex h-10 shrink-0 items-center gap-2 rounded-t-[16px] pr-0.5 pb-1 pl-1.5 transition-colors duration-150 ease-[ease]",
           targeted
             ? "bg-[color-mix(in_oklab,var(--foreground)_3.5%,var(--background))] dark:bg-[color-mix(in_oklab,white_3.5%,var(--background))]"
             : "bg-background"

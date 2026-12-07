@@ -1,8 +1,9 @@
 "use client"
 
 import { useEffect, useRef, type ReactNode, type RefObject } from "react"
-import { Ban, CirclePlay, X } from "lucide-react"
+import { Ban, CircleCheck, CirclePlay, X } from "lucide-react"
 
+import { KeyBadge } from "@/components/projects/key-badge"
 import { ModelLogo } from "@/components/tickets/model-badge"
 import {
   BOARD_STATUSES,
@@ -13,7 +14,10 @@ import {
   STATUS_META,
   StatusDot,
 } from "@/components/tickets/ticket-meta"
-import type { TicketsViewProps } from "@/components/tickets/tickets-view"
+import {
+  milestoneIsFilter,
+  type TicketsViewProps,
+} from "@/components/tickets/tickets-view"
 import { NO_MILESTONE } from "@/components/tickets/use-ticket-params"
 import { Button } from "@/components/ui/button"
 import {
@@ -32,8 +36,10 @@ import {
   PRIORITY_FILTERS,
   toggleListValue,
   type BlockerFilter,
+  type MilestoneOption,
 } from "@/lib/tickets/filters"
 import { modelProvider } from "@/lib/tickets/model-provider"
+import { progressPercent } from "@/lib/tickets/progress"
 import { TICKET_KINDS } from "@/lib/tickets/status"
 import { cn } from "@/lib/utils"
 
@@ -75,14 +81,20 @@ export function filterSummary({
   models = [],
   blockers = null,
   query,
+  view,
 }: Pick<TicketsViewProps, "milestone" | "kinds" | "query"> &
   Partial<
-    Pick<TicketsViewProps, "statuses" | "priorities" | "models" | "blockers">
+    Pick<
+      TicketsViewProps,
+      "statuses" | "priorities" | "models" | "blockers" | "view"
+    >
   >) {
   const parts: string[] = []
   for (const status of statuses) parts.push(STATUS_META[status].label)
   for (const priority of priorities) parts.push(PRIORITY_META[priority].label)
-  if (milestone) parts.push(milestoneLabel(milestone))
+  if (milestone && (view === undefined || milestoneIsFilter(view))) {
+    parts.push(milestoneLabel(milestone))
+  }
   for (const kind of kinds) parts.push(KIND_META[kind].label)
   parts.push(...models)
   if (blockers) parts.push(BLOCKER_META[blockers].label)
@@ -90,12 +102,46 @@ export function filterSummary({
   return parts.join(", ")
 }
 
+/**
+ * Percent at the end of a milestone choice (design spec 0), with the done mark
+ * for a done milestone. The percent is always its children's real progress,
+ * so a milestone closed early never reads 100% here while the Milestones page
+ * shows less (one milestone, one number).
+ */
+function MilestoneProgress({ option }: { option: MilestoneOption }) {
+  const { done, total } = option.progress
+  if (option.done) {
+    return (
+      <span
+        data-milestone-done=""
+        className="inline-flex items-center gap-1 text-2 text-emerald-700 tabular-nums dark:text-emerald-400"
+      >
+        <CircleCheck aria-hidden className="size-3.5" />
+        {total > 0 ? `${progressPercent(done, total)}%` : null}
+      </span>
+    )
+  }
+  if (total === 0) return <span />
+  return (
+    <span className="text-2 text-muted-foreground tabular-nums">
+      {progressPercent(done, total)}%
+    </span>
+  )
+}
+
+/**
+ * The milestone choices, shared by the Board switcher and the Filters menu
+ * facet: All, the milestones in milestone order, then No milestone.
+ */
 export function MilestoneRadioGroup({
-  milestones,
+  milestoneOptions,
   milestone,
   onMilestoneChange,
   itemClassName,
-}: Pick<TicketsViewProps, "milestones" | "milestone" | "onMilestoneChange"> & {
+}: Pick<
+  TicketsViewProps,
+  "milestoneOptions" | "milestone" | "onMilestoneChange"
+> & {
   itemClassName?: string
 }) {
   return (
@@ -105,21 +151,39 @@ export function MilestoneRadioGroup({
         onMilestoneChange(value === ALL_MILESTONES ? null : value)
       }
     >
-      <DropdownMenuRadioItem value={ALL_MILESTONES} className={itemClassName}>
+      <DropdownMenuRadioItem
+        value={ALL_MILESTONES}
+        className={cn("font-medium", itemClassName)}
+      >
         All milestones
       </DropdownMenuRadioItem>
+      {milestoneOptions.length > 0 ? <DropdownMenuSeparator /> : null}
+      {milestoneOptions.map((option) => (
+        <DropdownMenuRadioItem
+          key={option.name}
+          value={option.name}
+          textValue={`${option.name} ${option.title}`}
+          title={option.title}
+          className={itemClassName}
+        >
+          <span className="grid w-full min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
+            <KeyBadge>{option.name}</KeyBadge>
+            <span
+              className={cn(
+                "truncate text-3",
+                option.done && "text-muted-foreground"
+              )}
+            >
+              {option.title}
+            </span>
+            <MilestoneProgress option={option} />
+          </span>
+        </DropdownMenuRadioItem>
+      ))}
+      <DropdownMenuSeparator />
       <DropdownMenuRadioItem value={NO_MILESTONE} className={itemClassName}>
         No milestone
       </DropdownMenuRadioItem>
-      {milestones.map((value) => (
-        <DropdownMenuRadioItem
-          key={value}
-          value={value}
-          className={cn("truncate", itemClassName)}
-        >
-          {value}
-        </DropdownMenuRadioItem>
-      ))}
     </DropdownMenuRadioGroup>
   )
 }
@@ -138,8 +202,9 @@ type FilterMenuProps = Pick<
   | "models"
   | "modelOptions"
   | "blockers"
-  | "milestones"
+  | "milestoneOptions"
   | "milestone"
+  | "view"
   | "filtersActive"
   | "onStatusesChange"
   | "onPrioritiesChange"
@@ -165,8 +230,9 @@ export function FilterMenuItems({
   models,
   modelOptions,
   blockers,
-  milestones,
+  milestoneOptions,
   milestone,
+  view,
   filtersActive,
   onStatusesChange,
   onPrioritiesChange,
@@ -201,12 +267,14 @@ export function FilterMenuItems({
 
   const radios = (
     <MilestoneRadioGroup
-      milestones={milestones}
+      milestoneOptions={milestoneOptions}
       milestone={milestone}
       onMilestoneChange={onMilestoneChange}
       itemClassName={itemClassName}
     />
   )
+  // On the Board the switcher holds the milestone instead.
+  const showMilestone = milestoneIsFilter(view)
 
   return (
     <>
@@ -298,7 +366,9 @@ export function FilterMenuItems({
         </>
       ) : null}
 
-      <DropdownMenuSeparator />
+      {showMilestone || (!inlineLists && modelOptions.length > 0) ? (
+        <DropdownMenuSeparator />
+      ) : null}
       {!inlineLists && modelOptions.length > 0 ? (
         <DropdownMenuSub>
           <DropdownMenuSubTrigger className={itemClassName}>
@@ -316,7 +386,7 @@ export function FilterMenuItems({
           </DropdownMenuSubContent>
         </DropdownMenuSub>
       ) : null}
-      {inlineLists ? (
+      {!showMilestone ? null : inlineLists ? (
         <>
           <DropdownMenuLabel className={menuLabelClass}>Milestone</DropdownMenuLabel>
           {radios}
@@ -329,7 +399,7 @@ export function FilterMenuItems({
               {milestone ? milestoneLabel(milestone) : "All"}
             </span>
           </DropdownMenuSubTrigger>
-          <DropdownMenuSubContent className="max-h-80 min-w-44 overflow-y-auto">
+          <DropdownMenuSubContent className="max-h-80 w-[22rem] overflow-y-auto">
             {radios}
           </DropdownMenuSubContent>
         </DropdownMenuSub>
@@ -375,6 +445,7 @@ export function FilterChips({
   modelOptions,
   blockers,
   milestone,
+  view,
   onStatusesChange,
   onPrioritiesChange,
   onKindsChange,
@@ -391,6 +462,7 @@ export function FilterChips({
   | "modelOptions"
   | "blockers"
   | "milestone"
+  | "view"
   | "onStatusesChange"
   | "onPrioritiesChange"
   | "onKindsChange"
@@ -475,7 +547,7 @@ export function FilterChips({
       onRemove: () => onModelsChange([]),
     })
   }
-  if (milestone) {
+  if (milestone && milestoneIsFilter(view)) {
     chips.push({
       facet: "milestone",
       name: "Milestone",

@@ -1,6 +1,50 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { isKeyboardIntent, prefersReducedMotion, viewTransition } from "./motion"
+import { ghostExit, installInputModality, isKeyboardIntent, prefersReducedMotion, viewTransition } from "./motion"
+
+describe("ghostExit keyboard intent", () => {
+  /** A document whose last input was the keyboard; returns its keydown listener. */
+  function keyboardDocument() {
+    const listeners = new Map<string, (event: { key: string }) => void>()
+    vi.stubGlobal("document", {
+      documentElement: { dataset: { mtInput: "keyboard" } },
+      addEventListener: (type: string, listener: (event: { key: string }) => void) => listeners.set(type, listener),
+      removeEventListener: () => {},
+    })
+    vi.stubGlobal("CSS", { escape: (value: string) => value })
+    installInputModality()
+    return listeners.get("keydown")!
+  }
+
+  /** A container with no matching item: ghostExit looks for it only when it means to fade. */
+  function container() {
+    return { querySelector: vi.fn(() => null) } as unknown as HTMLElement & { querySelector: ReturnType<typeof vi.fn> }
+  }
+
+  it("still fades a live removal long after the last key press", () => {
+    const keydown = keyboardDocument()
+    vi.spyOn(performance, "now").mockReturnValue(1_000)
+    keydown({ key: "j" })
+    vi.spyOn(performance, "now").mockReturnValue(10_000)
+    const list = container()
+
+    ghostExit(list, "a")
+
+    expect(list.querySelector).toHaveBeenCalled()
+  })
+
+  it("skips the fade for a removal right after a key press", () => {
+    const keydown = keyboardDocument()
+    vi.spyOn(performance, "now").mockReturnValue(1_000)
+    keydown({ key: "Backspace" })
+    vi.spyOn(performance, "now").mockReturnValue(1_200)
+    const list = container()
+
+    ghostExit(list, "a")
+
+    expect(list.querySelector).not.toHaveBeenCalled()
+  })
+})
 
 type FakeTransition = {
   ready: Promise<void>
@@ -34,6 +78,7 @@ function fakeTransition(callback: () => void): FakeTransition {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 describe("isKeyboardIntent and prefersReducedMotion", () => {

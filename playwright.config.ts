@@ -10,6 +10,11 @@ import { defineConfig, devices } from "@playwright/test"
 const port = Number(process.env.E2E_PORT ?? 3002)
 process.env.E2E_BASE_URL = `http://localhost:${port}`
 
+// One results folder per run, so runs going on in parallel in this checkout
+// never overwrite each other's traces. Workers inherit the variable, so they
+// agree with the runner on the folder; global setup removes finished runs' folders.
+process.env.E2E_RUN_ID ??= String(process.pid)
+
 const desktop = { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } }
 
 export default defineConfig({
@@ -20,7 +25,7 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 15_000 },
   reporter: [["line"]],
-  outputDir: "./test-results",
+  outputDir: `./test-results/run-${process.env.E2E_RUN_ID}`,
   use: {
     baseURL: process.env.E2E_BASE_URL,
     trace: "retain-on-failure",

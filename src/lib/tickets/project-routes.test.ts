@@ -4,7 +4,22 @@ import {
   legacyTicketsRedirect,
   normalizeProjectKey,
   projectPath,
+  milestoneBoardPath,
 } from "@/lib/tickets/project-routes"
+
+describe("milestoneBoardPath", () => {
+  it("opens the project's board on one milestone", () => {
+    expect(milestoneBoardPath("agi", "M7")).toBe(
+      "/projects/AGI?view=board&milestone=M7"
+    )
+  })
+
+  it("encodes a milestone name with spaces or symbols", () => {
+    expect(milestoneBoardPath("AGI", "v1 & beta")).toBe(
+      "/projects/AGI?view=board&milestone=v1%20%26%20beta"
+    )
+  })
+})
 
 describe("legacyTicketsRedirect", () => {
   it("moves the project param into the path and keeps every other param", () => {

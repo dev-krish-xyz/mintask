@@ -122,7 +122,7 @@ export function TicketsDesktop(props: TicketsDesktopProps) {
   const filtersButtonRef = useRef<HTMLButtonElement>(null)
   const { showToolbar, showSearch } = toolbarState(props)
   useSwapIn(titleRef, projectId ?? "", { variant: "fade", duration: 200 })
-  useViewPanelSwap(panelRef, projectId, view, phase)
+  useViewPanelSwap(panelRef, projectId, view, phase, props.milestone)
 
   const visibleCount = Object.values(lanes).reduce(
     (total, lane) => total + lane.length,
@@ -390,6 +390,7 @@ export function TicketsDesktop(props: TicketsDesktopProps) {
           ) : (
             <TicketBoard
               lanes={lanes}
+              milestone={props.milestone}
               statuses={visibleStatuses}
               projectEmpty={projectEmpty}
               filtersActive={filtersActive}

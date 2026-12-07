@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
 export const projectsGridClass =
-  "grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4"
+  "grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] items-start gap-4"
 
 const bar =
   "rounded-md bg-foreground/[0.06] animate-pulse motion-reduce:animate-none"
