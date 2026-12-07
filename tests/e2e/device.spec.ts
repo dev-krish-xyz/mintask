@@ -20,7 +20,7 @@ test.describe.configure({ mode: "serial" })
 const SHOTS = process.env.DEVICE_SHOTS_DIR
 
 async function clearMisses() {
-  await sql()`delete from cli_login_code_misses where user_id = ${devUserId()}`
+  await sql()`delete from limit_counters where key = ${`code-miss:${devUserId()}`}`
 }
 
 let releaseLimits: (() => void) | undefined
@@ -217,10 +217,11 @@ test("not found: an unknown code offers the input to try again", async ({ page, 
 
 test("too many tries: wrong codes lock the page for a while", async ({ page, startLogin }) => {
   const login = await startLogin()
-  const db = sql()
-  await db.transaction(
-    Array.from({ length: 10 }, () => db`insert into cli_login_code_misses (user_id) values (${devUserId()})`)
-  )
+  // Fill this user's wrong-code window (10 minutes, aligned) up to the limit.
+  await sql()`
+    insert into limit_counters (key, window_start, count)
+    values (${`code-miss:${devUserId()}`}, to_timestamp(floor(extract(epoch from now()) / 600) * 600), 10)
+    on conflict (key, window_start) do update set count = 10`
   try {
     await openWithCode(page, login.login_code)
     await expect(page.getByRole("heading", { name: "Too many tries" })).toBeVisible()

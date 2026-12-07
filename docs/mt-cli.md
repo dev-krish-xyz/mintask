@@ -42,6 +42,9 @@ Click **Deny** if you did not start this login.
 Set `MINTASK_MACHINE_NAME` to use another machine name than this computer's host name, for example in CI.
 On success it prints `Logged in to <server> as <email> (<key name>)`.
 The login code works for 10 minutes and only once; if it expires or you deny it, `mt login` fails, and you can run it again for a new code.
+If the server says it is busy (HTTP 429) while `mt` waits, `mt` checks less often (as often as the server asks, and at least once a minute) and keeps waiting until the code expires.
+If the connection drops just as the key is sent, the key may never reach `mt`.
+Then `mt login` fails and names the key, like `mt on studio`; if that key shows "Never used" in the API keys dialog, revoke it and log in again.
 
 Logging in again to the same server replaces that server's key.
 `mt` first checks that the new key works, then saves it and revokes the old key.
@@ -100,8 +103,10 @@ key      mt on studio
 ```
 
 `--server URL` checks another server, and `--all` checks every saved server.
-`mt status` exits with 1 when any checked server is unhealthy or cannot be reached, has no saved key, or rejects its key, and adds a `problem` line saying why.
+`mt status` exits with 1 when any checked server is unhealthy, rate limited or cannot be reached, has no saved key, or rejects its key, and adds a `problem` line saying why.
 Health comes from `GET /api/health`, which needs no key and answers `{ "ok": true }` when the server and its database work.
+The server checks its database at most once every 10 seconds and repeats the last answer in between.
+When the server answers 429 (too many requests), health shows `rate limited, try again shortly`, which is not the same as unhealthy; wait a little and run `mt status` again.
 
 ### mt use
 
@@ -373,6 +378,7 @@ Every command accepts `--json`.
 It prints the raw API response as JSON and nothing else.
 `mt board --json` prints the ticket list it counted.
 `mt status --json` prints `{ "ok": ..., "servers": [ { "server", "default", "health", "ok", "user", "key", "error" } ] }`.
+`health` is `ok`, `unhealthy`, `rate_limited` or `unreachable`.
 
 `mt login --json` prints one JSON line as soon as the login code exists, then one final line with the outcome, and never the API key:
 

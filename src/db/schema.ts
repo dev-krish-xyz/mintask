@@ -315,6 +315,8 @@ export const cliLogins = pgTable(
     apiKeyId: uuid("api_key_id"),
     // Seconds `mt` must wait between polls; grows by 5 on each slow_down.
     pollInterval: integer("poll_interval").notNull().default(5),
+    // How many times a lost key reply was re-issued for this login.
+    reissueCount: integer("reissue_count").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -336,8 +338,9 @@ export const cliLogins = pgTable(
   ]
 )
 
-// Wrong login codes a signed-in user typed on /device; feeds only the
-// per-user limit and is pruned as it goes.
+// Unused since limit_counters replaced it (0005). Kept so a deploy can run
+// 0005 while the previous release still reads it; a later migration drops it.
+// No code may read or write it.
 export const cliLoginCodeMisses = pgTable(
   "cli_login_code_misses",
   {
@@ -352,6 +355,22 @@ export const cliLoginCodeMisses = pgTable(
       table.userId,
       table.createdAt
     ),
+  ]
+)
+
+// Fixed-window limit counters (src/lib/tickets/server/rate-limit.ts): one
+// row per limit key and window, counted and checked in one statement so
+// parallel requests cannot slip past a limit.
+export const limitCounters = pgTable(
+  "limit_counters",
+  {
+    key: text("key").notNull(),
+    windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+    count: integer("count").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.key, table.windowStart] }),
+    index("limit_counters_window_start_idx").on(table.windowStart),
   ]
 )
 
