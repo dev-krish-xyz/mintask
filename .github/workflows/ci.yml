@@ -1,0 +1,95 @@
+# Checks every pull request to main must pass before it merges (AGI-75).
+#
+# - `static`: lint, typecheck and build; needs no settings or database.
+# - `test`: the unit and API tests (`npm test`) against a Neon branch made for
+#   this run only, in a Neon project used for CI alone (never production). The
+#   branch is emptied and rebuilt from every migration in the pull request, so
+#   the run also checks that the migrations apply from scratch. It is deleted at
+#   the end, and expires on its own after two hours if the delete never runs.
+#
+# Needs the repository variable NEON_PROJECT_ID (the CI project) and the
+# repository secret NEON_API_KEY, a key scoped to that project only, so it can
+# never reach production. Pull requests from forks get no secrets, so their
+# `test` job fails; that is intended (never switch this to pull_request_target).
+
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Same major version as the Vercel project.
+  NODE_VERSION: 24
+
+jobs:
+  static:
+    name: Lint, typecheck and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run build
+
+  test:
+    name: Unit and API tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+
+      - name: Pick the branch expiry
+        id: expiry
+        run: echo "at=$(date -u --date '+2 hours' +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
+
+      - name: Create a Neon branch for this run
+        id: neon
+        uses: neondatabase/create-branch-action@v6
+        with:
+          project_id: ${{ vars.NEON_PROJECT_ID }}
+          api_key: ${{ secrets.NEON_API_KEY }}
+          branch_name: ci/run-${{ github.run_id }}-${{ github.run_attempt }}
+          expires_at: ${{ steps.expiry.outputs.at }}
+
+      - name: Empty the branch and apply every migration
+        env:
+          DATABASE_URL_UNPOOLED: ${{ steps.neon.outputs.db_url }}
+        run: |
+          psql "$DATABASE_URL_UNPOOLED" -v ON_ERROR_STOP=1 \
+            -c "drop schema if exists drizzle cascade" \
+            -c "drop schema public cascade" \
+            -c "create schema public"
+          npx drizzle-kit migrate
+
+      - name: Run the unit and API tests
+        env:
+          DATABASE_URL: ${{ steps.neon.outputs.db_url_pooled }}
+        run: npm test
+
+      - name: Delete the Neon branch
+        if: always() && steps.neon.outputs.branch_id != ''
+        uses: neondatabase/delete-branch-action@v3
+        with:
+          project_id: ${{ vars.NEON_PROJECT_ID }}
+          api_key: ${{ secrets.NEON_API_KEY }}
+          branch: ${{ steps.neon.outputs.branch_id }}
