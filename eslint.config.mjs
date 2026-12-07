@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Tauri build output (generated, not source).
     "src-tauri/target/**",
+    // Agent worktrees are full copies of the repo; each is linted in its own checkout.
+    ".claude/**",
   ]),
 ]);
 
