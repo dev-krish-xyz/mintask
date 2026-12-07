@@ -36,6 +36,7 @@ import { useToday } from "@/hooks/use-today"
 import { isCleared } from "@/lib/tickets/blockers"
 import { dueState } from "@/lib/tickets/due"
 import { dueHint, formatDueFull } from "@/lib/tickets/due-picker"
+import { progressPercent } from "@/lib/tickets/progress"
 import type { TicketStatus } from "@/lib/tickets/status"
 import type { TicketDTO } from "@/lib/tickets/types"
 import { cn } from "@/lib/utils"
@@ -487,6 +488,7 @@ export function ChildrenSection({
 }) {
   const done = items.filter((item) => item.status === "done").length
   const total = items.length
+  const percent = progressPercent(done, total)
 
   return (
     <section aria-labelledby="ticket-children-label">
@@ -497,7 +499,7 @@ export function ChildrenSection({
         {total > 0 ? (
           <>
             <span className="text-2 text-muted-foreground tabular-nums">
-              {done}/{total}
+              {done} of {total} · {percent}%
             </span>
             <span
               role="progressbar"
@@ -508,7 +510,10 @@ export function ChildrenSection({
               className="relative h-1 w-20 overflow-hidden rounded-full bg-foreground/[0.08] dark:bg-foreground/12"
             >
               <span
-                className="block h-full rounded-full bg-foreground/70"
+                className={cn(
+                  "block h-full rounded-full",
+                  percent === 100 ? "bg-emerald-500 dark:bg-emerald-400" : "bg-foreground/70"
+                )}
                 style={{ width: `${Math.min(100, (done / total) * 100)}%` }}
               />
             </span>

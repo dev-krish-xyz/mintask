@@ -99,7 +99,7 @@ test("check 10: a status filter hides milestones without matches and keeps true 
   await expect(alpha.getByRole("listitem")).toHaveText([/Alpha working/])
   // Alpha has 6 tickets, 1 done; the bar counts them all.
   await expect(alpha.getByRole("img", { name: "1 of 6 tickets done" })).toBeVisible()
-  await expect(alpha.getByText("1 of 6 · 1 shown")).toBeVisible()
+  await expect(alpha.getByText("1 of 6 · 16% · 1 shown")).toBeVisible()
 })
 
 test("check 11: a project with no milestones explains them, and New milestone opens the dialog as a milestone", async ({ page, makeProject }) => {

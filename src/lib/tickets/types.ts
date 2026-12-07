@@ -21,6 +21,8 @@ export type ProjectDTO = {
 export type ProjectMilestoneDTO = {
   key: string
   ref: string | null
+  /** The milestone's name (its ref, else its label): the board's `?milestone=` value. */
+  name: string | null
   title: string
   status: TicketStatus
   /** Its direct children: done out of all. */

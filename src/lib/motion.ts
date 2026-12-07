@@ -148,9 +148,11 @@ export function playDoneGlow(element: HTMLElement, phase: GlowPhase = "full"): A
 /**
  * Fades a detached clone of `[data-flip-key=key]` out in place, so the caller
  * can remove the real item in the same tick and let siblings close the gap.
+ * A removal right after a key press (the user's own) is instant; live
+ * removals keep their fade even when the keyboard was used last.
  */
 export function ghostExit(container: HTMLElement | null, key: string): void {
-  if (!container || isKeyboardIntent()) return
+  if (!container || isRecentKeyboardIntent(performance.now())) return
   const source = container.querySelector<HTMLElement>(`[data-flip-key="${CSS.escape(key)}"]`)
   if (!source) return
 

@@ -40,11 +40,13 @@ test("check 1: a card shows the project's progress, milestone, activity and mode
   await expect(item.getByText(project.key, { exact: true })).toBeVisible()
   await expect(item.getByText("1 of 6 done")).toBeVisible()
   await expect(item.getByRole("img", { name: "1 of 6 tickets done" })).toBeVisible()
-  const counts = item.getByRole("listitem")
+  // The open counts are the card's first list; the milestone accordion holds the other.
+  const counts = item.getByRole("list").first().getByRole("listitem")
   await expect(counts).toHaveText(["2 in progress", "1 in review", "1 todo", "1 backlog"])
 
   await expect(item.getByText("Current milestone")).toBeVisible()
-  await expect(item.getByText("Alpha milestone")).toBeVisible()
+  // The showcase comes first; the folded milestone accordion repeats the title.
+  await expect(item.getByText("Alpha milestone").first()).toBeVisible()
   await expect(item.getByText("1 of 3", { exact: true })).toBeVisible()
 
   await expect(item.locator("time")).toHaveText(/^(just now|\dm ago)$/)

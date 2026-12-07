@@ -25,6 +25,7 @@ import {
 import { useTheme } from "next-themes"
 
 import { LiveUpdatesMenu } from "@/components/tickets/live-updates-menu"
+import { MilestoneSwitcher } from "@/components/tickets/milestone-switcher"
 import { EMPTY_LANE_TEXT, TicketCard } from "@/components/tickets/ticket-card"
 import {
   FilterMenuItems,
@@ -136,7 +137,7 @@ export function TicketsPhone(props: TicketsPhoneProps) {
 
   const panelRef = useRef<HTMLDivElement>(null)
   const lanePanelRef = useRef<HTMLDivElement>(null)
-  useViewPanelSwap(panelRef, projectId, view, phase)
+  useViewPanelSwap(panelRef, projectId, view, phase, props.milestone)
   // Content enters from the side of travel: a lane further right slides in from the right.
   useSwapIn(lanePanelRef, lane, {
     variant: (previous, next) =>
@@ -153,7 +154,7 @@ export function TicketsPhone(props: TicketsPhoneProps) {
       ),
     [lanes, visibleStatuses]
   )
-  usePhoneLaneMotion(panelRef, lane, entries)
+  usePhoneLaneMotion(panelRef, lane, entries, props.milestone ?? "")
 
   const mounted = useSyncExternalStore(
     noopSubscribe,
@@ -352,6 +353,12 @@ export function TicketsPhone(props: TicketsPhoneProps) {
               <FilterMenuItems {...props} inlineLists itemClassName={ITEM} />
             </DropdownMenuContent>
           </DropdownMenu>
+        </div>
+      ) : null}
+
+      {ready && view === "board" && props.milestoneOptions.length > 0 ? (
+        <div className="flex shrink-0 px-4 pb-2">
+          <MilestoneSwitcher {...props} isPhone />
         </div>
       ) : null}
 

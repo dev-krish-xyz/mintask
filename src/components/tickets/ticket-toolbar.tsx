@@ -3,6 +3,7 @@
 import { useRef, type KeyboardEvent, type RefObject } from "react"
 import { ListFilter, Search } from "lucide-react"
 
+import { MilestoneSwitcher } from "@/components/tickets/milestone-switcher"
 import { FilterChips, FilterMenuItems } from "@/components/tickets/ticket-filters"
 import {
   TICKET_VIEWS,
@@ -35,26 +36,44 @@ export function viewTabId(view: TicketsView) {
 const SWAP_KEY_SEPARATOR = "\n"
 
 function viewPanelSwapVariant(previous: string, next: string): SwapVariant {
-  const previousView = previous.split(SWAP_KEY_SEPARATOR)[1]
-  const nextView = next.split(SWAP_KEY_SEPARATOR)[1]
+  const [, previousView] = previous.split(SWAP_KEY_SEPARATOR)
+  const [, nextView] = next.split(SWAP_KEY_SEPARATOR)
   return previousView !== nextView ? "rise" : "fade"
+}
+
+/** Only a milestone switch is short (150ms); a view, project or load swap takes 200ms. */
+function viewPanelSwapDuration(previous: string, next: string): number {
+  const [previousProject, previousView, previousPhase] = previous.split(SWAP_KEY_SEPARATOR)
+  const [nextProject, nextView, nextPhase] = next.split(SWAP_KEY_SEPARATOR)
+  const milestoneOnly =
+    previousProject === nextProject && previousView === nextView && previousPhase === nextPhase
+  return milestoneOnly ? 150 : 200
 }
 
 /**
  * Motion spec sections 2.4 and 2.5: the view panel fades and rises 4px on a
  * view switch, and only fades on a project switch or when the skeleton is
- * replaced by the loaded view.
+ * replaced by the loaded view. A Board milestone switch fades the board
+ * (150ms, no rise), so its cards do not each glide in and out. Until the
+ * project is known the key is blank, so the first skeleton appears without
+ * a fade and only skeleton to loaded fades.
  */
 export function useViewPanelSwap(
   panelRef: RefObject<HTMLElement | null>,
   projectId: string | null,
   view: TicketsView,
-  phase: TicketsPhase
+  phase: TicketsPhase,
+  milestone: string | null
 ) {
-  const key = [projectId ?? "", view, phase === "ready" ? "ready" : "waiting"].join(
-    SWAP_KEY_SEPARATOR
-  )
-  useSwapIn(panelRef, key, { variant: viewPanelSwapVariant, duration: 200 })
+  const key = projectId
+    ? [
+        projectId,
+        view,
+        phase === "ready" ? "ready" : "waiting",
+        view === "board" ? (milestone ?? "") : "",
+      ].join(SWAP_KEY_SEPARATOR)
+    : ""
+  useSwapIn(panelRef, key, { variant: viewPanelSwapVariant, duration: viewPanelSwapDuration })
 }
 
 const SELECTED_PILL =
@@ -211,9 +230,19 @@ type ToolbarPieceProps = TicketsViewProps & {
  * `empty:hidden` drops it from the layout until it has content.
  */
 export function ToolbarChips(props: ToolbarPieceProps & { className?: string }) {
-  const { searchRef, onClearFilters, filtersButtonRef, className } = props
+  const {
+    view,
+    milestoneOptions,
+    menuFilterCount,
+    searchRef,
+    onClearFilters,
+    filtersButtonRef,
+    className,
+  } = props
   const { ready, showClear, showSearch } = toolbarState(props)
   if (!ready) return null
+  // The Board's milestone switcher leads the row (milestone focus design 1).
+  const switcher = view === "board" && milestoneOptions.length > 0
 
   return (
     <div
@@ -222,6 +251,14 @@ export function ToolbarChips(props: ToolbarPieceProps & { className?: string }) 
         className
       )}
     >
+      {switcher ? (
+        <>
+          <MilestoneSwitcher {...props} />
+          {menuFilterCount > 0 ? (
+            <span aria-hidden="true" className="h-4 w-px bg-border" />
+          ) : null}
+        </>
+      ) : null}
       <FilterChips {...props} fallbackFocusRef={filtersButtonRef} />
       {showClear && !showSearch ? (
         <ClearFiltersButton onClearFilters={onClearFilters} searchRef={searchRef} />

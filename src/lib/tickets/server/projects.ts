@@ -46,7 +46,7 @@ type SummaryMilestone = {
   total: number
 }
 
-type SummaryMilestoneItem = SummaryMilestone & { status: TicketStatus }
+type SummaryMilestoneItem = SummaryMilestone & { name: string | null; status: TicketStatus }
 
 /**
  * The milestone order for the milestone ticket aliased `ms`, shared by the
@@ -124,6 +124,7 @@ export async function listProjectSummaries(
         select coalesce(json_agg(json_build_object(
           'number', ms.number,
           'ref', ms.ref,
+          'name', coalesce(ms.ref, ms.milestone),
           'title', ms.title,
           'status', ms.status,
           ${milestoneProgress(userId)}
@@ -164,6 +165,7 @@ export async function listProjectSummaries(
       milestones: (milestones ?? []).map((m) => ({
         key: formatTicketId(project.key, m.number),
         ref: m.ref,
+        name: m.name,
         title: m.title,
         status: m.status,
         progress: { done: Number(m.done), total: Number(m.total) },

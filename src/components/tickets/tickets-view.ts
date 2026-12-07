@@ -31,6 +31,41 @@ export const VIEW_LABELS: Record<TicketsView, string> = {
   table: "Table",
 }
 
+/**
+ * True when the milestone is a Filters menu facet (with its chip, summary and
+ * count). On the Board the milestone switcher holds it as navigation instead.
+ */
+export function milestoneIsFilter(view: TicketsView) {
+  return view !== "board"
+}
+
+/**
+ * How many menu facets are set, and whether any filter or search is, in this
+ * view. `query` is the trimmed search text.
+ */
+export function menuFilterState(
+  facets: {
+    statuses: readonly unknown[]
+    priorities: readonly unknown[]
+    kinds: readonly unknown[]
+    models: readonly unknown[]
+    blockers: unknown
+    milestone: string | null
+    query: string
+  },
+  view: TicketsView
+) {
+  const menuFilterCount = [
+    facets.statuses.length > 0,
+    facets.priorities.length > 0,
+    facets.kinds.length > 0,
+    facets.models.length > 0,
+    facets.blockers !== null,
+    facets.milestone !== null && milestoneIsFilter(view),
+  ].filter(Boolean).length
+  return { menuFilterCount, filtersActive: menuFilterCount > 0 || facets.query !== "" }
+}
+
 /** This browser's live update choice, and the server default "Auto" means. */
 export type LiveUpdatesSetting = {
   choice: LiveChoice
@@ -94,9 +129,15 @@ export type TicketsViewProps = TicketsP2Callbacks & {
   /** Blocked or Ready; null means any. */
   blockers: BlockerFilter | null
   query: string
-  /** Any of status, priority, kind, model, blockers, milestone or search is set. */
+  /**
+   * Any of status, priority, kind, model, blockers, milestone or search is
+   * set; on the Board the milestone does not count (`milestoneIsFilter`).
+   */
   filtersActive: boolean
-  /** How many menu facets (status, priority, kind, model, blockers, milestone) are set. */
+  /**
+   * How many menu facets (status, priority, kind, model, blockers, milestone)
+   * are set; on the Board the milestone does not count.
+   */
   menuFilterCount: number
   /** Table only; null means board order. */
   sort: TicketSort | null

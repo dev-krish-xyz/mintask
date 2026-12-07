@@ -17,6 +17,11 @@ export function projectPath(key: string): string {
   return `${PROJECTS_PATH}/${encodeURIComponent(normalizeProjectKey(key))}`
 }
 
+/** A project's board showing one milestone, by the milestone's name. */
+export function milestoneBoardPath(key: string, milestone: string): string {
+  return `${projectPath(key)}?view=board&milestone=${encodeURIComponent(milestone)}`
+}
+
 function decodeQueryPart(part: string): string {
   try {
     return decodeURIComponent(part.replace(/\+/g, " "))

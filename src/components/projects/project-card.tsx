@@ -1,5 +1,6 @@
 "use client"
 
+import { useId, useState } from "react"
 import Link from "next/link"
 import { CircleCheck, Ellipsis, Pencil, Trash2 } from "lucide-react"
 
@@ -13,6 +14,7 @@ import {
 import { ModelLogo } from "@/components/tickets/model-badge"
 import { ProgressRing, StatusDot } from "@/components/tickets/ticket-meta"
 import { Button } from "@/components/ui/button"
+import { FoldChevron, FoldPanel } from "@/components/ui/fold"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -27,8 +29,12 @@ import {
 } from "@/components/ui/tooltip"
 import { modelProvider, modelShortName } from "@/lib/tickets/model-provider"
 import type { TicketStatus } from "@/lib/tickets/status"
-import type { ProjectSummaryDTO } from "@/lib/tickets/types"
-import { projectPath } from "@/lib/tickets/project-routes"
+import { progressPercent } from "@/lib/tickets/progress"
+import type {
+  ProjectMilestoneDTO,
+  ProjectSummaryDTO,
+} from "@/lib/tickets/types"
+import { milestoneBoardPath, projectPath } from "@/lib/tickets/project-routes"
 import { cn } from "@/lib/utils"
 
 const sectionLabelClass =
@@ -52,6 +58,98 @@ function logoModels(models: string[]) {
     if (!seen.has(provider)) seen.set(provider, model)
   }
   return [...seen.values()]
+}
+
+/** Toggle and rows: 32px, 44px on phones and touch (design spec 4). */
+const accordionRowHeight = "h-8 max-sm:h-11 pointer-coarse:h-11"
+
+/** The milestone's board, or the project when the milestone has no name. */
+function milestoneHref(projectKey: string, milestone: ProjectMilestoneDTO) {
+  return milestone.name
+    ? milestoneBoardPath(projectKey, milestone.name)
+    : projectPath(projectKey)
+}
+
+/**
+ * Every milestone under the current milestone showcase (design spec 4):
+ * folded by default, open state per card and in memory only. The toggle and
+ * list sit above the card's stretched link, so they act on their own.
+ */
+function MilestoneAccordion({
+  projectKey,
+  milestones,
+}: {
+  projectKey: string
+  milestones: ProjectMilestoneDTO[]
+}) {
+  const [open, setOpen] = useState(false)
+  const listId = useId()
+
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={() => setOpen((value) => !value)}
+        className={cn(
+          "relative z-10 mt-2 -mx-2 flex w-[calc(100%+1rem)] items-center gap-1.5 rounded-lg px-2 text-2 font-medium text-muted-foreground outline-none",
+          "hover:bg-foreground/[0.04] hover:text-foreground dark:hover:bg-white/[0.06] focus-visible:ring-2 focus-visible:ring-ring/60",
+          accordionRowHeight
+        )}
+      >
+        <FoldChevron folded={!open} className="size-3.5" />
+        All milestones ({milestones.length})
+      </button>
+      {/* Rows span the toggle's width (content + 2 × 8px); the extra 2px each
+          side and below keeps their focus ring inside the fold's clip. */}
+      <FoldPanel id={listId} folded={!open} className="-mx-2.5">
+        <ul
+          aria-label="Milestones"
+          className="relative z-10 mt-1 flex flex-col px-0.5 pb-0.5"
+        >
+          {milestones.map((milestone) => {
+            const isDone = milestone.status === "done"
+            const { done, total } = milestone.progress
+            return (
+              <li key={milestone.key}>
+                <Link
+                  href={milestoneHref(projectKey, milestone)}
+                  title={milestone.title}
+                  className={cn(
+                    "group/milestone grid grid-cols-[auto_minmax(0,1fr)_3rem_3.5rem] items-center gap-2 rounded-lg px-2 outline-none",
+                    "hover:bg-foreground/[0.04] dark:hover:bg-white/[0.06] focus-visible:ring-2 focus-visible:ring-ring/60",
+                    accordionRowHeight
+                  )}
+                >
+                  {milestone.ref ? <KeyBadge>{milestone.ref}</KeyBadge> : <span />}
+                  <span
+                    className={cn(
+                      "truncate text-3 group-hover/milestone:text-foreground",
+                      isDone ? "text-muted-foreground" : "text-foreground"
+                    )}
+                  >
+                    {milestone.title}
+                  </span>
+                  <ProgressBar done={done} total={total} className="h-1 w-12" />
+                  {isDone ? (
+                    <span className="inline-flex items-center justify-end gap-1 text-2 tabular-nums text-emerald-700 dark:text-emerald-400">
+                      <CircleCheck aria-label="Done" className="size-3.5 shrink-0" />
+                      {total > 0 ? `${progressPercent(done, total)}%` : null}
+                    </span>
+                  ) : (
+                    <span className="text-right text-2 tabular-nums text-muted-foreground">
+                      {total > 0 ? `${progressPercent(done, total)}%` : null}
+                    </span>
+                  )}
+                </Link>
+              </li>
+            )
+          })}
+        </ul>
+      </FoldPanel>
+    </>
+  )
 }
 
 export const projectCardClass = cn(
@@ -85,12 +183,14 @@ export function ProjectCard({
       className={cn(
         projectCardClass,
         "transition-[box-shadow] duration-150 hover:ring-black/[0.1] hover:shadow-[0_1px_2px_oklch(0_0_0/0.05),0_8px_22px_oklch(0_0_0/0.06)] dark:hover:ring-white/[0.16]",
-        "has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-ring/60"
+        // Only the stretched name link rings the card; the milestone rows ring themselves.
+        "has-[a[data-card-link]:focus-visible]:ring-2 has-[a[data-card-link]:focus-visible]:ring-ring/60"
       )}
     >
       <div className="flex h-7 items-center gap-2">
         <KeyBadge size="md">{project.key}</KeyBadge>
         <Link
+          data-card-link
           href={projectPath(project.key)}
           title={project.name}
           className="min-w-0 flex-1 truncate text-5 font-bold text-foreground outline-none after:absolute after:inset-0 after:rounded-[14px] after:content-['']"
@@ -197,6 +297,12 @@ export function ProjectCard({
             No milestones yet
           </p>
         )}
+        {project.milestones.length > 0 ? (
+          <MilestoneAccordion
+            projectKey={project.key}
+            milestones={project.milestones}
+          />
+        ) : null}
       </div>
 
       <div className="mt-auto flex items-center gap-2 pt-4 text-2 text-muted-foreground">

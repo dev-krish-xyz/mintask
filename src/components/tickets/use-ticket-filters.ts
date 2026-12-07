@@ -5,6 +5,8 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import { BOARD_STATUSES } from "@/components/tickets/ticket-meta"
 import {
   DEFAULT_VIEW,
+  menuFilterState,
+  milestoneIsFilter,
   type TicketsView,
   type TicketsViewProps,
 } from "@/components/tickets/tickets-view"
@@ -76,7 +78,7 @@ type FilterViewProps = Pick<
  */
 export function useTicketFilters(
   params: TicketParams,
-  setParams: (patch: TicketParamsPatch) => void,
+  setParams: (patch: TicketParamsPatch, options?: { push?: boolean }) => void,
   tickets: TicketDTO[]
 ) {
   const [query, setQuery] = useState(params.q)
@@ -114,15 +116,11 @@ export function useTicketFilters(
       : null
 
   const normalizedQuery = query.trim().toLowerCase()
-  const menuFilterCount = [
-    statuses.length > 0,
-    priorities.length > 0,
-    kinds.length > 0,
-    models.length > 0,
-    blockers !== null,
-    milestone !== null,
-  ].filter(Boolean).length
-  const filtersActive = menuFilterCount > 0 || normalizedQuery !== ""
+  const { menuFilterCount, filtersActive } = menuFilterState(
+    { statuses, priorities, kinds, models, blockers, milestone, query: normalizedQuery },
+    params.view
+  )
+  const milestoneFilters = milestoneIsFilter(params.view)
 
   const filters = useMemo<TicketFilters>(
     () => ({
@@ -203,7 +201,12 @@ export function useTicketFilters(
     },
     [setParams]
   )
-  const onClearFilters = useCallback(() => clearFilters(), [clearFilters])
+  // On the Board the milestone is navigation (the switcher), so Clear keeps it.
+  const keptMilestone = milestoneFilters ? null : params.milestone
+  const onClearFilters = useCallback(
+    () => clearFilters(keptMilestone === null ? {} : { milestone: keptMilestone }),
+    [clearFilters, keptMilestone]
+  )
   const onStatusesChange = useCallback(
     (next: TicketStatus[]) => setParams({ status: listParam(next) }),
     [setParams]
@@ -228,9 +231,12 @@ export function useTicketFilters(
     (value: BlockerFilter | null) => setParams({ blockers: blockerParam(value) }),
     [setParams]
   )
+  // A Board switch is navigation: it gets its own history entry, so Back
+  // returns to the previous milestone. Elsewhere it is a filter like the rest.
   const onMilestoneChange = useCallback(
-    (value: string | null) => setParams({ milestone: value }),
-    [setParams]
+    (value: string | null) =>
+      setParams({ milestone: value }, milestoneFilters ? {} : { push: true }),
+    [setParams, milestoneFilters]
   )
   const onViewChange = useCallback(
     (next: TicketsView) =>

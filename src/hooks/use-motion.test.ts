@@ -3,9 +3,12 @@ import { describe, expect, it } from "vitest"
 import {
   addedIds,
   flipDeltas,
+  glideDuration,
   glideLanding,
   isBlankKey,
+  laneChangesInScope,
   overlaps,
+  planSectionMotion,
   relativePoint,
   sameBox,
   sameIds,
@@ -99,6 +102,22 @@ describe("glideLanding", () => {
 
   it("stops at the top edge and fades when the card lands above the visible lane", () => {
     expect(glideLanding(20, 80, visible)).toEqual({ top: 100, fade: true })
+  })
+})
+
+describe("glideDuration (design spec B1)", () => {
+  it("takes about 250ms for a one-lane trip", () => {
+    expect(glideDuration(500)).toBe(250)
+  })
+
+  it("never runs shorter than 240ms for a short hop", () => {
+    expect(glideDuration(0)).toBe(240)
+    expect(glideDuration(300)).toBe(240)
+  })
+
+  it("caps a four-lane trip at 300ms", () => {
+    expect(glideDuration(1000)).toBe(300)
+    expect(glideDuration(2400)).toBe(300)
   })
 })
 
@@ -221,5 +240,89 @@ describe("sameBox", () => {
     expect(sameBox(box, { ...box })).toBe(true)
     expect(sameBox(null, box)).toBe(false)
     expect(sameBox(box, { ...box, width: 5 })).toBe(false)
+  })
+})
+
+describe("laneChangesInScope (board reset path)", () => {
+  const before = [
+    { id: "a", status: "todo" as const },
+    { id: "b", status: "todo" as const },
+  ]
+  const after = [
+    { id: "a", status: "in_progress" as const },
+    { id: "b", status: "todo" as const },
+  ]
+
+  it("compares nothing when the list and the resetKey change in one commit", () => {
+    expect(laneChangesInScope({ entries: before, resetKey: "" }, after, "m2")).toBeNull()
+  })
+
+  it("compares nothing on the first commit", () => {
+    expect(laneChangesInScope({ entries: null, resetKey: null }, after, "")).toBeNull()
+  })
+
+  it("reports the move when the resetKey is unchanged", () => {
+    const changes = laneChangesInScope({ entries: before, resetKey: "m2" }, after, "m2")
+    expect(changes?.moved).toEqual([{ id: "a", from: "todo", to: "in_progress" }])
+  })
+
+  it("leaves out cards a local drag just dropped", () => {
+    expect(laneChangesInScope({ entries: before, resetKey: "" }, after, "", ["a"])?.moved).toEqual([])
+  })
+})
+
+describe("planSectionMotion (Milestones view)", () => {
+  const none = { reordered: [], arrived: [], departed: [], intoDone: [], completed: [], ticked: [] }
+
+  it("glides up to six reordered, arriving and leaving rows", () => {
+    const plan = planSectionMotion({ ...none, reordered: ["a", "b"], arrived: ["c", "d"], departed: ["e", "f"] })
+    expect(plan.overBudget).toBe(false)
+    expect(plan.moves).toBe(true)
+  })
+
+  it("applies a seventh row change instantly", () => {
+    const plan = planSectionMotion({
+      ...none,
+      reordered: ["a", "b", "c"],
+      arrived: ["d", "e"],
+      departed: ["f", "g"],
+    })
+    expect(plan.overBudget).toBe(true)
+  })
+
+  it("does not move anything when only counts or glows change", () => {
+    const plan = planSectionMotion({ ...none, ticked: ["m1"], completed: ["m1"] })
+    expect(plan.moves).toBe(false)
+    expect(plan.overBudget).toBe(false)
+  })
+
+  it("keeps a completed milestone in place (it lands at once, without a glide)", () => {
+    const plan = planSectionMotion({ ...none, reordered: ["a"], completed: ["m1"] })
+    expect([...plan.frozen]).toEqual(["m1"])
+  })
+
+  it("runs the completion sequence for the first milestone that completed", () => {
+    const plan = planSectionMotion({ ...none, reordered: ["a"], intoDone: ["a"], completed: ["m1", "m2"] })
+    expect(plan.sequence).toBe("m1")
+  })
+
+  it("runs no completion sequence when nothing completed", () => {
+    expect(planSectionMotion({ ...none, reordered: ["a"] }).sequence).toBeNull()
+  })
+
+  it("lands a completed milestone at once when the refresh is over budget", () => {
+    const plan = planSectionMotion({
+      ...none,
+      reordered: ["a", "b", "c", "d"],
+      arrived: ["e", "f", "g"],
+      completed: ["m1"],
+    })
+    expect(plan.sequence).toBeNull()
+  })
+
+  it("tells a refresh with no visible change apart from one with changes", () => {
+    expect(planSectionMotion(none).changed).toBe(false)
+    expect(planSectionMotion({ ...none, ticked: ["m1"] }).changed).toBe(true)
+    expect(planSectionMotion({ ...none, completed: ["m1"] }).changed).toBe(true)
   })
 })

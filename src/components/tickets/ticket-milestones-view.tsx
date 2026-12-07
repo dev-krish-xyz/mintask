@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import { CirclePlus, Plus } from "lucide-react"
 
 import { KeyBadge } from "@/components/projects/key-badge"
@@ -21,7 +21,14 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { groupByMilestone, type MilestoneSection } from "@/lib/tickets/milestone-groups"
+import { useMilestonesMotion } from "@/hooks/use-motion"
+import { holdCompleting, type SectionEntry } from "@/lib/tickets/milestone-changes"
+import {
+  groupByMilestone,
+  type MilestoneGroups,
+  type MilestoneSection,
+} from "@/lib/tickets/milestone-groups"
+import { progressPercent } from "@/lib/tickets/progress"
 import type { TicketDTO } from "@/lib/tickets/types"
 import { surfaceClass, surfaceScrollClass } from "@/lib/surface"
 import { cn } from "@/lib/utils"
@@ -52,11 +59,43 @@ function milestoneName(milestone: TicketDTO) {
   return milestone.ref ? `${milestone.ref} ${milestone.title}` : milestone.title
 }
 
-function sectionId(section: MilestoneSection) {
-  return `milestone-${section.milestone?.id ?? "none"}`
+/** The section's motion key: its milestone id, or "none" (design 5.4). */
+function sectionKey(section: MilestoneSection) {
+  return section.milestone?.id ?? "none"
 }
 
-/** "3 of 9", plus "· 2 shown" while a filter hides some of the section. */
+function sectionId(section: MilestoneSection) {
+  return `milestone-${sectionKey(section)}`
+}
+
+/** The view in render order for `useMilestonesMotion`: each section head, then its rows; the Done label last. */
+function motionEntries(groups: MilestoneGroups): SectionEntry[] {
+  const entries: SectionEntry[] = []
+  const sections = [...groups.open, ...(groups.noMilestone ? [groups.noMilestone] : []), ...groups.done]
+  for (const section of sections) {
+    const key = sectionKey(section)
+    entries.push({
+      kind: "section",
+      id: key,
+      status: section.milestone?.status ?? null,
+      done: section.done,
+      total: section.total,
+    })
+    for (const ticket of section.tickets) {
+      entries.push({ kind: "row", id: ticket.id, section: key, status: ticket.status })
+    }
+  }
+  if (groups.done.length > 0) {
+    const count = groups.done.length
+    entries.push({ kind: "section", id: "done-label", status: null, done: count, total: count })
+  }
+  return entries
+}
+
+/**
+ * "4 of 7 · 57%", plus "· 2 shown" while a filter hides some of the section.
+ * No milestone, and a milestone with no tickets, show no percent.
+ */
 function Counts({
   section,
   filtersActive,
@@ -67,9 +106,14 @@ function Counts({
   className?: string
 }) {
   const hidden = filtersActive && section.tickets.length < section.total
+  const showPercent = section.milestone !== null && section.total > 0
   return (
-    <span className={cn("text-2 whitespace-nowrap text-muted-foreground tabular-nums", className)}>
+    <span
+      data-section-count={sectionKey(section)}
+      className={cn("inline-block text-2 whitespace-nowrap text-muted-foreground tabular-nums", className)}
+    >
       {section.done} of {section.total}
+      {showPercent ? ` · ${progressPercent(section.done, section.total)}%` : null}
       {hidden ? ` · ${section.tickets.length} shown` : null}
     </span>
   )
@@ -152,6 +196,25 @@ export function TicketMilestonesView({
   // (open expanded, done folded).
   const [foldOverrides, setFoldOverrides] = useState<Record<string, boolean>>({})
 
+  // Live row motion (milestone focus design 5). A new project or filter
+  // state only re-measures: `matchesFilters` changes with the filters, so
+  // each new one starts a new motion scope.
+  const [filterScope, setFilterScope] = useState({ matches: matchesFilters, epoch: 0 })
+  if (filterScope.matches !== matchesFilters) {
+    setFilterScope({ matches: matchesFilters, epoch: filterScope.epoch + 1 })
+  }
+  const containerRef = useRef<HTMLDivElement>(null)
+  const entries = useMemo(() => motionEntries(groups), [groups])
+  const { completing, finish } = useMilestonesMotion(containerRef, entries, {
+    resetKey: `${tickets[0]?.project ?? ""}:${filtersActive}:${filterScope.epoch}`,
+  })
+  // A milestone completing (design 5.3) stays in its open slot, out of the
+  // Done group, until the hook releases it.
+  const shown = holdCompleting(groups, completing?.id ?? null)
+  const heldId = shown !== groups ? completing!.id : null
+  const openSections = shown.open
+  const doneSections = shown.done
+
   if (projectEmpty) {
     return (
       <StateBlock
@@ -179,11 +242,22 @@ export function TicketMilestonesView({
 
   const isFolded = (milestone: TicketDTO) =>
     foldOverrides[milestone.id] ?? milestone.status === "done"
-  const toggle = (milestone: TicketDTO) =>
-    setFoldOverrides((previous) => ({
-      ...previous,
-      [milestone.id]: !isFolded(milestone),
-    }))
+  // A held milestone keeps the user's open or fold choice while it glows
+  // (unset: open, as it was), then folds at the hook's "fold" phase unless
+  // the user had unfolded it earlier in the session.
+  const isShownFolded = (milestone: TicketDTO) =>
+    milestone.id === heldId
+      ? completing?.phase === "fold"
+        ? foldOverrides[milestone.id] !== false
+        : foldOverrides[milestone.id] === true
+      : isFolded(milestone)
+  // A fold toggle flips what is shown and ends a running completion at once
+  // (design 5.3).
+  const toggle = (milestone: TicketDTO) => {
+    const folded = isShownFolded(milestone)
+    finish()
+    setFoldOverrides((previous) => ({ ...previous, [milestone.id]: !folded }))
+  }
 
   const nothingShown =
     groups.open.length === 0 && !groups.noMilestone && groups.done.length === 0
@@ -199,8 +273,11 @@ export function TicketMilestonesView({
   return (
     // Same container as the List view: the phone scrolls inside the card, the
     // desktop page scrolls and overflow-clip keeps headers sticky to it.
+    // Positioned: row spots and leaving-row ghosts are relative to it.
     <div
+      ref={containerRef}
       className={cn(
+        "relative",
         isPhone
           ? cn(surfaceScrollClass, "max-h-full flex-initial")
           : cn(surfaceClass, "overflow-clip"),
@@ -234,11 +311,11 @@ export function TicketMilestonesView({
         />
       ) : null}
 
-      {groups.open.map((section) => (
+      {openSections.map((section) => (
         <SectionBlock
           key={section.milestone?.id}
           section={section}
-          folded={isFolded(section.milestone!)}
+          folded={isShownFolded(section.milestone!)}
           onToggle={() => toggle(section.milestone!)}
           {...sectionProps}
         />
@@ -248,15 +325,21 @@ export function TicketMilestonesView({
         <SectionBlock section={groups.noMilestone} folded={false} {...sectionProps} />
       ) : null}
 
-      {groups.done.length > 0 ? (
+      {doneSections.length > 0 ? (
         <>
-          <p className="flex items-baseline gap-2 border-b border-border/70 px-4 pt-5 pb-2">
+          <p
+            data-section-key="done-label"
+            className="flex items-baseline gap-2 border-b border-border/70 px-4 pt-5 pb-2"
+          >
             <span className={sectionLabelClass}>Done</span>
-            <span className="text-2 text-muted-foreground tabular-nums">
-              {groups.done.length}
+            <span
+              data-section-count="done-label"
+              className="text-2 text-muted-foreground tabular-nums"
+            >
+              {doneSections.length}
             </span>
           </p>
-          {groups.done.map((section) => {
+          {doneSections.map((section) => {
             const milestone = section.milestone!
             return isFolded(milestone) ? (
               <FoldedRow
@@ -337,7 +420,7 @@ function SectionBlock({
   const ref = milestone?.ref ? <KeyBadge>{milestone.ref}</KeyBadge> : null
 
   const header = isPhone ? (
-    <header className="sticky top-0 z-[2] flex flex-col gap-2 border-b border-border bg-card/95 px-3 py-2.5 backdrop-blur-sm">
+    <header data-section-header className="sticky top-0 z-[2] flex flex-col gap-2 border-b border-border bg-card/95 px-3 py-2.5 backdrop-blur-sm">
       <div className="flex items-center gap-2">
         {toggle}
         {ref}
@@ -365,7 +448,7 @@ function SectionBlock({
       ) : null}
     </header>
   ) : (
-    <header className="sticky top-0 z-[2] flex h-14 items-center gap-3 border-b border-border bg-card/95 px-4 backdrop-blur-sm">
+    <header data-section-header className="sticky top-0 z-[2] flex h-14 items-center gap-3 border-b border-border bg-card/95 px-4 backdrop-blur-sm">
       {toggle}
       {ref}
       {title}
@@ -380,12 +463,12 @@ function SectionBlock({
           <span className="flex w-[72px] whitespace-nowrap">
             <DueDateLabel dueDate={milestone.due_date} status={milestone.status} />
           </span>
-          <div className="flex w-[176px] items-center gap-2">
-            <ProgressBar done={section.done} total={section.total} className="w-24" />
+          <div className="flex w-[232px] items-center gap-2">
+            <ProgressBar done={section.done} total={section.total} className="w-20" />
             <Counts
               section={section}
               filtersActive={filtersActive}
-              className="min-w-14 text-right"
+              className="flex-1 text-right"
             />
           </div>
           {add}
@@ -400,7 +483,7 @@ function SectionBlock({
   )
 
   return (
-    <section aria-labelledby={headingId}>
+    <section aria-labelledby={headingId} data-section-key={sectionKey(section)}>
       {header}
       {/* Fold: rows collapse through grid-template-rows (design spec 4.5). */}
       <FoldPanel id={rowsId} folded={folded}>
@@ -413,6 +496,7 @@ function SectionBlock({
             {section.tickets.map((ticket) => (
               <div
                 key={ticket.id}
+                data-flip-key={ticket.id}
                 role="listitem"
                 className="border-b border-border/70"
               >
@@ -458,7 +542,10 @@ function FoldedRow({
   const rowsId = `${sectionId(section)}-rows`
   const date = doneDate(milestone.done_at)
   return (
-    <div className="flex h-11 items-center gap-3 border-b border-border/70 px-4">
+    <div
+      data-section-key={milestone.id}
+      className="flex h-11 items-center gap-3 border-b border-border/70 px-4"
+    >
       <FoldToggle
         folded
         name={milestoneName(milestone)}

@@ -160,9 +160,9 @@ describe("project summaries", () => {
   it("lists every milestone, open and done, in numeric ref order with progress", async () => {
     const s = await summary("SC")
     expect(s.milestones).toEqual([
-      { key: "SC-11", ref: "M1", title: "One", status: "done", progress: { done: 0, total: 0 } },
-      { key: "SC-10", ref: "M2", title: "Two", status: "in_progress", progress: { done: 1, total: 3 } },
-      { key: "SC-9", ref: "M10", title: "Ten", status: "todo", progress: { done: 0, total: 0 } },
+      { key: "SC-11", ref: "M1", name: "M1", title: "One", status: "done", progress: { done: 0, total: 0 } },
+      { key: "SC-10", ref: "M2", name: "M2", title: "Two", status: "in_progress", progress: { done: 1, total: 3 } },
+      { key: "SC-9", ref: "M10", name: "M10", title: "Ten", status: "todo", progress: { done: 0, total: 0 } },
     ])
     // The current milestone is the first open one in the same list.
     expect(s.current_milestone?.key).toBe("SC-10")
@@ -183,14 +183,17 @@ describe("project summaries", () => {
     await add({ project: "SL", title: "Shipped part 2", status: "done", parent: shipped.key }, ownApi)
     // A grandchild is not a direct child, so it does not count.
     await add({ project: "SL", title: "Nested", status: "todo", parent: "SL-6" }, ownApi)
+    // No ref but a label: its name is the label (the board's ?milestone= value).
+    await add({ project: "SL", kind: "milestone", title: "Someday", milestone: "Someday" }, ownApi)
 
     const [own] = (await ownApi.listProjects()).json.projects as unknown as ProjectSummaryDTO[]
     expect(own.milestones).toEqual([
-      { key: "SL-5", ref: "M2", title: "Two", status: "done", progress: { done: 2, total: 2 } },
-      { key: "SL-4", ref: "M10", title: "Ten", status: "backlog", progress: { done: 0, total: 0 } },
-      { key: "SL-3", ref: "Beta", title: "Beta", status: "backlog", progress: { done: 0, total: 0 } },
-      { key: "SL-2", ref: "Launch", title: "Launch", status: "backlog", progress: { done: 0, total: 0 } },
-      { key: "SL-1", ref: null, title: "Unnamed", status: "backlog", progress: { done: 0, total: 0 } },
+      { key: "SL-5", ref: "M2", name: "M2", title: "Two", status: "done", progress: { done: 2, total: 2 } },
+      { key: "SL-4", ref: "M10", name: "M10", title: "Ten", status: "backlog", progress: { done: 0, total: 0 } },
+      { key: "SL-3", ref: "Beta", name: "Beta", title: "Beta", status: "backlog", progress: { done: 0, total: 0 } },
+      { key: "SL-2", ref: "Launch", name: "Launch", title: "Launch", status: "backlog", progress: { done: 0, total: 0 } },
+      { key: "SL-1", ref: null, name: null, title: "Unnamed", status: "backlog", progress: { done: 0, total: 0 } },
+      { key: "SL-9", ref: null, name: "Someday", title: "Someday", status: "backlog", progress: { done: 0, total: 0 } },
     ])
     expect(own.current_milestone?.key).toBe("SL-4")
   })
