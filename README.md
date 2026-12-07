@@ -12,7 +12,7 @@
 [![Next.js 16](https://img.shields.io/badge/Next.js-16-000000?style=flat-square&logo=nextdotjs)](https://nextjs.org)
 [![Better Auth](https://img.shields.io/badge/auth-Better%20Auth-111827?style=flat-square)](https://www.better-auth.com)
 [![Neon Postgres](https://img.shields.io/badge/database-Neon%20Postgres-00e599?style=flat-square&logo=postgresql&logoColor=white)](https://neon.tech)
-[![GitHub stars](https://img.shields.io/github/stars/dev-krish-xyz/mintask?style=flat-square&logo=github)](https://github.com/dev-krish-xyz/mintask/stargazers)
+[![GitHub stars](https://img.shields.io/github/stars/krishgx/mintask?style=flat-square&logo=github)](https://github.com/krishgx/mintask/stargazers)
 
 [Quick start](#quick-start) · [Showcase](#showcase) · [How it works](#how-it-works) · [Self-hosting](#configuration) · [FAQ](#faq)
 
@@ -151,7 +151,7 @@ flowchart LR
 You need Node.js 20 or newer and a free [Neon](https://neon.tech) database.
 
 ```bash
-git clone https://github.com/dev-krish-xyz/mintask.git
+git clone https://github.com/krishgx/mintask.git
 cd mintask
 npm install
 cp .env.example .env.local
