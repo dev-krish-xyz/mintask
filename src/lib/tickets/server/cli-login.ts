@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto"
 
-import { and, count, eq, gt, lt, sql } from "drizzle-orm"
+import { and, count, eq, gt, isNull, lt, sql } from "drizzle-orm"
 import { z } from "zod"
 
 import { getDb } from "@/db"
@@ -18,7 +18,6 @@ import {
   hashApiKey,
   insertApiKeyWhen,
   MAX_ACTIVE_KEYS,
-  revokeActiveApiKeyByHash,
   scrubbed,
 } from "@/lib/tickets/server/keys"
 import { LIMITS } from "@/lib/tickets/validation"
@@ -28,16 +27,18 @@ import { LIMITS } from "@/lib/tickets/validation"
  * notes/plans/cli-login-spec.md).
  *
  * `mt` starts a login and polls with its device secret; a signed-in user
- * approves or denies it on /device by its login code. The API key is created
- * only at the first poll after approval, and returned only in that response.
+ * types the login code on /device and approves or denies it. No link carries
+ * the code (RFC 8628 section 5.4), so a phished link alone cannot get a login
+ * approved. The API key is created only at the first poll after approval, and
+ * returned only in that response. Issuing never revokes the key a login
+ * replaces: `mt` revokes it itself once the new key works.
  * Device secrets, login codes and IPs are stored only as SHA-256 hashes.
  *
  * Interface for the /device page (all take the signed-in user's id):
- * - getCliLogin(userId, code): what the page should show for a code.
+ * - getCliLogin(userId, code): what the page should show for a typed code.
  * - approveCliLogin(userId, code) / denyCliLogin(userId, code): decide it.
- * Every not-found code (typed or from a link) counts toward a limit of
- * CODE_MISS_LIMIT per user per 10 minutes; past it all three return
- * `too_many_tries`, even for a valid code.
+ * Every not-found code counts toward a limit of CODE_MISS_LIMIT per user per
+ * 10 minutes; past it all three return `too_many_tries`, even for a valid code.
  */
 
 export const LOGIN_LIFETIME_SECONDS = 600
@@ -204,12 +205,10 @@ export async function startCliLogin(
       if (attempt < 1 && isUniqueViolation(error)) continue
       throw scrubbed("Login start failed", error)
     }
-    const loginCode = formatLoginCode(code)
     return {
       device_secret: deviceSecret,
-      login_code: loginCode,
+      login_code: formatLoginCode(code),
       verification_url: `${origin}/device`,
-      verification_url_complete: `${origin}/device?code=${loginCode}`,
       expires_in: LOGIN_LIFETIME_SECONDS,
       interval: POLL_INTERVAL_SECONDS,
     }
@@ -300,8 +299,9 @@ export async function pollCliLogin(deviceSecret: string) {
 }
 
 /**
- * Creates the key for an approved login, revokes the key it replaces (same
- * user, active only) and marks the login issued, all in one transaction.
+ * Creates the key for an approved login and marks the login issued, in one
+ * transaction. The key it replaces stays active (counted as gone for the
+ * cap); `mt` revokes it after checking the new key works.
  * The login's `api_key_id` doubles as a claim: only the poll whose key id
  * was written creates a key, so concurrent polls never issue twice.
  */
@@ -319,6 +319,7 @@ async function issue(login: {
 
   let won: boolean
   let user: { name: string; email: string } | undefined
+  let replacesOwnKey = false
   try {
     const claim = db
       .update(cliLogins)
@@ -342,20 +343,23 @@ async function issue(login: {
       .from(authUsers)
       .where(eq(authUsers.id, login.userId))
       .limit(1)
-    if (login.replacesKeyHash) {
-      const [claimedRows, , , people] = await db.batch([
-        claim,
-        revokeActiveApiKeyByHash(login.userId, login.replacesKeyHash, claimed),
-        insert,
-        person,
-      ])
-      won = claimedRows.length > 0
-      user = people[0]
-    } else {
-      const [claimedRows, , people] = await db.batch([claim, insert, person])
-      won = claimedRows.length > 0
-      user = people[0]
-    }
+    // Whether the key `mt` sent is an active key of this same user: only then
+    // may `mt` revoke it, matching the "This replaces your key" line.
+    const own = db
+      .select({ id: apiKeys.id })
+      .from(apiKeys)
+      .where(
+        and(
+          eq(apiKeys.hash, login.replacesKeyHash ?? ""),
+          eq(apiKeys.userId, login.userId),
+          isNull(apiKeys.revokedAt)
+        )
+      )
+      .limit(1)
+    const [claimedRows, , people, owned] = await db.batch([claim, insert, person, own])
+    won = claimedRows.length > 0
+    user = people[0]
+    replacesOwnKey = owned.length > 0
   } catch (error) {
     throw scrubbed("Login issue failed", error)
   }
@@ -386,6 +390,8 @@ async function issue(login: {
     api_key: key,
     key_name: name,
     user: { name: user?.name ?? null, email: user?.email ?? null },
+    /** True only when the key `mt` sent belongs to this user; `mt` revokes it only then. */
+    replaces_key: replacesOwnKey,
   }
 }
 
@@ -401,7 +407,7 @@ export type CliLoginView =
       startedSecondsAgo: number
       /** "Berlin, DE" or "DE" from Vercel's geo headers; null when unknown. */
       location: string | null
-      /** Name of the key approval will revoke: an active key of this user. */
+      /** Name of the key this login replaces: an active key of this user. */
       replacesKeyName: string | null
       /** Approve will be refused with `key_limit`. */
       atKeyCap: boolean

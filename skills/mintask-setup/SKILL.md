@@ -32,9 +32,12 @@ To log in, run this in the background (it waits up to 10 minutes for the user):
 mt login --json --no-browser
 ```
 
-Read its first line, `{"event":"code","login_code":...,"verification_url_complete":...}`, and give the user the link and the login code.
-Ask them to open the link, check that the page shows the same login code, and click **Approve**.
-Then wait for the final line: `{"event":"logged_in",...}` means you are connected, and `{"event":"error",...}` means the login was denied or expired.
+Read its first line, `{"event":"code","login_code":...,"verification_url":...}`, and give the user both the link and the login code.
+Ask them to open the link, type the login code there, check that the page names their computer, and click **Approve**.
+The link never carries the code, so always give the code too.
+Then wait for the final line: `{"event":"logged_in",...}` means you are connected, and `{"event":"error",...}` means the login was denied, expired, or the new key did not work.
+Logging in again replaces the server's old key, and `mt` revokes the old key only after the new one works.
+If `mt` warns that the old key is still active, tell the user they can revoke it in the app's API keys dialog.
 The API key goes straight from the server into the config file; you never see it.
 Add `--server URL` to log in to a server other than the default server; it does not change the default server.
 

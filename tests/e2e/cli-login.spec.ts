@@ -9,7 +9,7 @@ import { devUserId, expect, lockDevUserLimits, sql, test } from "./fixtures"
 /*
  * The whole browser login, end to end (CLI login spec, piece P6): the real
  * `mt login --json --no-browser` runs against the dev server with a temporary
- * HOME, the page opens the link it prints and approves, and the issued key
+ * HOME, the page opens the link it prints, types the code and approves, and the issued key
  * then works with `mt status` and shows in the API keys dialog.
  *
  * MINTASK_MACHINE_NAME names the machine "[e2e] <random>", so the key is
@@ -83,15 +83,22 @@ test("mt login in the browser: approve, then mt status works and the key shows i
     const started = JSON.parse(await firstLine) as {
       event: string
       login_code: string
-      verification_url_complete: string
+      verification_url: string
       expires_in: number
     }
-    expect(started.event).toBe("code")
-    expect(started.login_code).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/)
-    expect(started.verification_url_complete).toBe(`${server}/device?code=${started.login_code}`)
+    expect(started).toEqual({
+      event: "code",
+      login_code: expect.stringMatching(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/),
+      verification_url: `${server}/device`,
+      expires_in: expect.any(Number),
+    })
     expect(started.expires_in).toBeGreaterThan(0)
 
-    await page.goto(started.verification_url_complete)
+    // The link never carries the code: the person types it from the terminal.
+    await page.goto(started.verification_url)
+    await expect(page.getByRole("heading", { name: "Sign in to mt" })).toBeVisible()
+    await page.getByLabel("Login code").fill(started.login_code)
+    await page.getByRole("button", { name: "Continue" }).click()
     await expect(page.getByRole("heading", { name: "Approve this login?" })).toBeVisible()
     await expect(page.getByText(started.login_code, { exact: true })).toBeVisible()
     await expect(page.getByText(`A computer calling itself ${MACHINE} wants to sign in to mt`)).toBeVisible()
@@ -103,7 +110,7 @@ test("mt login in the browser: approve, then mt status works and the key shows i
     const lines = stdout.trim().split("\n")
     expect(lines).toHaveLength(2)
     const done = JSON.parse(lines[1]) as { event: string; server: string; key_name: string; default: boolean }
-    expect(done).toMatchObject({ event: "logged_in", server, default: true })
+    expect(done).toMatchObject({ event: "logged_in", server, default: true, replaced_old_key: false })
     expect(done.key_name).toBe(`mt on ${MACHINE}`)
     expect(stdout + stderr).not.toMatch(/mt_[A-Za-z0-9_-]{8,}/)
 

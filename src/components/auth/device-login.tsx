@@ -4,16 +4,20 @@ import {
   useEffect,
   useRef,
   useState,
-  useTransition,
   type FormEvent,
   type ReactNode,
   type RefObject,
 } from "react"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
 import { CircleX, Loader2, ShieldAlert, SquareTerminal, TimerOff } from "lucide-react"
 
-import { approveDeviceLogin, denyDeviceLogin, type DeviceDecisionResult } from "@/app/(auth)/device/actions"
+import {
+  approveDeviceLogin,
+  denyDeviceLogin,
+  lookupDeviceLogin,
+  type DeviceDecisionResult,
+  type DeviceLookupResult,
+} from "@/app/(auth)/device/actions"
 import { AuthBody, AuthSubtitle, AuthTitle } from "@/components/auth/auth-shell"
 import { SubmitButton } from "@/components/auth/buttons"
 import { authInputClass, describe, Field } from "@/components/auth/field"
@@ -24,11 +28,13 @@ import type { CliLoginView } from "@/lib/tickets/server/cli-login"
 import { cn } from "@/lib/utils"
 
 /** What /device shows: a lookup result, or the code form before any lookup. */
-export type DeviceView = CliLoginView | { state: "enter" } | { state: "malformed" }
+type DeviceView = CliLoginView | { state: "enter" }
 
 type Pending = Extract<CliLoginView, { state: "pending" }>
 
 const CODE_ERROR = "Enter the 8-character code from your terminal."
+const SIGNED_OUT: Banner = { tone: "error", message: "You were signed out. Reload this page to sign in again." }
+const OFFLINE: Banner = { tone: "error", message: "Couldn't reach mintask. Check your connection and try again." }
 const pillClass = "h-11 w-full rounded-full text-3 font-medium md:h-10"
 
 /** "Started 2 minutes ago", from the server's count, so it renders the same on both sides. */
@@ -42,31 +48,34 @@ function Command({ children }: { children: ReactNode }) {
   return <code className="font-mono text-foreground">{children}</code>
 }
 
-/** The approval card for `mt login`. Keyed by code, so a new code starts fresh. */
-export function DeviceLogin({ code, initial }: { code: string; initial: DeviceView }) {
-  const [view, setView] = useState<DeviceView>(initial)
+/**
+ * The approval card for `mt login`. It always starts at the code form; the
+ * typed code's lookup result lives only in this component's state, so no
+ * link can open the confirm step.
+ */
+export function DeviceLogin() {
+  const [view, setView] = useState<DeviceView>({ state: "enter" })
+  const [step, setStep] = useState(0)
   const titleRef = useRef<HTMLHeadingElement>(null)
-  const moved = useRef(false)
 
-  // After a decision swaps the card in place, move focus to the new heading.
+  // After each step swaps the card in place, move focus to the new heading.
   // The confirm card focuses its heading too, never Approve, so Enter alone
   // cannot approve a login.
   useEffect(() => {
-    if (moved.current || view.state === "pending") titleRef.current?.focus()
-  }, [view.state])
+    if (step > 0) titleRef.current?.focus()
+  }, [step])
 
   function show(next: DeviceView) {
-    moved.current = true
     setView(next)
+    setStep((n) => n + 1)
   }
 
   switch (view.state) {
     case "enter":
-    case "malformed":
     case "not_found":
-      return <EnterCode titleRef={titleRef} view={view.state} />
+      return <EnterCode titleRef={titleRef} notFound={view.state === "not_found"} onFound={show} />
     case "pending":
-      return <Confirm titleRef={titleRef} code={code} login={view} onDecided={show} />
+      return <Confirm titleRef={titleRef} login={view} onDecided={show} />
     case "approved":
       return (
         <Outcome titleRef={titleRef} icon={<SquareTerminal />} title="Login approved">
@@ -94,7 +103,7 @@ export function DeviceLogin({ code, initial }: { code: string; initial: DeviceVi
     case "too_many_tries":
       return (
         <Outcome titleRef={titleRef} icon={<ShieldAlert />} title="Too many tries">
-          <p>Too many wrong codes were entered. Wait 10 minutes, then open the link from your terminal again.</p>
+          <p>Too many wrong codes were entered. Wait 10 minutes, then reload this page and type the code again.</p>
         </Outcome>
       )
   }
@@ -114,39 +123,61 @@ function Outcome({ titleRef, icon, title, children }: TitleRef & { icon: ReactNo
   )
 }
 
-function EnterCode({ titleRef, view }: TitleRef & { view: "enter" | "malformed" | "not_found" }) {
-  const router = useRouter()
+type EnterCodeProps = TitleRef & {
+  notFound: boolean
+  onFound: (view: CliLoginView) => void
+}
+
+function EnterCode({ titleRef, notFound, onFound }: EnterCodeProps) {
   const [value, setValue] = useState("")
-  const [error, setError] = useState<string | undefined>(view === "malformed" ? CODE_ERROR : undefined)
-  const [navigating, startNavigation] = useTransition()
+  const [error, setError] = useState<string | undefined>()
+  const [banner, setBanner] = useState<Banner | null>(null)
+  const [checking, setChecking] = useState(false)
+  const running = useRef(false)
   const inputRef = useRef<HTMLInputElement>(null)
 
-  function onSubmit(event: FormEvent<HTMLFormElement>) {
+  function invalid() {
+    setError(CODE_ERROR)
+    inputRef.current?.focus()
+  }
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (navigating) return
+    if (running.current) return
     // Same shape as the server's check; the server rejects any letter outside
     // the code alphabet as malformed, without counting it as a wrong code.
     const typed = value.toUpperCase().replace(/[^A-Z0-9]/g, "")
-    if (typed.length !== 8) {
-      setError(CODE_ERROR)
-      inputRef.current?.focus()
-      return
-    }
+    if (typed.length !== 8) return invalid()
     setError(undefined)
-    startNavigation(() => router.push(`/device?code=${typed.slice(0, 4)}-${typed.slice(4)}`))
+    setBanner(null)
+    running.current = true
+    setChecking(true)
+    let result: DeviceLookupResult
+    try {
+      result = await lookupDeviceLogin(`${typed.slice(0, 4)}-${typed.slice(4)}`)
+    } catch {
+      result = { state: "error" }
+    }
+    running.current = false
+    setChecking(false)
+    if (result.state === "malformed") invalid()
+    else if (result.state === "signed_out") setBanner(SIGNED_OUT)
+    else if (result.state === "error") setBanner(OFFLINE)
+    else onFound(result)
   }
 
   return (
     <>
       <AuthTitle ref={titleRef}>
-        {view === "not_found" ? "We couldn't find that code" : "Sign in to mt"}
+        {notFound ? "We couldn't find that code" : "Sign in to mt"}
       </AuthTitle>
       <AuthSubtitle>
-        {view === "not_found"
-          ? "Check the code in your terminal and enter it again."
-          : "Enter the code shown in your terminal."}
+        {notFound
+          ? "Check the code in your terminal and type it again."
+          : "Type the code shown in your terminal."}
       </AuthSubtitle>
-      <form noValidate onSubmit={onSubmit} className="mt-6 flex flex-col gap-4">
+      <FormAlert banner={banner} />
+      <form noValidate onSubmit={(event) => void onSubmit(event)} className="mt-6 flex flex-col gap-4">
         <Field id="login-code" label="Login code" error={error}>
           <Input
             ref={inputRef}
@@ -168,7 +199,7 @@ function EnterCode({ titleRef, view }: TitleRef & { view: "enter" | "malformed" 
             {...describe("login-code", { error })}
           />
         </Field>
-        <SubmitButton pending={navigating} pendingLabel="Checking…" className="mt-2">
+        <SubmitButton pending={checking} pendingLabel="Checking…" className="mt-2">
           Continue
         </SubmitButton>
       </form>
@@ -177,12 +208,11 @@ function EnterCode({ titleRef, view }: TitleRef & { view: "enter" | "malformed" 
 }
 
 type ConfirmProps = TitleRef & {
-  code: string
   login: Pending
   onDecided: (view: DeviceView) => void
 }
 
-function Confirm({ titleRef, code, login, onDecided }: ConfirmProps) {
+function Confirm({ titleRef, login, onDecided }: ConfirmProps) {
   const [busy, setBusy] = useState<"approve" | "deny" | null>(null)
   const [atKeyCap, setAtKeyCap] = useState(login.atKeyCap)
   const [banner, setBanner] = useState<Banner | null>(null)
@@ -195,17 +225,16 @@ function Confirm({ titleRef, code, login, onDecided }: ConfirmProps) {
     setBanner(null)
     let result: DeviceDecisionResult
     try {
-      result = await (kind === "approve" ? approveDeviceLogin : denyDeviceLogin)(code)
+      result = await (kind === "approve" ? approveDeviceLogin : denyDeviceLogin)(login.loginCode)
     } catch {
       result = { state: "error" }
     }
     running.current = false
     setBusy(null)
     if (result.state === "key_limit") setAtKeyCap(true)
-    else if (result.state === "signed_out")
-      setBanner({ tone: "error", message: "You were signed out. Reload this page to sign in again." })
-    else if (result.state === "error")
-      setBanner({ tone: "error", message: "Couldn't reach mintask. Check your connection and try again." })
+    else if (result.state === "signed_out") setBanner(SIGNED_OUT)
+    else if (result.state === "error") setBanner(OFFLINE)
+    // key_limit never reaches the page view: it only hides Approve above.
     else onDecided(result)
   }
 
@@ -218,7 +247,7 @@ function Confirm({ titleRef, code, login, onDecided }: ConfirmProps) {
             <Link href="/projects" target="_blank" className={bannerLinkClass}>
               Projects
             </Link>
-            , then reload this page.
+            , then reload this page and type the code again.
           </>
         ),
       }

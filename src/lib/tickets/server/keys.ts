@@ -182,28 +182,6 @@ export function insertApiKeyWhen(row: NewApiKeyRow, when: SQL) {
 }
 
 /**
- * Revokes the key with this hash when it is an active key of `userId` (and
- * `when` holds). Anyone else's key, or a revoked one, is left alone.
- */
-export function revokeActiveApiKeyByHash(
-  userId: string,
-  hash: string,
-  when?: SQL
-) {
-  return getDb()
-    .update(apiKeys)
-    .set({ revokedAt: sql`now()` })
-    .where(
-      and(
-        eq(apiKeys.hash, hash),
-        eq(apiKeys.userId, userId),
-        isNull(apiKeys.revokedAt),
-        when
-      )
-    )
-}
-
-/**
  * The number of active keys of `userId` other than the one with
  * `exceptHash`, as an SQL expression (the 20-key cap counts a key about to
  * be replaced as gone).

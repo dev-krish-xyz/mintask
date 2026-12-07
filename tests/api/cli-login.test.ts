@@ -27,7 +27,6 @@ type StartBody = {
   device_secret: string
   login_code: string
   verification_url: string
-  verification_url_complete: string
   expires_in: number
   interval: number
 }
@@ -35,6 +34,7 @@ type TokenBody = {
   api_key: string
   key_name: string
   user: { name: string; email: string }
+  replaces_key: boolean
   error: { code: string; message: string; interval?: number }
 }
 
@@ -118,12 +118,14 @@ describe("browser login (cli-login)", () => {
     await cleanupUsers()
   })
 
-  it("start returns a secret, a login code and the approval links", async () => {
+  it("start returns a secret, a login code and the approval page, never a link holding the code", async () => {
     const body = await start()
+    expect(Object.keys(body).sort()).toEqual(
+      ["device_secret", "expires_in", "interval", "login_code", "verification_url"]
+    )
     expect(body.device_secret).toMatch(/^[A-Za-z0-9_-]{43}$/)
     expect(body.login_code).toMatch(/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/)
     expect(body.verification_url).toBe("http://test/device")
-    expect(body.verification_url_complete).toBe(`http://test/device?code=${body.login_code}`)
     expect(body.expires_in).toBe(600)
     expect(body.interval).toBe(5)
   })
@@ -226,14 +228,15 @@ describe("browser login (cli-login)", () => {
     await expectPollError(device_secret, "invalid_grant")
   })
 
-  it("re-login revokes the replaced key in the same step", async () => {
+  it("re-login names the replaced key but leaves it active for mt to revoke", async () => {
     const old = await addApiKey(alice.userId, "old-machine-key")
     const { device_secret, login_code } = await start("laptop", { replaces_key: old.key })
     expect(await getCliLogin(alice.userId, login_code)).toMatchObject({ replacesKeyName: "old-machine-key" })
     await approveCliLogin(alice.userId, login_code)
     const { body } = await poll(device_secret)
     expect(await keyWorks(body.api_key)).toBe(true)
-    expect(await keyWorks(old.key)).toBe(false)
+    expect(await keyWorks(old.key)).toBe(true)
+    expect(body.replaces_key).toBe(true)
   })
 
   it("never revokes a replaced key that belongs to another user", async () => {
@@ -243,6 +246,8 @@ describe("browser login (cli-login)", () => {
     const { body } = await poll(device_secret)
     expect(body.user.email).toBe(alice.email)
     expect(await keyWorks(bob.key)).toBe(true)
+    // mt revokes the old key only when this is true.
+    expect(body.replaces_key).toBe(false)
   })
 
   it("a login approved by one user cannot be approved, denied or seen by another", async () => {
@@ -314,11 +319,16 @@ describe("browser login (cli-login)", () => {
     })
 
     it("counts the replaced key as gone", async () => {
-      const { device_secret, login_code } = await start("laptop", { replaces_key: carolKeys[5].key })
+      const replaced = carolKeys[5].key
+      const { device_secret, login_code } = await start("laptop", { replaces_key: replaced })
       expect(await getCliLogin(carol.userId, login_code)).toMatchObject({ atKeyCap: false })
       expect(await approveCliLogin(carol.userId, login_code)).toEqual({ state: "approved" })
       const { res, body } = await poll(device_secret)
       expect(res.status).toBe(200)
+      // Issuing leaves the old key active; mt revokes it once the new key
+      // works, as done here, which brings carol back to 20 keys.
+      expect(await keyWorks(replaced)).toBe(true)
+      await getDb().execute(sql`update api_keys set revoked_at = now() where hash = ${sha256(replaced)}`)
       carolKeys[5] = { key: body.api_key }
     })
 
