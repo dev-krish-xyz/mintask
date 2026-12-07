@@ -253,7 +253,12 @@ async function api(cfg, method, apiPath, body, { inLogin = false, headers = {}, 
   return data
 }
 
-/** GET /api/health, which needs no key: "ok", "unhealthy" (with the HTTP status) or "unreachable". */
+const RATE_LIMITED = "rate limited, try again shortly"
+
+/**
+ * GET /api/health, which needs no key: "ok", "rate_limited" (a 429),
+ * "unhealthy" (with the HTTP status) or "unreachable".
+ */
 async function checkHealth(url) {
   try {
     const response = await fetch(`${url}/api/health`, {
@@ -261,6 +266,7 @@ async function checkHealth(url) {
       signal: AbortSignal.timeout(STATUS_TIMEOUT_MS),
     })
     await response.text()
+    if (response.status === 429) return { health: "rate_limited" }
     return response.ok ? { health: "ok" } : { health: "unhealthy", detail: `HTTP ${response.status}` }
   } catch {
     return { health: "unreachable" }
@@ -270,11 +276,15 @@ async function checkHealth(url) {
 /** One server's report for mt status; ok only when it is healthy and accepts its key. */
 async function checkServer(url, key, isDefault) {
   const report = { server: url, default: isDefault, health: "unreachable", ok: false, user: null, key: null, error: null }
-  const { health, detail } = await checkHealth(url)
-  report.health = health
+  const checked = await checkHealth(url)
+  const detail = checked.detail
+  // A 429 from GET /me below also makes this rate_limited.
+  let health = checked.health
   let keyState = "-"
   if (health === "unreachable") {
     report.error = `cannot reach ${url}`
+  } else if (health === "rate_limited") {
+    report.error = `${url} is ${RATE_LIMITED}`
   } else if (!key) {
     keyState = "none saved (run mt login)"
     report.error = `no API key for ${url}`
@@ -288,8 +298,13 @@ async function checkServer(url, key, isDefault) {
       if (!(error instanceof CliError)) throw error
       keyState = error.status === 401 ? "rejected (revoked or unknown key)" : "-"
       report.error = error.status === 401 ? `${url} rejected the key` : error.message
+      if (error.status === 429) {
+        health = "rate_limited"
+        report.error = `${url} is ${RATE_LIMITED}`
+      }
     }
   }
+  report.health = health
   report.ok = health === "ok" && report.key !== null
   if (!report.ok && !report.error) report.error = `${url} is unhealthy (${detail})`
 
@@ -300,7 +315,7 @@ async function checkServer(url, key, isDefault) {
   const fields = [
     ["server", url],
     ["default", isDefault ? "yes" : "no"],
-    ["health", health === "unhealthy" ? `unhealthy (${detail})` : health],
+    ["health", health === "unhealthy" ? `unhealthy (${detail})` : health === "rate_limited" ? RATE_LIMITED : health],
     ["user", user],
     ["key", keyState],
   ]
@@ -570,10 +585,11 @@ async function postJson(url, apiPath, body) {
     if (error?.name === "TimeoutError") fail(`cannot reach ${url} (no answer after ${TIMEOUT_MS / 1000}s)`)
     fail(`cannot reach ${url}`)
   }
+  const retryAfter = response.headers.get("retry-after")
   try {
-    return { status: response.status, data: text ? JSON.parse(text) : null }
+    return { status: response.status, retryAfter, data: text ? JSON.parse(text) : null }
   } catch {
-    return { status: response.status, data: null }
+    return { status: response.status, retryAfter, data: null }
   }
 }
 
@@ -597,11 +613,22 @@ const LOGIN_ERRORS = {
   invalid_grant: "this login is no longer valid (run mt login again)",
 }
 
+/** The longest wait between polls, whatever the server asks for. */
+const MAX_POLL_INTERVAL = 60
+
+/** The key name the server gives this login: "mt on <machine>", the machine name cut to 34 characters. */
+function loginKeyName() {
+  return `mt on ${Array.from(machineName()).slice(0, 34).join("").trimEnd()}`
+}
+
 /** Polls until the server issues a key; throws a LoginError when it is denied or expires. */
 async function pollForKey(url, start) {
   const deadline = Date.now() + start.expires_in * 1000
   let interval = start.interval
   let unreachable = 0
+  // A poll that got no answer may have reached the server, which then issued
+  // the key in a reply that never arrived.
+  let lostReply = false
   for (;;) {
     const wait = Math.min(interval * 1000, deadline - Date.now())
     if (wait <= 0) throw new LoginError("expired_token", LOGIN_ERRORS.expired_token)
@@ -614,6 +641,7 @@ async function pollForKey(url, start) {
     } catch (error) {
       // A network blip should not end a login the person may be approving right now.
       if (++unreachable >= 3) throw error
+      lostReply = true
       continue
     }
     unreachable = 0
@@ -622,13 +650,26 @@ async function pollForKey(url, start) {
 
     const code = data?.error?.code
     if (code === "authorization_pending") continue
+    // A 429 (from a firewall, whose body may not be JSON) slows down like
+    // slow_down, waiting its Retry-After seconds when given, else 5 more.
+    if (status === 429) {
+      const retryAfter = /^\d+$/.test(reply.retryAfter?.trim() ?? "") ? Number(reply.retryAfter) : null
+      interval = Math.min(retryAfter === null ? interval + 5 : Math.max(retryAfter, interval), MAX_POLL_INTERVAL)
+      continue
+    }
     if (code === "slow_down") {
       const next = Number(data.error.interval)
       // The server caps this at 60s; cap it here too so a bad answer cannot stall the login.
-      interval = Math.min(Number.isFinite(next) && next > interval ? next : interval + 5, 60)
+      interval = Math.min(Number.isFinite(next) && next > interval ? next : interval + 5, MAX_POLL_INTERVAL)
       continue
     }
     if (status >= 500) continue
+    if (code === "invalid_grant" && lostReply) {
+      throw new LoginError(
+        code,
+        `the reply with the new key was lost; if a key named "${loginKeyName()}" shows "Never used" in the API keys dialog, revoke it, then run mt login again`,
+      )
+    }
     if (Object.hasOwn(LOGIN_ERRORS, code)) throw new LoginError(code, LOGIN_ERRORS[code])
     const message = data?.error?.message
     throw new LoginError(

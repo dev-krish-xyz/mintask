@@ -478,12 +478,17 @@ const FAKE_KEY = `mt_${"f".repeat(43)}`
 
 async function startFakeServer() {
   const seen: { method: string; path: string; auth: string | undefined }[] = []
-  const state = { healthy: true }
+  // `limited` makes that path answer 429 the way a firewall does: plain text, not JSON.
+  const state = { healthy: true, limited: null as null | "/api/health" | "/api/v1/me" }
   const server = http.createServer((req, res) => {
     seen.push({ method: req.method ?? "", path: req.url ?? "", auth: req.headers.authorization })
     const send = (status: number, body?: unknown) => {
       res.writeHead(status, { "content-type": "application/json" })
       res.end(body === undefined ? "" : JSON.stringify(body))
+    }
+    if (req.url === state.limited) {
+      res.writeHead(429, { "content-type": "text/plain", "retry-after": "30" })
+      return res.end("Too Many Requests")
     }
     if (req.url === "/api/health") return send(state.healthy ? 200 : 503, { ok: state.healthy })
     if (req.headers.authorization !== `Bearer ${FAKE_KEY}`) {
@@ -654,6 +659,25 @@ describe("mt servers", () => {
       expect(sick.stdout).toMatch(/^health +unhealthy/m)
     } finally {
       fake.state.healthy = true
+    }
+  })
+
+  it("status shows a rate limited server apart from an unhealthy one and exits 1", async () => {
+    const dir = await loggedInHome()
+    const opts = { key: null, url: null, home: dir }
+    try {
+      for (const limited of ["/api/health", "/api/v1/me"] as const) {
+        fake.state.limited = limited
+        const r = await mt(["status", "--server", fake.url], opts)
+        expect(r.code, limited).toBe(1)
+        expect(r.stdout).toMatch(/^health +rate limited, try again shortly$/m)
+        expect(r.stdout).toMatch(/^problem +.*rate limited, try again shortly$/m)
+        const s = await status(["--server", fake.url], opts)
+        expect(s.code).toBe(1)
+        expect(s.json.servers[0]).toMatchObject({ health: "rate_limited", ok: false })
+      }
+    } finally {
+      fake.state.limited = null
     }
   })
 
@@ -1135,6 +1159,146 @@ describe("mt login in the browser", () => {
       expect(started.replaces_key ?? null).toBeNull()
     } finally {
       await new Promise((resolve) => server.close(resolve))
+    }
+  })
+
+  /**
+   * A login server that lets `answer` reply to each poll, given its number
+   * from 1; a login lasts `expiresIn` seconds and polls every second. GET /me
+   * accepts NEW_KEY. Poll times are recorded.
+   */
+  async function pollingServer(
+    answer: (poll: number, res: http.ServerResponse, req: http.IncomingMessage) => void,
+    expiresIn = 30,
+  ) {
+    const polls: number[] = []
+    let url = ""
+    const server = http.createServer((req, res) => {
+      req.resume()
+      req.on("end", () => {
+        const send = (status: number, data: unknown) => {
+          res.writeHead(status, { "content-type": "application/json" })
+          res.end(JSON.stringify(data))
+        }
+        if (req.url === "/api/v1/cli-login") {
+          return send(200, {
+            device_secret: "s".repeat(43),
+            login_code: "ABCD-EFGH",
+            verification_url: `${url}/device`,
+            expires_in: expiresIn,
+            interval: 1,
+          })
+        }
+        if (req.url === "/api/v1/cli-login/token") {
+          polls.push(Date.now())
+          return answer(polls.length, res, req)
+        }
+        if (req.url === "/api/v1/me" && req.headers.authorization === `Bearer ${NEW_KEY}`) {
+          return send(200, { user: { name: "Fake Person", email: "fake@example.test" }, key: { name: "mt on fake" } })
+        }
+        send(401, { error: { code: "unauthorized", message: "No." } })
+      })
+    })
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+    url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    return { url, polls, close: () => new Promise((resolve) => server.close(resolve)) }
+  }
+
+  const issued = (res: http.ServerResponse) => {
+    res.writeHead(200, { "content-type": "application/json" })
+    res.end(
+      JSON.stringify({
+        api_key: NEW_KEY,
+        key_name: "mt on fake",
+        user: { name: "Fake Person", email: "fake@example.test" },
+        replaces_key: false,
+      }),
+    )
+  }
+
+  /** A 429 as a firewall sends it: plain text, with Retry-After when given. */
+  const limited = (res: http.ServerResponse, retryAfter?: string) => {
+    res.writeHead(429, { "content-type": "text/plain", ...(retryAfter ? { "retry-after": retryAfter } : {}) })
+    res.end("Too Many Requests")
+  }
+
+  const invalidGrant = (res: http.ServerResponse) => {
+    res.writeHead(400, { "content-type": "application/json" })
+    res.end(JSON.stringify({ error: { code: "invalid_grant", message: "No longer valid." } }))
+  }
+
+  it("keeps polling through 429 replies and logs in", async () => {
+    const fake = await pollingServer((poll, res) => {
+      if (poll === 1) return limited(res, "1")
+      if (poll === 2) {
+        res.writeHead(429, { "content-type": "application/json", "retry-after": "1" })
+        return res.end(JSON.stringify({ error: { code: "rate_limited", message: "Slow down." } }))
+      }
+      issued(res)
+    })
+    try {
+      const dir = home()
+      const r = await startLogin(["--json"], dir, fake.url).done
+      expect(r.code, r.stderr).toBe(0)
+      expect(jsonLines(r.stdout).at(-1)).toMatchObject({ event: "logged_in" })
+      expect(fake.polls).toHaveLength(3)
+      expect(readConfig(dir).servers[fake.url]).toEqual({ api_key: NEW_KEY, key_name: "mt on fake" })
+    } finally {
+      await fake.close()
+    }
+  })
+
+  it("waits the Retry-After of a 429, and a huge one only until the login expires", async () => {
+    const fake = await pollingServer((poll, res) => limited(res, poll === 1 ? "2" : "3600"), 4)
+    try {
+      const startedAt = Date.now()
+      const r = await startLogin(["--json"], home(), fake.url).done
+      expect(r.code).toBe(1)
+      expect(jsonLines(r.stdout).at(-1)).toMatchObject({ event: "error", code: "expired_token" })
+      expect(Date.now() - startedAt).toBeLessThan(10_000)
+      expect(fake.polls).toHaveLength(2)
+      expect(fake.polls[1] - fake.polls[0]).toBeGreaterThanOrEqual(1900)
+    } finally {
+      await fake.close()
+    }
+  })
+
+  it("after a 429 without Retry-After waits 5 seconds longer than before", async () => {
+    const fake = await pollingServer((_poll, res) => limited(res), 4)
+    try {
+      const r = await startLogin(["--json"], home(), fake.url).done
+      expect(r.code).toBe(1)
+      expect(jsonLines(r.stdout).at(-1)).toMatchObject({ event: "error", code: "expired_token" })
+      // Polled at 1 s, then would wait 6 s: past the 4 s expiry.
+      expect(fake.polls).toHaveLength(1)
+    } finally {
+      await fake.close()
+    }
+  })
+
+  it("names the key to revoke when the reply with the key was lost", async () => {
+    const fake = await pollingServer((poll, res, req) => {
+      if (poll === 1) return req.socket.destroy()
+      invalidGrant(res)
+    })
+    try {
+      const r = await startLogin(["--json"], home(), fake.url).done
+      expect(r.code).toBe(1)
+      expect(r.stderr).toBe(
+        `mt: the reply with the new key was lost; if a key named "mt on ${MACHINE}" shows "Never used" in the API keys dialog, revoke it, then run mt login again\n`,
+      )
+      expect(jsonLines(r.stdout).at(-1)).toMatchObject({ event: "error", code: "invalid_grant" })
+    } finally {
+      await fake.close()
+    }
+
+    const plain = await pollingServer((_poll, res) => invalidGrant(res))
+    try {
+      const r = await startLogin(["--json"], home(), plain.url).done
+      expect(r.code).toBe(1)
+      expect(r.stderr).toBe("mt: this login is no longer valid (run mt login again)\n")
+    } finally {
+      await plain.close()
     }
   })
 })

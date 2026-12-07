@@ -23,6 +23,7 @@ import {
   sendVerifyEmail,
 } from "@/lib/auth/email"
 import { safeRedirectPath, signupEnabled } from "@/lib/auth/helpers"
+import { CLIENT_IP_HEADERS } from "@/lib/tickets/server/rate-limit"
 
 const ONE_HOUR = 60 * 60
 
@@ -219,8 +220,9 @@ function createAuth() {
       modelName: "rateLimit",
     },
     advanced: {
-      // Vercel sets both to the client IP, replacing any client value.
-      ipAddress: { ipAddressHeaders: ["x-vercel-forwarded-for", "x-forwarded-for"] },
+      // Vercel sets these to the client IP, replacing any client value; the
+      // same order as the login limits (rate-limit.ts).
+      ipAddress: { ipAddressHeaders: CLIENT_IP_HEADERS },
       backgroundTasks: { handler: runAfterResponse },
     },
     // OAuth errors (for example a cancelled Google sign-in) land on /sign-in.

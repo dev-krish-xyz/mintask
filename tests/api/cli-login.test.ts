@@ -7,14 +7,14 @@ import { POST as startPOST } from "@/app/api/v1/cli-login/route"
 import { POST as tokenPOST } from "@/app/api/v1/cli-login/token/route"
 import { GET as projectsGET } from "@/app/api/v1/projects/route"
 import { getDb } from "@/db"
-import { authUsers, cliLoginCodeMisses, cliLogins } from "@/db/schema"
+import { authUsers, cliLogins, limitCounters } from "@/db/schema"
 import {
   approveCliLogin,
-  clientIp,
   denyCliLogin,
   getCliLogin,
   keyNameFor,
 } from "@/lib/tickets/server/cli-login"
+import { CLIENT_IP_HEADERS, clientIp, hitLimit, refundLimit } from "@/lib/tickets/server/rate-limit"
 
 import { addApiKey, cleanupUsers, createTestUser, expectError, request, type TestUser } from "./helpers"
 
@@ -41,6 +41,7 @@ type TokenBody = {
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex")
 const startedSecrets: string[] = []
 const userIds: string[] = []
+const limitKeys: string[] = []
 
 /** A fresh documentation-range IP, so each test has its own start limit. */
 const freshIp = () => `198.18.${randomInt(256)}.${randomInt(256)}`
@@ -112,9 +113,10 @@ describe("browser login (cli-login)", () => {
     }
     if (userIds.length > 0) {
       await db.delete(cliLogins).where(inArray(cliLogins.userId, userIds))
-      await db.delete(cliLoginCodeMisses).where(inArray(cliLoginCodeMisses.userId, userIds))
+      await db.delete(limitCounters).where(inArray(limitCounters.key, userIds.map((id) => `code-miss:${id}`)))
       await db.delete(authUsers).where(inArray(authUsers.id, userIds))
     }
+    if (limitKeys.length > 0) await db.delete(limitCounters).where(inArray(limitCounters.key, limitKeys))
     await cleanupUsers()
   })
 
@@ -301,6 +303,95 @@ describe("browser login (cli-login)", () => {
     expect(body.error.interval).toBe(60)
   })
 
+  describe("lost key re-issue", () => {
+    /** Starts a login, approves it as alice and takes the first key. */
+    async function issued(extra: Record<string, unknown> = {}) {
+      const { device_secret, login_code } = await start("laptop", extra)
+      await approveCliLogin(alice.userId, login_code)
+      const { res, body } = await poll(device_secret)
+      expect(res.status).toBe(200)
+      return { secret: device_secret, first: body }
+    }
+
+    it("a re-poll while the key is unused gives a new key under the same name and revokes the first", async () => {
+      const { secret, first } = await issued()
+      const { res, body } = await poll(secret)
+      expect(res.status).toBe(200)
+      expect(res.headers.get("cache-control")).toBe("no-store")
+      expect(Object.keys(body).sort()).toEqual(["api_key", "key_name", "replaces_key", "user"])
+      expect(body.api_key).toMatch(/^mt_/)
+      expect(body.api_key).not.toBe(first.api_key)
+      expect(body.key_name).toBe("mt on laptop")
+      expect(body.user).toEqual({ name: "Test Person", email: alice.email })
+      expect(body.replaces_key).toBe(false)
+      expect(await keyWorks(first.api_key)).toBe(false)
+      expect(await keyWorks(body.api_key)).toBe(true)
+      // Now used once: never re-issued again.
+      await expectPollError(secret, "invalid_grant")
+      expect(await keyWorks(body.api_key)).toBe(true)
+    })
+
+    it("re-issues at most 3 times", async () => {
+      const { secret } = await issued()
+      const keys: string[] = []
+      for (let i = 0; i < 3; i++) {
+        const { res, body } = await poll(secret)
+        expect(res.status).toBe(200)
+        keys.push(body.api_key)
+      }
+      await expectPollError(secret, "invalid_grant")
+      expect(await keyWorks(keys[1])).toBe(false)
+      expect(await keyWorks(keys[2])).toBe(true)
+    })
+
+    it("parallel re-polls leave exactly one working key between them", async () => {
+      const { secret, first } = await issued()
+      // A poll that starts after another's re-issue committed may re-issue
+      // again (the newer key is unused too), revoking the one before; polls
+      // that overlap lose. Either way only one key works.
+      const results = await Promise.all(Array.from({ length: 5 }, () => poll(secret)))
+      const won = results.filter(({ res }) => res.status === 200)
+      const lost = results.filter(({ res }) => res.status !== 200)
+      expect(won.length).toBeGreaterThanOrEqual(1)
+      expect(won.length).toBeLessThanOrEqual(3)
+      for (const { res, body } of lost) expectError(res, body, 400, "invalid_grant")
+      expect(await keyWorks(first.api_key)).toBe(false)
+      const working = []
+      for (const { body } of won) if (await keyWorks(body.api_key)) working.push(body.api_key)
+      expect(working).toHaveLength(1)
+    })
+
+    it("never re-issues for an expired login", async () => {
+      const { secret, first } = await issued()
+      await setExpiry(secret, "-1 second")
+      await expectPollError(secret, "invalid_grant")
+      expect(await keyWorks(first.api_key)).toBe(true)
+    })
+
+    it("answers replaces_key on a re-issue exactly as on the first issue, and leaves the replaced key alone", async () => {
+      const old = await addApiKey(alice.userId, "old-laptop-key")
+      const { secret, first } = await issued({ replaces_key: old.key })
+      expect(first.replaces_key).toBe(true)
+      const { res, body } = await poll(secret)
+      expect(res.status).toBe(200)
+      expect(body.replaces_key).toBe(true)
+      expect(await keyWorks(old.key)).toBe(true)
+      expect(await keyWorks(body.api_key)).toBe(true)
+    })
+
+    it("a re-issue at the key cap swaps one key for another", async () => {
+      const dave = await signedInUser()
+      for (let i = 1; i < 19; i++) await addApiKey(dave.userId, `key-${i}`)
+      const { device_secret, login_code } = await start()
+      await approveCliLogin(dave.userId, login_code)
+      const first = await poll(device_secret)
+      expect(first.res.status).toBe(200)
+      const { res, body } = await poll(device_secret)
+      expect(res.status).toBe(200)
+      expect(await keyWorks(body.api_key)).toBe(true)
+    })
+  })
+
   describe("key cap", () => {
     let carol: Awaited<ReturnType<typeof signedInUser>>
     let carolKeys: { key: string }[]
@@ -343,39 +434,135 @@ describe("browser login (cli-login)", () => {
     })
   })
 
-  it("trusts forwarded IP headers only on Vercel", () => {
-    const headers = new Headers({ "x-real-ip": "198.18.0.1", "x-forwarded-for": "198.18.0.2" })
+  it("reads the client IP from x-real-ip, x-vercel-forwarded-for, then x-forwarded-for, only on Vercel", () => {
+    // Better Auth reads the same list, so both limits see one client IP.
+    expect(CLIENT_IP_HEADERS).toEqual(["x-real-ip", "x-vercel-forwarded-for", "x-forwarded-for"])
+    const all = new Headers({
+      "x-real-ip": "198.18.0.1",
+      "x-vercel-forwarded-for": "198.18.0.3",
+      "x-forwarded-for": "198.18.0.2",
+    })
     vi.stubEnv("VERCEL", "")
-    expect(clientIp(headers)).toBe("direct")
+    expect(clientIp(all)).toBe("direct")
     vi.stubEnv("VERCEL", "1")
-    expect(clientIp(headers)).toBe("198.18.0.1")
+    expect(clientIp(all)).toBe("198.18.0.1")
+    expect(
+      clientIp(new Headers({ "x-vercel-forwarded-for": "198.18.0.3", "x-forwarded-for": "198.18.0.2" }))
+    ).toBe("198.18.0.3")
     expect(clientIp(new Headers({ "x-forwarded-for": "198.18.0.2, 10.0.0.1" }))).toBe("198.18.0.2")
   })
 
-  it("limits starts to 10 per IP in 10 minutes", async () => {
-    const ip = freshIp()
-    for (let i = 0; i < 10; i++) {
-      const res = await startRaw({ machine_name: "limit" }, { "x-real-ip": ip })
-      expect(res.status).toBe(200)
-      startedSecrets.push((await json<StartBody>(res)).device_secret)
-    }
-    // The first x-forwarded-for entry is the same client.
-    const blocked = await startRaw({ machine_name: "limit" }, { "x-forwarded-for": `${ip}, 10.0.0.1` })
-    expectError(blocked, await blocked.json(), 429, "rate_limited")
-    const other = await startRaw({ machine_name: "limit" }, { "x-real-ip": freshIp() })
-    expect(other.status).toBe(200)
-    startedSecrets.push((await json<StartBody>(other)).device_secret)
+  it("buckets IPv6 clients by /64, reads IPv4-mapped IPv6 as IPv4, and skips invalid header values", () => {
+    vi.stubEnv("VERCEL", "1")
+    const ip = (value: string) => clientIp(new Headers({ "x-real-ip": value }))
+    // One /64 (one home or phone network) is one bucket, however it is written.
+    expect(ip("2001:db8:1:2::1")).toBe(ip("2001:DB8:1:2:ffff:ffff:ffff:ffff"))
+    expect(ip("2001:db8:1:2::1")).toBe(ip("2001:0db8:0001:0002:0:0:0:abcd"))
+    expect(ip("2001:db8:1:2::1")).not.toBe(ip("2001:db8:1:3::1"))
+    expect(ip("2001:db8:1:2::1")).not.toBe(ip("2001:db8::1:2:0:1"))
+    expect(ip("::ffff:198.18.0.7")).toBe("198.18.0.7")
+    expect(ip("::ffff:c612:7")).toBe("198.18.0.7")
+    // An invalid value falls through to the next header, then to "unknown".
+    expect(
+      clientIp(new Headers({ "x-real-ip": "not-an-ip", "x-vercel-forwarded-for": "198.18.0.3" }))
+    ).toBe("198.18.0.3")
+    expect(clientIp(new Headers({ "x-real-ip": "999.1.1.1", "x-forwarded-for": "junk, 10.0.0.1" }))).toBe(
+      "unknown"
+    )
   })
 
-  it("limits wrong typed codes to 10 per user in 10 minutes", async () => {
+  it("refunds the window a hit was charged to, even after the next window has begun", async () => {
+    const key = `refund-test:${freshIp()}`
+    limitKeys.push(key)
+    const counts = async () =>
+      (
+        await getDb()
+          .select({ windowStart: limitCounters.windowStart, count: limitCounters.count })
+          .from(limitCounters)
+          .where(eq(limitCounters.key, key))
+          .orderBy(limitCounters.windowStart)
+      ).map((row) => row.count)
+    await hitLimit(key, 10, 600)
+    const charged = await hitLimit(key, 10, 600)
+    if (!charged.allowed) throw new Error("expected the hit to be allowed")
+    // The lookup took long enough for the next window to begin: move the
+    // charged window into the past and count one hit in the new window.
+    await getDb()
+      .update(limitCounters)
+      .set({ windowStart: sql`${limitCounters.windowStart} - interval '10 minutes'` })
+      .where(eq(limitCounters.key, key))
+    const past = new Date(charged.windowStart.getTime() - 600_000)
+    await hitLimit(key, 10, 600)
+    expect(await counts()).toEqual([2, 1])
+    await refundLimit(key, past)
+    expect(await counts()).toEqual([1, 1])
+    await refundLimit(key, past)
+    await refundLimit(key, past)
+    // Never below zero, and the current window is untouched.
+    expect(await counts()).toEqual([0, 1])
+  })
+
+  async function startsFrom(ip: string, times: number) {
+    // Half name the client in x-forwarded-for's first entry: the same IP.
+    const results = await Promise.all(
+      Array.from({ length: times }, (_, i) =>
+        startRaw({ machine_name: "limit" }, i % 2 ? { "x-real-ip": ip } : { "x-forwarded-for": `${ip}, 10.0.0.1` })
+      )
+    )
+    const allowed = results.filter((res) => res.status === 200)
+    for (const res of allowed) startedSecrets.push((await json<StartBody>(res)).device_secret)
+    for (const res of results.filter((r) => r.status !== 200)) {
+      expectError(res, await res.json(), 429, "rate_limited")
+    }
+    return allowed.length
+  }
+
+  it("allows exactly 10 of 20 parallel starts from one IP", async () => {
+    expect(await startsFrom(freshIp(), 20)).toBe(10)
+    // Another IP is not affected.
+    expect(await startsFrom(freshIp(), 1)).toBe(1)
+  })
+
+  it("allows starts again once the 10-minute window has passed", async () => {
+    const ip = freshIp()
+    expect(await startsFrom(ip, 11)).toBe(10)
+    // Move this IP's window into the past instead of waiting 10 minutes.
+    await getDb()
+      .update(limitCounters)
+      .set({ windowStart: sql`${limitCounters.windowStart} - interval '10 minutes'` })
+      .where(eq(limitCounters.key, `login-start:${sha256(ip)}`))
+    expect(await startsFrom(ip, 1)).toBe(1)
+  })
+
+  it("limits wrong typed codes to 10 per user in 10 minutes; found codes and non-codes cost no try", async () => {
     const dave = await signedInUser()
     const { login_code } = await start()
-    for (let i = 0; i < 10; i++) {
-      expect(await getCliLogin(dave.userId, i % 2 ? "ZZZZ-ZZZZ" : "nonsense")).toEqual({ state: "not_found" })
+    // Input that cannot be a code is rejected before any charge.
+    for (let i = 0; i < 12; i++) {
+      expect(await getCliLogin(dave.userId, "nonsense")).toEqual({ state: "not_found" })
     }
+    for (let i = 0; i < 9; i++) {
+      expect(await getCliLogin(dave.userId, "ZZZZ-ZZZZ")).toEqual({ state: "not_found" })
+    }
+    // A found code is refunded, so typing it while under the limit is free.
+    for (let i = 0; i < 3; i++) {
+      expect(await getCliLogin(dave.userId, login_code)).toMatchObject({ state: "pending" })
+    }
+    expect(await getCliLogin(dave.userId, "ZZZZ-ZZZZ")).toEqual({ state: "not_found" })
     expect(await getCliLogin(dave.userId, login_code)).toEqual({ state: "too_many_tries" })
     expect(await approveCliLogin(dave.userId, login_code)).toEqual({ state: "too_many_tries" })
     // Other users are not affected.
     expect(await getCliLogin(alice.userId, login_code)).toMatchObject({ state: "pending" })
+  })
+
+  it("refuses parallel wrong codes past 10 per user without looking them up", async () => {
+    const erin = await signedInUser()
+    const { login_code } = await start()
+    const results = await Promise.all(
+      Array.from({ length: 20 }, () => getCliLogin(erin.userId, "ZZZZ-ZZZZ"))
+    )
+    expect(results.filter((r) => r.state === "not_found")).toHaveLength(10)
+    expect(results.filter((r) => r.state === "too_many_tries")).toHaveLength(10)
+    expect(await getCliLogin(erin.userId, login_code)).toEqual({ state: "too_many_tries" })
   })
 })

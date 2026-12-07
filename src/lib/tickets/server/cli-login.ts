@@ -1,10 +1,10 @@
 import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto"
 
-import { and, count, eq, gt, isNull, lt, sql } from "drizzle-orm"
+import { and, eq, exists, gt, isNull, lt, notExists, sql } from "drizzle-orm"
 import { z } from "zod"
 
 import { getDb } from "@/db"
-import { apiKeys, authUsers, cliLoginCodeMisses, cliLogins } from "@/db/schema"
+import { apiKeys, authUsers, cliLogins, limitCounters } from "@/db/schema"
 import { devBypassUserId } from "@/lib/auth/dev-bypass"
 import {
   isTicketError,
@@ -20,6 +20,7 @@ import {
   MAX_ACTIVE_KEYS,
   scrubbed,
 } from "@/lib/tickets/server/keys"
+import { clientIp, hitLimit, refundLimit } from "@/lib/tickets/server/rate-limit"
 import { LIMITS } from "@/lib/tickets/validation"
 
 /*
@@ -30,7 +31,8 @@ import { LIMITS } from "@/lib/tickets/validation"
  * types the login code on /device and approves or denies it. No link carries
  * the code (RFC 8628 section 5.4), so a phished link alone cannot get a login
  * approved. The API key is created only at the first poll after approval, and
- * returned only in that response. Issuing never revokes the key a login
+ * returned only in that response; a later poll re-issues it only while it was
+ * never used (a lost answer, see reissue). Issuing never revokes the key a login
  * replaces: `mt` revokes it itself once the new key works.
  * Device secrets, login codes and IPs are stored only as SHA-256 hashes.
  *
@@ -39,6 +41,7 @@ import { LIMITS } from "@/lib/tickets/validation"
  * - approveCliLogin(userId, code) / denyCliLogin(userId, code): decide it.
  * Every not-found code counts toward a limit of CODE_MISS_LIMIT per user per
  * 10 minutes; past it all three return `too_many_tries`, even for a valid code.
+ * Both limits use the shared counters in rate-limit.ts.
  */
 
 export const LOGIN_LIFETIME_SECONDS = 600
@@ -52,7 +55,7 @@ const START_LIMIT = 10
 /** Local development (sign-in skipped) runs many tests from one IP. */
 const DEV_START_LIMIT = 200
 export const CODE_MISS_LIMIT = 10
-const LIMIT_WINDOW = sql`now() - interval '10 minutes'`
+const LIMIT_WINDOW_SECONDS = 600
 /** Expired logins stay this long so a late poll still gets expired_token. */
 const EXPIRED_GRACE = sql`now() - interval '10 minutes'`
 
@@ -114,20 +117,6 @@ export const cliLoginStartSchema = z.object({
 
 export type CliLoginStartInput = z.infer<typeof cliLoginStartSchema>
 
-/**
- * The caller's IP for the start limit. Only Vercel's edge sets `x-real-ip`
- * and `x-forwarded-for` reliably; anywhere else a client could forge them, so
- * all starts share one "direct" bucket.
- */
-export function clientIp(headers: Headers) {
-  if (!process.env.VERCEL) return "direct"
-  return (
-    headers.get("x-real-ip")?.trim() ||
-    headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    "unknown"
-  )
-}
-
 /** A geo header value: URL-decoded, printable, at most `max` characters. */
 function geoHeader(headers: Headers, name: string, max: number) {
   const raw = headers.get(name)?.trim()
@@ -164,16 +153,19 @@ export async function startCliLogin(
   const location = requesterLocation(headers)
   const limit = devBypassUserId() ? DEV_START_LIMIT : START_LIMIT
 
-  const [, [counted]] = await db.batch([
+  await db.batch([
     db.delete(cliLogins).where(lt(cliLogins.expiresAt, EXPIRED_GRACE)),
     db
-      .select({ started: count() })
-      .from(cliLogins)
+      .delete(limitCounters)
       .where(
-        and(eq(cliLogins.ipHash, ipHash), gt(cliLogins.createdAt, LIMIT_WINDOW))
+        lt(
+          limitCounters.windowStart,
+          sql`now() - make_interval(secs => ${LIMIT_WINDOW_SECONDS})`
+        )
       ),
   ])
-  if ((counted?.started ?? 0) >= limit) {
+  const hit = await hitLimit(`login-start:${ipHash}`, limit, LIMIT_WINDOW_SECONDS)
+  if (!hit.allowed) {
     throw new TicketError(
       "rate_limited",
       429,
@@ -255,6 +247,8 @@ export async function pollCliLogin(deviceSecret: string) {
       userId: cliLogins.userId,
       machineName: cliLogins.machineName,
       replacesKeyHash: cliLogins.replacesKeyHash,
+      apiKeyId: cliLogins.apiKeyId,
+      reissueCount: cliLogins.reissueCount,
       pollInterval: cliLogins.pollInterval,
       expired: sql<boolean>`${cliLogins.expiresAt} <= now()`,
       early: sql<boolean>`coalesce(${cliLogins.lastPolledAt} > now() - make_interval(secs => ${cliLogins.pollInterval} - ${POLL_SLACK_SECONDS}), false)`,
@@ -266,7 +260,8 @@ export async function pollCliLogin(deviceSecret: string) {
       throw scrubbed("Login poll failed", error)
     })
 
-  if (!row || row.status === "issued") throw invalidGrant()
+  if (!row) throw invalidGrant()
+  if (row.status === "issued") return reissue(row)
   if (row.expired) throw expiredToken()
 
   if (row.early) {
@@ -338,25 +333,11 @@ async function issue(login: {
       { id: keyId, userId: login.userId, name, prefix, hash },
       claimed
     )
-    const person = db
-      .select({ name: authUsers.name, email: authUsers.email })
-      .from(authUsers)
-      .where(eq(authUsers.id, login.userId))
-      .limit(1)
-    // Whether the key `mt` sent is an active key of this same user: only then
-    // may `mt` revoke it, matching the "This replaces your key" line.
-    const own = db
-      .select({ id: apiKeys.id })
-      .from(apiKeys)
-      .where(
-        and(
-          eq(apiKeys.hash, login.replacesKeyHash ?? ""),
-          eq(apiKeys.userId, login.userId),
-          isNull(apiKeys.revokedAt)
-        )
-      )
-      .limit(1)
-    const [claimedRows, , people, owned] = await db.batch([claim, insert, person, own])
+    const [claimedRows, , people, owned] = await db.batch([
+      claim,
+      insert,
+      ...issuedKeyContext(login.userId, login.replacesKeyHash),
+    ])
     won = claimedRows.length > 0
     user = people[0]
     replacesOwnKey = owned.length > 0
@@ -386,6 +367,120 @@ async function issue(login: {
     )
   }
 
+  return issuedKey(key, name, user, replacesOwnKey)
+}
+
+/** How many times one login may re-issue its key. */
+const MAX_REISSUES = 3
+
+/**
+ * Re-issues the key of an issued login whose answer `mt` lost (a network
+ * error after the server created the key): while the login has not expired,
+ * its key is active and was never used, and it was re-issued fewer than
+ * MAX_REISSUES times. One transaction revokes the old key and creates a new
+ * one with the same name, so the key cap never blocks it.
+ * The claim moves the login's `api_key_id` to the new key only while the
+ * re-issue count and key id are unchanged, so of parallel polls only one
+ * re-issues. The old key is revoked only while still unused, and the new key
+ * created only once the old one is gone, so a key in use is never swapped.
+ */
+async function reissue(login: {
+  id: string
+  userId: string | null
+  machineName: string
+  replacesKeyHash: string | null
+  apiKeyId: string | null
+  reissueCount: number
+  expired: boolean
+}) {
+  const { userId, apiKeyId: oldKeyId } = login
+  if (login.expired || !userId || !oldKeyId || login.reissueCount >= MAX_REISSUES) {
+    throw invalidGrant()
+  }
+
+  const db = getDb()
+  const { key, prefix, hash } = generateApiKey()
+  const keyId = randomUUID()
+  const name = keyNameFor(login.machineName)
+  const claimed = sql`exists (select 1 from ${cliLogins} where ${cliLogins.id} = ${login.id} and ${cliLogins.apiKeyId} = ${keyId}::uuid)`
+  const oldKey = and(eq(apiKeys.id, oldKeyId), eq(apiKeys.userId, userId), isNull(apiKeys.revokedAt))
+  const oldKeyUnused = and(oldKey, isNull(apiKeys.lastUsedAt))
+
+  let won: boolean
+  let user: { name: string; email: string } | undefined
+  let replacesOwnKey = false
+  try {
+    const claim = db
+      .update(cliLogins)
+      .set({ apiKeyId: keyId, reissueCount: sql`${cliLogins.reissueCount} + 1` })
+      .where(
+        and(
+          eq(cliLogins.id, login.id),
+          eq(cliLogins.status, "issued"),
+          eq(cliLogins.userId, userId),
+          eq(cliLogins.apiKeyId, oldKeyId),
+          eq(cliLogins.reissueCount, login.reissueCount),
+          gt(cliLogins.expiresAt, sql`now()`),
+          exists(db.select({ id: apiKeys.id }).from(apiKeys).where(oldKeyUnused))
+        )
+      )
+    const revoke = db
+      .update(apiKeys)
+      .set({ revokedAt: sql`now()` })
+      .where(and(oldKeyUnused, claimed))
+    const insert = insertApiKeyWhen(
+      { id: keyId, userId, name, prefix, hash },
+      sql`${claimed} and ${notExists(db.select({ id: apiKeys.id }).from(apiKeys).where(oldKey))}`
+    ).returning({ id: apiKeys.id })
+    const [, , inserted, people, owned] = await db.batch([
+      claim,
+      revoke,
+      insert,
+      ...issuedKeyContext(userId, login.replacesKeyHash),
+    ])
+    won = inserted.length > 0
+    user = people[0]
+    replacesOwnKey = owned.length > 0
+  } catch (error) {
+    throw scrubbed("Login re-issue failed", error)
+  }
+
+  if (!won) throw invalidGrant()
+  return issuedKey(key, name, user, replacesOwnKey)
+}
+
+/**
+ * The queries an issued key's answer needs: the person's name and email,
+ * and whether the key `mt` sent is an active key of this same user (only
+ * then may `mt` revoke it, matching the "This replaces your key" line).
+ */
+function issuedKeyContext(userId: string, replacesKeyHash: string | null) {
+  const db = getDb()
+  const person = db
+    .select({ name: authUsers.name, email: authUsers.email })
+    .from(authUsers)
+    .where(eq(authUsers.id, userId))
+    .limit(1)
+  const own = db
+    .select({ id: apiKeys.id })
+    .from(apiKeys)
+    .where(
+      and(
+        eq(apiKeys.hash, replacesKeyHash ?? ""),
+        eq(apiKeys.userId, userId),
+        isNull(apiKeys.revokedAt)
+      )
+    )
+    .limit(1)
+  return [person, own] as const
+}
+
+function issuedKey(
+  key: string,
+  name: string,
+  user: { name: string; email: string } | undefined,
+  replacesOwnKey: boolean
+) {
   return {
     api_key: key,
     key_name: name,
@@ -440,23 +535,28 @@ type FoundLogin = {
   expired: boolean
 }
 
-/** Finds a login by code, enforcing and feeding the wrong-code limit. */
+/**
+ * Finds a login by code, enforcing and feeding the wrong-code limit: each try
+ * is charged before the lookup and refunded when the code is found, so only
+ * misses count and tries past the limit are refused without a lookup. Input
+ * that cannot be a code is never charged.
+ */
 async function findByCode(
   userId: string,
   input: string
 ): Promise<FoundLogin | { state: "not_found" | "too_many_tries" }> {
-  const db = getDb()
   const code = normalizeLoginCode(input)
-  const misses = db
-    .select({ misses: count() })
-    .from(cliLoginCodeMisses)
-    .where(
-      and(
-        eq(cliLoginCodeMisses.userId, userId),
-        gt(cliLoginCodeMisses.createdAt, LIMIT_WINDOW)
-      )
-    )
-  const lookup = db
+  if (!code) return { state: "not_found" }
+  const db = getDb()
+  const limitKey = `code-miss:${userId}`
+  const charged = await hitLimit(limitKey, CODE_MISS_LIMIT, LIMIT_WINDOW_SECONDS).catch(
+    (error) => {
+      throw scrubbed("Login lookup failed", error)
+    }
+  )
+  if (!charged.allowed) return { state: "too_many_tries" }
+
+  const rows = await db
     .select({
       id: cliLogins.id,
       status: cliLogins.status,
@@ -469,33 +569,16 @@ async function findByCode(
       expired: sql<boolean>`${cliLogins.expiresAt} <= now()`,
     })
     .from(cliLogins)
-    .where(eq(cliLogins.loginCodeHash, sha256(code ?? "")))
+    .where(eq(cliLogins.loginCodeHash, sha256(code)))
     .limit(1)
-
-  let missCount: number
-  let row: Omit<FoundLogin, "code"> | undefined
-  try {
-    const [[counted], rows] = await db.batch([misses, lookup])
-    missCount = counted?.misses ?? 0
-    row = code ? rows[0] : undefined
-  } catch (error) {
+    .catch((error) => {
+      throw scrubbed("Login lookup failed", error)
+    })
+  const row = rows[0]
+  if (!row) return { state: "not_found" }
+  await refundLimit(limitKey, charged.windowStart).catch((error) => {
     throw scrubbed("Login lookup failed", error)
-  }
-  if (missCount >= CODE_MISS_LIMIT) return { state: "too_many_tries" }
-  if (!row || !code) {
-    await db.batch([
-      db
-        .delete(cliLoginCodeMisses)
-        .where(
-          and(
-            eq(cliLoginCodeMisses.userId, userId),
-            lt(cliLoginCodeMisses.createdAt, LIMIT_WINDOW)
-          )
-        ),
-      db.insert(cliLoginCodeMisses).values({ userId }),
-    ])
-    return { state: "not_found" }
-  }
+  })
   return { ...row, code }
 }
 

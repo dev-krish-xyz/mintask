@@ -1,7 +1,7 @@
 import { inArray } from "drizzle-orm"
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { GET as healthGET } from "@/app/api/health/route"
+import type { GET as HealthGET } from "@/app/api/health/route"
 import { getDb } from "@/db"
 import { authUsers } from "@/db/schema"
 
@@ -15,15 +15,17 @@ import {
   type TestUser,
 } from "./helpers"
 
-// Lets a test make the health check's database call fail or hang. Off by
-// default, so every other call in this file uses the real dev database.
-const dbFault = vi.hoisted(() => ({ mode: null as null | "reject" | "hang" }))
+// Lets a test make the health check's database call fail or hang, and counts
+// getDb calls. Off by default, so every other call in this file uses the real
+// dev database.
+const dbFault = vi.hoisted(() => ({ mode: null as null | "reject" | "hang", calls: 0 }))
 
 vi.mock("@/db", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/db")>()
   return {
     ...actual,
     getDb: () => {
+      dbFault.calls++
       if (dbFault.mode === "reject") {
         return { execute: () => Promise.reject(new Error("connection refused")) }
       }
@@ -112,6 +114,16 @@ describe("DELETE /api/v1/me/key", () => {
 })
 
 describe("GET /api/health", () => {
+  let healthGET: typeof HealthGET
+
+  // A fresh route module per test, so its in-memory cached answer never leaks
+  // from one test into the next.
+  beforeEach(async () => {
+    vi.resetModules()
+    healthGET = (await import("@/app/api/health/route")).GET
+    dbFault.calls = 0
+  })
+
   afterEach(() => {
     dbFault.mode = null
     vi.useRealTimers()
@@ -140,5 +152,47 @@ describe("GET /api/health", () => {
     const pending = healthGET()
     await vi.advanceTimersByTimeAsync(10_000)
     expect(await check(await pending)).toEqual({ status: 503, body: '{"ok":false}' })
+  })
+
+  it("repeated calls within 10 seconds run one database check, and a later call runs a fresh one", async () => {
+    // Only the clock is faked, so the real database call still answers.
+    vi.useFakeTimers({ toFake: ["Date"] })
+    const start = Date.now()
+    for (let i = 0; i < 3; i++) {
+      expect(await check(await healthGET())).toEqual({ status: 200, body: '{"ok":true}' })
+    }
+    vi.setSystemTime(start + 9_999)
+    expect(await check(await healthGET())).toEqual({ status: 200, body: '{"ok":true}' })
+    expect(dbFault.calls).toBe(1)
+
+    vi.setSystemTime(start + 10_001)
+    expect(await check(await healthGET())).toEqual({ status: 200, body: '{"ok":true}' })
+    expect(dbFault.calls).toBe(2)
+  })
+
+  it("a failure is cached for 10 seconds the same way", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {})
+    vi.useFakeTimers({ toFake: ["Date"] })
+    const start = Date.now()
+    dbFault.mode = "reject"
+    expect(await check(await healthGET())).toEqual({ status: 503, body: '{"ok":false}' })
+    // The database recovered, but the failure stands until the cache expires.
+    dbFault.mode = null
+    vi.setSystemTime(start + 9_999)
+    expect(await check(await healthGET())).toEqual({ status: 503, body: '{"ok":false}' })
+    expect(dbFault.calls).toBe(1)
+    expect(log).toHaveBeenCalledTimes(1)
+
+    vi.setSystemTime(start + 10_001)
+    expect(await check(await healthGET())).toEqual({ status: 200, body: '{"ok":true}' })
+    expect(dbFault.calls).toBe(2)
+  })
+
+  it("concurrent calls share one in-flight database check", async () => {
+    const answers = await Promise.all(Array.from({ length: 5 }, () => healthGET()))
+    for (const res of answers) {
+      expect(await check(res)).toEqual({ status: 200, body: '{"ok":true}' })
+    }
+    expect(dbFault.calls).toBe(1)
   })
 })
